@@ -1,0 +1,51 @@
+name: Web build
+
+# Builds the game for the browser and publishes it on GitHub Pages
+# (repository Settings -> Pages -> Source: GitHub Actions).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.3 and the web export templates
+        run: |
+          cd /tmp
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q Godot_v4.3-stable_export_templates.tpz "templates/web_nothreads_*" "templates/version.txt"
+          mkdir -p ~/.local/share/godot/export_templates/4.3.stable
+          mv templates/* ~/.local/share/godot/export_templates/4.3.stable/
+      - name: Export for the web
+        run: |
+          mkdir -p build
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --import || true
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --export-release "Web" build/index.html
+          test -f build/index.wasm
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

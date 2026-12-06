@@ -4,6 +4,10 @@ A surf game where the wave adapts to the player. A director (the *wavemaker*) wa
 
 Built with **Godot 4.3** (GL Compatibility renderer, so it runs on desktop, iPad and the web).
 
+## Play in the browser
+
+https://vbcarvalho.github.io/wavemaker/ (built automatically on every push to `main`, see `.github/workflows/web.yml`).
+
 ## Open it
 
 1. Install Godot 4.3 or later from godotengine.org.
@@ -32,7 +36,7 @@ Every 4 seconds it reads your tension (falls, near misses, aerials, how close th
 
 ## Status
 
-Playable loop: forming wave, paddle, take-off, ride, hazards, director, goals, combos, upgrades, game over. Next: a web build to play on iPad, then tuning from real play.
+Playable loop: forming wave, paddle, take-off, ride, hazards, director, goals, combos, upgrades, game over. Next: tuning from real play.
 
 ## Rendering screenshots without a display
 
