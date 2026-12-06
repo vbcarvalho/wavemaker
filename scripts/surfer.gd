@@ -1,0 +1,132 @@
+class_name Surfer
+extends Node3D
+## Articulated surfer + board built from simple meshes and posed procedurally every frame.
+
+const G := 1.3
+var parts := {}
+var board: MeshInstance3D
+var colors := {"board": Color("#f6f1e4"), "rail": Color("#e0663a"), "top": Color("#ff5a3c"), "shorts": Color("#1c2a44"), "skin": Color("#d9946b"), "hair": Color("#2a1d14")}
+# last pose, used for spray and the camera
+var base := Vector3.ZERO
+var fwd := Vector3.FORWARD
+var side := Vector3.RIGHT
+var up := Vector3.UP
+
+static var _cyl: CylinderMesh
+static var _sph: SphereMesh
+static var _mats := {}
+
+static func mat(c: Color) -> StandardMaterial3D:
+	var k := c.to_html()
+	if not _mats.has(k):
+		var m := StandardMaterial3D.new(); m.albedo_color = c; m.roughness = 0.6
+		_mats[k] = m
+	return _mats[k]
+
+func _init(cols := {}) -> void:
+	for k in cols: colors[k] = cols[k]
+	if _cyl == null:
+		_cyl = CylinderMesh.new(); _cyl.top_radius = 1; _cyl.bottom_radius = 1; _cyl.height = 1; _cyl.radial_segments = 10; _cyl.rings = 1
+		_sph = SphereMesh.new(); _sph.radius = 1; _sph.height = 2; _sph.radial_segments = 14; _sph.rings = 8
+	board = MeshInstance3D.new(); board.mesh = Surfer.board_mesh(colors.board, colors.rail); add_child(board)
+	for k in ["thB", "thF"]: _add(k, _cyl, colors.shorts)
+	for k in ["shB", "shF", "faB", "faF", "neck"]: _add(k, _cyl, colors.skin)
+	for k in ["uaB", "uaF", "torso"]: _add(k, _cyl, colors.top)
+	for k in ["chest", "sB", "sF"]: _add(k, _sph, colors.top)
+	for k in ["pelvis", "kB", "kF"]: _add(k, _sph, colors.shorts)
+	for k in ["eB", "eF", "hB", "hF", "head", "ftB", "ftF"]: _add(k, _sph, colors.skin)
+	_add("hair", _sph, colors.hair)
+
+func _add(k: String, m: Mesh, c: Color) -> void:
+	var mi := MeshInstance3D.new(); mi.mesh = m; mi.material_override = Surfer.mat(c); add_child(mi); parts[k] = mi
+
+static func board_mesh(top: Color, rail: Color) -> ArrayMesh:
+	var N := 20; var LB := 2.3; var BL := -1.05; var pts := PackedVector2Array()
+	var hw := func(l: float) -> float:
+		var q := clampf((l - BL) / LB, 0.0, 1.0)
+		return 0.29 * sqrt(maxf(0.0, 1.0 - pow((q - 0.42) / 0.58, 2.0))) if q > 0.42 else 0.29 * (1.0 - 0.5 * pow((0.42 - q) / 0.42, 2.0))
+	for i in N + 1:
+		var l := BL + LB * i / N; pts.append(Vector2(hw.call(l), l))
+	for i in range(N, -1, -1):
+		var l := BL + LB * i / N; pts.append(Vector2(-hw.call(l), l))
+	var tri := Geometry2D.triangulate_polygon(pts)
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var th := 0.07
+	for s in [1, -1]:
+		st.set_color(top if s == 1 else rail.darkened(0.2))
+		for i in range(0, tri.size(), 3):
+			var ids := [tri[i], tri[i + 1], tri[i + 2]] if s == 1 else [tri[i], tri[i + 2], tri[i + 1]]
+			for id in ids:
+				var p: Vector2 = pts[id]; st.set_normal(Vector3(0, s, 0)); st.add_vertex(Vector3(p.x, th if s == 1 else 0.0, p.y))
+	st.set_color(rail)
+	for i in pts.size():
+		var a := pts[i]; var b := pts[(i + 1) % pts.size()]
+		var n := Vector3(b.y - a.y, 0, -(b.x - a.x)).normalized()
+		for v in [Vector3(a.x, 0, a.y), Vector3(b.x, 0, b.y), Vector3(b.x, th, b.y), Vector3(a.x, 0, a.y), Vector3(b.x, th, b.y), Vector3(a.x, th, a.y)]:
+			st.set_normal(n); st.add_vertex(v)
+	# stringer
+	st.set_color(rail)
+	for v in [Vector3(-0.012, th + 0.003, BL + 0.1), Vector3(0.012, th + 0.003, BL + 0.1), Vector3(0.012, th + 0.003, BL + LB - 0.08), Vector3(-0.012, th + 0.003, BL + 0.1), Vector3(0.012, th + 0.003, BL + LB - 0.08), Vector3(-0.012, th + 0.003, BL + LB - 0.08)]:
+		st.set_normal(Vector3.UP); st.add_vertex(v)
+	var m := st.commit()
+	var bm := StandardMaterial3D.new(); bm.vertex_color_use_as_albedo = true; bm.roughness = 0.45; bm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.surface_set_material(0, bm)
+	return m
+
+func _limb(k: String, a: Vector3, b: Vector3, r: float) -> void:
+	var mi: MeshInstance3D = parts[k]; var d := b - a; var L := maxf(d.length(), 0.001)
+	var y := d / L; var x := y.cross(Vector3.FORWARD if absf(y.z) < 0.9 else Vector3.RIGHT).normalized(); var z := x.cross(y)
+	mi.transform = Transform3D(Basis(x * r, y * L, z * r), (a + b) * 0.5)
+
+func _ball(k: String, p: Vector3, r: Vector3) -> void:
+	(parts[k] as MeshInstance3D).transform = Transform3D(Basis.from_scale(r), p)
+
+## X0: position across the face; Z0 along the wave. ang: heading (+ = down the face).
+func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float, tube: bool, lean: float, tt: float, pad: float, cam_pos: Vector3) -> void:
+	var n := Wave.normal(X0, Z0); var hp := Wave.slope(X0, Z0)
+	var va := ang * 0.8 - 0.15
+	var f := Vector3(sin(va), hp * sin(va), cos(va)).normalized()
+	var sd := n.cross(f).normalized()
+	if spin != 0.0:
+		f = (f * cos(spin) + sd * sin(spin)).normalized(); sd = n.cross(f).normalized()
+	var nb := n.lerp(Vector3.UP, 0.45).normalized().rotated(f, -lean * 0.32).normalized()
+	f = (f - nb * f.dot(nb)).normalized(); sd = nb.cross(f).normalized()
+	var B := Vector3(X0, Wave.h(X0, Z0) + lift, Z0) + n * 0.12
+	base = B; fwd = f; side = sd; up = nb
+	board.transform = Transform3D(Basis(sd, nb, f) * Basis.from_scale(Vector3.ONE * G), B)
+	var upv := (nb * 0.6 + Vector3.UP).normalized(); var ch := upv.cross(f).normalized()
+	if ch.dot(cam_pos - B) < 0.0: ch = -ch
+	var at := func(o: Vector3, a: float, b: float, c: float) -> Vector3: return o + f * a * G + upv * b * G + ch * c * G
+	var c := cr; var bob := sin(tt * 7.0) * 0.02; var B2 := B + nb * 0.1 * G
+	var J := {}
+	J.Fb = at.call(B2, -0.62, 0, 0); J.Ff = at.call(B2, 0.42, 0, 0)
+	J.Kb = at.call(B2, -0.28, 0.5 - 0.16 * c, 0.16 + 0.1 * c); J.Kf = at.call(B2, 0.3, 0.53 - 0.16 * c, 0.2 + 0.12 * c)
+	J.Hb = at.call(B2, -0.17, 0.98 - 0.32 * c + bob, -0.1); J.Hf = at.call(B2, 0.07, 0.98 - 0.32 * c + bob, -0.1); J.Hm = at.call(B2, -0.05, 0.98 - 0.32 * c + bob, -0.1)
+	J.Sm = at.call(J.Hm, 0.01, 0.58 - 0.1 * c, 0.2 + 0.24 * c + lean * 0.12)
+	J.Sb = at.call(J.Sm, -0.17, 0, 0); J.Sf = at.call(J.Sm, 0.17, 0, 0); J.Nk = at.call(J.Sm, 0.03, 0.12, 0.04); J.Hd = at.call(J.Sm, 0.07, 0.3, 0.08)
+	var sw := sin(tt * 2.3) * 0.05 + lean * 0.12
+	J.Ef = at.call(J.Sf, 0.28, -0.3 + sw, 0.2); J.Wf = at.call(J.Sf, 0.6, -0.5 + sw * 2.0, 0.32)
+	if tube:
+		J.Eb = at.call(J.Sb, -0.08, -0.22, 0.05) - n * 0.3 * G; J.Wb = at.call(J.Sb, -0.2, -0.55, 0.05) - n * 0.75 * G
+	else:
+		J.Eb = at.call(J.Sb, -0.3, -0.22 - sw, 0.3); J.Wb = at.call(J.Sb, -0.62, -0.42 - sw * 2.0, 0.42)
+	if pad > 0.0:
+		var lie := func(a: float, b: float, cc: float) -> Vector3: return B2 + f * a * G + nb * b * G + sd * cc * G
+		var pp := tt * 5.5
+		var K := {"Hd": lie.call(0.98, 0.34, 0), "Nk": lie.call(0.82, 0.24, 0), "Sm": lie.call(0.66, 0.2, 0), "Sb": lie.call(0.64, 0.2, 0.2), "Sf": lie.call(0.64, 0.2, -0.2),
+			"Hm": lie.call(-0.12, 0.17, 0), "Hb": lie.call(-0.12, 0.17, 0.12), "Hf": lie.call(-0.12, 0.17, -0.12), "Kb": lie.call(-0.58, 0.14, 0.14), "Kf": lie.call(-0.58, 0.14, -0.14),
+			"Fb": lie.call(-0.98, 0.3, 0.12), "Ff": lie.call(-0.98, 0.3, -0.12),
+			"Wb": lie.call(0.62 + 0.5 * cos(pp), 0.05 + 0.38 * sin(pp), 0.36), "Wf": lie.call(0.62 + 0.5 * cos(pp + PI), 0.05 + 0.38 * sin(pp + PI), -0.36)}
+		K.Eb = K.Sb.lerp(K.Wb, 0.5) + nb * 0.12 * G + sd * 0.08 * G; K.Ef = K.Sf.lerp(K.Wf, 0.5) + nb * 0.12 * G - sd * 0.08 * G
+		for k in J: J[k] = J[k].lerp(K[k], pad)
+	var R := 0.075 * G
+	_limb("shB", J.Fb, J.Kb, R * 0.95); _limb("shF", J.Ff, J.Kf, R * 0.95); _limb("thB", J.Kb, J.Hb, R * 1.25); _limb("thF", J.Kf, J.Hf, R * 1.25)
+	_ball("kB", J.Kb, Vector3.ONE * R * 1.2); _ball("kF", J.Kf, Vector3.ONE * R * 1.2); _ball("pelvis", J.Hm, Vector3(0.19, 0.13, 0.19) * G)
+	_limb("torso", J.Hm, J.Sm, 0.15 * G); _ball("chest", at.call(J.Sm, 0, -0.08, 0) if pad < 0.5 else J.Sm, Vector3.ONE * 0.17 * G)
+	_ball("sB", J.Sb, Vector3.ONE * R * 1.15); _ball("sF", J.Sf, Vector3.ONE * R * 1.15)
+	_limb("uaB", J.Sb, J.Eb, R * 0.85); _limb("uaF", J.Sf, J.Ef, R * 0.85); _limb("faB", J.Eb, J.Wb, R * 0.75); _limb("faF", J.Ef, J.Wf, R * 0.75)
+	_ball("eB", J.Eb, Vector3.ONE * R * 0.8); _ball("eF", J.Ef, Vector3.ONE * R * 0.8); _ball("hB", J.Wb, Vector3.ONE * R * 0.95); _ball("hF", J.Wf, Vector3.ONE * R * 0.95)
+	_limb("neck", J.Sm, J.Nk, R * 0.8); _ball("head", J.Hd, Vector3.ONE * 0.12 * G); _ball("hair", J.Hd + (J.Hd - J.Sm).normalized() * 0.03 * G - f * 0.03 * G, Vector3.ONE * 0.115 * G)
+	for k in ["ftB", "ftF"]:
+		var F: Vector3 = J.Fb if k == "ftB" else J.Ff
+		(parts[k] as MeshInstance3D).transform = Transform3D(Basis(f, nb, sd) * Basis.from_scale(Vector3(0.05, 0.035, 0.14) * G), F)

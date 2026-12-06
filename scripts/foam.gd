@@ -1,0 +1,97 @@
+class_name Foam
+extends MultiMeshInstance3D
+## Soft white billboards for whitewater, the curl explosion, lip spray and rail spray.
+
+const MAX := 1600
+var n := 0
+var spray := []   # rail spray particles {p, v, l}
+
+func _init() -> void:
+	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.instance_count = MAX
+	var q := QuadMesh.new(); q.size = Vector2(1, 1); mm.mesh = q
+	multimesh = mm
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled;
+varying float a;
+void vertex(){
+	a = COLOR.a;
+	vec3 c = MODEL_MATRIX[3].xyz; float s = length(MODEL_MATRIX[0].xyz);
+	vec3 r = INV_VIEW_MATRIX[0].xyz, u = INV_VIEW_MATRIX[1].xyz;
+	vec3 w = c + (r * VERTEX.x + u * VERTEX.y) * s;
+	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(w, 1.0);
+}
+void fragment(){
+	vec2 c = UV - 0.5; float r = length(c);
+	float al = (1.0 - smoothstep(0.12, 0.5, r)) * a;
+	if (al < 0.01) discard;
+	ALBEDO = vec3(0.95, 0.98, 1.0) * (0.82 + 0.18 * clamp(0.5 + c.y * 1.4, 0.0, 1.0));
+	ALPHA = al;
+}"""
+	var m := ShaderMaterial.new(); m.shader = sh; material_override = m
+	custom_aabb = AABB(Vector3(-50, -10, -200), Vector3(150, 60, 400))
+
+func begin() -> void:
+	n = 0
+
+func add(p: Vector3, size: float, alpha: float) -> void:
+	if n >= MAX: return
+	multimesh.set_instance_transform(n, Transform3D(Basis.from_scale(Vector3.ONE * size), p))
+	multimesh.set_instance_color(n, Color(1, 1, 1, alpha)); n += 1
+
+func finish() -> void:
+	for i in range(n, mini(n + 400, MAX)):
+		multimesh.set_instance_color(i, Color(1, 1, 1, 0))
+	multimesh.visible_instance_count = n
+
+static func hh(i: float) -> float:
+	var x := sin(i * 127.1 + 311.7) * 43758.5453
+	return x - floor(x)
+
+static func lip_at(z: float) -> Dictionary:
+	var d := z - Wave.zf
+	var w := (1.0 if d < 0.0 else pow(clampf(1.0 - d / 6.5, 0.0, 1.0), 1.4)) * Wave.lipk
+	var b := Wave.brk(z); var A := Wave.amp(z); var H := Wave.HW * A
+	var wl := w * (1.0 - 0.45 * b); var Lr := 0.4 + 5.4 * wl
+	var ty := H - 0.4 - (H - 0.4 - (Wave.h(Lr, z) + 0.1)) * wl
+	return {"w": w, "b": b, "H": H, "Lr": Lr, "ty": ty}
+
+## procedural whitewater every frame (deterministic, no state)
+func wave_foam(t: float) -> void:
+	var zf := Wave.zf
+	for i in 240:
+		var zi := zf - 3.2 + 4.6 * hh(i)
+		var L := lip_at(zi)
+		if L.w < 0.6: continue
+		var p := fposmod(t * 0.75 + hh(i + 7), 1.0)
+		add(Vector3(L.Lr + (hh(i + 3) - 0.5) * 2.4 * (0.6 + p), L.ty + p * (1.4 + 3.6 * hh(i + 5)) * (1.1 - 0.5 * p) + 0.2, zi), 1.1 + 2.4 * p, 0.85 * (1.0 - p * p))
+	var nw := int(420 * Wave.brkk)
+	for i in nw:
+		var d := pow(hh(i + 101), 1.3) * 48.0; var zi := zf - 0.6 - d; var X := 0.4 + 11.0 * hh(i + 202)
+		add(Vector3(X + sin(t * 1.6 + i) * 0.25, Wave.h(X, zi) + 0.35 + 1.9 * hh(i + 303) * (1.0 - X / 12.0) * (1.0 - d / 60.0) + 0.25 * sin(t * 2.2 + i * 1.7), zi), 1.8 + 2.2 * hh(i + 404), 0.55 + 0.2 * hh(i + 505))
+	for i in 200:
+		var zi := zf + 0.3 + 9.0 * hh(i + 606); var L := lip_at(zi)
+		if L.w < 0.25: continue
+		var u := 0.82 + 0.18 * hh(i + 707); var q := _bez(L, u)
+		add(Vector3(q.x + (hh(i + 808) - 0.5) * 0.4, q.y + (hh(i + 909) - 0.3) * 0.4, zi), 0.4 + 0.6 * hh(i), 0.55 * L.w)
+	for i in 260:
+		var zi := zf + 1.0 + 46.0 * hh(i + 1001); var L := lip_at(zi); var p := fposmod(t * 0.45 + hh(i + 1102), 1.0)
+		if L.w > 0.92: continue
+		add(Vector3(-0.2 - p * 4.5 + (hh(i + 1203) - 0.5), L.H + 0.25 + p * 2.6, zi), 0.9 + 2.2 * p, 0.22 * (1.0 - p) * (0.5 + 0.5 * (1.0 - L.w)))
+
+func _bez(L: Dictionary, u: float) -> Vector2:
+	var H: float = L.H; var Lr: float = L.Lr; var ty: float = L.ty; var w: float = L.w * (1.0 - 0.45 * L.b)
+	var a := Vector2(0, H); var b := Vector2(Lr * 0.5, H + 0.7 * w + 0.15); var c := Vector2(Lr * 1.1, H - (H - ty) * 0.25); var d := Vector2(Lr, ty)
+	var v := 1.0 - u
+	return v * v * v * a + 3.0 * v * v * u * b + 3.0 * v * u * u * c + u * u * u * d
+
+func rail_spray(dt: float, emit: int, from: Vector3, vel: Vector3) -> void:
+	for i in emit:
+		spray.append({"p": from, "v": vel * randf_range(0.5, 1.2) + Vector3(randf_range(-1, 1), randf_range(0, 2), randf_range(-1.5, 0)), "l": randf_range(0.5, 0.9)})
+	var keep := []
+	for s in spray:
+		s.l -= dt
+		if s.l <= 0.0: continue
+		s.v.y -= 9.0 * dt; s.p += s.v * dt
+		add(s.p, 0.35 + (0.9 - s.l) * 0.5, minf(0.85, s.l * 1.6)); keep.append(s)
+	spray = keep.slice(maxi(0, keep.size() - 400))
