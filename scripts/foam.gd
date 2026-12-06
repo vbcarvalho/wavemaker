@@ -19,6 +19,7 @@ void vertex(){
 	vec3 c = MODEL_MATRIX[3].xyz; float s = length(MODEL_MATRIX[0].xyz);
 	vec3 r = INV_VIEW_MATRIX[0].xyz, u = INV_VIEW_MATRIX[1].xyz;
 	vec3 w = c + (r * VERTEX.x + u * VERTEX.y) * s;
+	vec3 cp = INV_VIEW_MATRIX[3].xyz; a *= smoothstep(4.0 + s, 10.0 + s * 1.5, length(c - cp));
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(w, 1.0);
 }
 void fragment(){

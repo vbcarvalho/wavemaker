@@ -22,11 +22,17 @@ Built with **Godot 4.3** (GL Compatibility renderer, so it runs on desktop, iPad
 - `shaders/water.gdshader`: the wave, built on the GPU: face, lip, tube, foam, light through the lip
 - `scripts/surfer.gd`: articulated surfer and board, posed every frame
 - `scripts/foam.gd`: whitewater, curl explosion and rail spray
-- `scripts/creatures.gd`: sharks, orcas, dolphins and rocks (not wired into gameplay yet)
+- `scripts/game.gd`: the rules: phases, steering, the chasing foam, hazards, the director, goals, combos, upgrades
+- `scripts/hud.gd`: score, goal, combo, announcements, paddling panel, strike button, hazard arrows
+- `scripts/creatures.gd`: sharks, orcas, dolphins and rocks
+
+## The director
+
+Every 4 seconds it reads your tension (falls, near misses, aerials, how close the foam is) and decides whether you are bored, in flow or struggling. It then changes *situations*, not just numbers: new hazard types, a set wave, a perfect barrel, a dolphin escort or a spare board. Each wave also gets a goal chosen from what you do least, and your board choices between waves change what it sends at you.
 
 ## Status
 
-First playable slice. Next: hazards, the director, goals and combos (ported from the web prototype), then a web build to play on iPad.
+Playable loop: forming wave, paddle, take-off, ride, hazards, director, goals, combos, upgrades, game over. Next: a web build to play on iPad, then tuning from real play.
 
 ## Rendering screenshots without a display
 
@@ -34,4 +40,4 @@ First playable slice. Next: hazards, the director, goals and combos (ported from
 xvfb-run -a godot --path . --rendering-driver opengl3 --resolution 360x640 -- --shot=/tmp/shot.png --frames=300 --auto=mix
 ```
 
-`--auto` plays by itself (`mix`, `down`, `crest`, `tube`); `--cam=N` picks a camera preset.
+`--auto` plays by itself (`mix`, `down`, `crest`, `tube`, `hazards`); `--cam=N` picks a camera preset.
