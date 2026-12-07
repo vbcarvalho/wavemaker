@@ -34,6 +34,13 @@ func _wrap(s: String, sz: int, w: float) -> PackedStringArray:
 func _draw() -> void:
 	if main == null or not main.started: return
 	var g: Game = main.g; var s: Dictionary = g.s; var W := size.x; var H := size.y
+	if not main.replay.is_empty():
+		# replay: letterbox and a label, nothing else
+		draw_rect(Rect2(0, 0, W, 120), Color(0, 0, 0, 0.85)); draw_rect(Rect2(0, H - 160, W, 160), Color(0, 0, 0, 0.85))
+		_txt(Vector2(0, 80), "REPETIÇÃO", 40, Color("#ff6b4a"), HORIZONTAL_ALIGNMENT_CENTER, W)
+		_txt(Vector2(0, H - 92), main.replay_name, 44, GOLD, HORIZONTAL_ALIGNMENT_CENTER, W)
+		_txt(Vector2(0, H - 44), "toca para saltar", 20, INK, HORIZONTAL_ALIGNMENT_CENTER, W)
+		return
 	# hazard warnings: things ahead that are not on screen yet
 	for o in g.ob:
 		if o.has("ko") or o.y >= Game.SY - 30.0: continue
@@ -49,35 +56,34 @@ func _draw() -> void:
 	for x in g.texts:
 		var p: Vector2 = main.screen(x.x, x.y if x.y > 0 else Game.SY, 2.4 + (Game.SY - x.y) * 0.02)
 		var c: Color = x.c; c.a *= clampf(x.l / 0.3, 0.0, 1.0)
-		_txt(p, x.m, 30, c, HORIZONTAL_ALIGNMENT_CENTER, 0)
+		_txt(p, x.m, 46 if x.get("big", false) else 30, c, HORIZONTAL_ALIGNMENT_CENTER, 0)
 	# top bar
 	draw_rect(Rect2(0, 0, W, 76), BG)
 	draw_rect(Rect2(0, 0, W * minf(1.0, g.wt / g.WAVE), 6), Color("#ff6b4a"))
-	for i in s.max:
-		var c := GOLD if i < s.lives else Color(1, 1, 1, 0.25)
-		draw_set_transform(Vector2(30 + i * 30, 42), 0.5); draw_rect(Rect2(-7, -18, 14, 36), c); draw_set_transform(Vector2.ZERO)
-	_txt(Vector2(0, 52), "Onda %d" % g.wave, 32, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, W)
-	_txt(Vector2(W - 24 - 200, 52), str(int(g.score)), 38, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 200)
+	_txt(Vector2(22, 34), Game.ROUNDS[g.rnd], 22, TEAL)
+	_txt(Vector2(22, 62), "onda %d/%d · %d.º lugar" % [g.heat_wave, Game.HEAT_WAVES, g.my_place()], 20, INK)
+	_txt(Vector2(W - 24 - 200, 40), "%.2f" % g.estimate(), 40, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 200)
+	_txt(Vector2(W - 24 - 200, 66), "nota desta onda", 16, INK, HORIZONTAL_ALIGNMENT_RIGHT, 200)
 	# goal line
-	if not g.goal.is_empty() and g.ph != "forma":
-		var gl: Dictionary = g.goal
+	if not g.mission.is_empty() and g.ph != "forma":
+		var gl: Dictionary = g.mission
 		draw_rect(Rect2(20, 86, W - 40, 46), BG)
 		draw_rect(Rect2(20, 128, (W - 40) * minf(1.0, gl.p / gl.N), 4), GOLD if gl.done else TEAL)
-		_txt(Vector2(36, 118), ("Cumprido: " if gl.done else "Objetivo: ") + gl.txt, 24, GOLD if gl.done else INK)
-		if not gl.done and gl.k != "clean":
-			_txt(Vector2(W - 36 - 120, 118), ("%.1f" % gl.p if gl.k == "tube" else str(int(gl.p))) + "/" + str(gl.N), 24, INK, HORIZONTAL_ALIGNMENT_RIGHT, 120)
+		_txt(Vector2(36, 118), ("Cumprida: " if gl.done else "Missão: ") + gl.txt, 22, GOLD if gl.done else INK)
+		if not gl.done:
+			_txt(Vector2(W - 36 - 120, 118), ("%.1f" % gl.p if gl.k == "tubo_s" else str(int(gl.p))) + "/" + str(gl.N), 22, INK, HORIZONTAL_ALIGNMENT_RIGHT, 120)
 	# combo
-	if g.combo >= 2:
-		_txt(Vector2(W - 28 - 160, 190), "x%d" % g.combo, 48, Color("#ffe9a8"), HORIZONTAL_ALIGNMENT_RIGHT, 160)
-		_txt(Vector2(W - 28 - 160, 218), "combo", 22, INK, HORIZONTAL_ALIGNMENT_RIGHT, 160)
-		draw_rect(Rect2(W - 28 - 96, 228, 96, 6), Color(1, 1, 1, 0.25)); draw_rect(Rect2(W - 28 - 96, 228, 96 * clampf(g.combo_t / 4.0, 0, 1), 6), Color("#ffe9a8"))
+	if g.chain >= 1 and g.chain_t > 0.0:
+		_txt(Vector2(W - 28 - 200, 190), "×%d" % (g.chain + 1), 48, Color("#ffe9a8"), HORIZONTAL_ALIGNMENT_RIGHT, 200)
+		_txt(Vector2(W - 28 - 200, 218), "manobras seguidas", 18, INK, HORIZONTAL_ALIGNMENT_RIGHT, 200)
+		draw_rect(Rect2(W - 28 - 96, 228, 96, 6), Color(1, 1, 1, 0.25)); draw_rect(Rect2(W - 28 - 96, 228, 96 * clampf(g.chain_t / 2.8, 0, 1), 6), Color("#ffe9a8"))
 	if s.esc > 0.0: _txt(Vector2(0, 170), "escolta de golfinhos %d s" % ceili(s.esc), 24, Color("#bdf6ff"), HORIZONTAL_ALIGNMENT_CENTER, W)
 	# aerial prompt
 	if g.ph == "ride" and s.air <= 0.0 and s.airCd <= 0.0 and s.x <= Game.C + Game.AIR_ZONE:
 		var p: Vector2 = main.screen(s.x, Game.SY, 3.2); var fast: bool = s.spd >= Game.AIR_SPD
 		var m := ("larga para o aéreo!" if fast else "larga para saltar (pouco balanço)") if main.touch_down else "aéreo: E"
 		_txt(p, m, 30 if fast else 24, Color(1, 0.91, 0.66, 0.65 + 0.35 * sin(g.t * 12.0)) if fast else Color(1, 1, 1, 0.8), HORIZONTAL_ALIGNMENT_CENTER, 0)
-	if g.tube: _txt(Vector2(0, H * 0.62), "no tubo!", 34, TEAL, HORIZONTAL_ALIGNMENT_CENTER, W)
+	if g.tube: _txt(Vector2(0, H * 0.62), "no tubo  %.1f s" % g.tube_time, 34, TEAL, HORIZONTAL_ALIGNMENT_CENTER, W)
 	# paddling panel
 	if g.ph == "forma": _forma(g, W, H)
 	# announcement
@@ -102,13 +108,13 @@ func _draw() -> void:
 		_txt(Vector2(c.x - 60, c.y + 10), "golpe", 28, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 120)
 
 func _forma(g: Game, W: float, H: float) -> void:
-	var how := _wrap(Game.HOW[g.goal.id], 22, W - 100)
+	var how := _wrap(g.mission.how, 22, W - 100)
 	var ch := 120.0 + how.size() * 28.0; var y1 := H - 330.0; var y0 := y1 - 16.0 - ch
 	draw_rect(Rect2(24, y0, W - 48, ch), Color(BG, 0.78))
-	_txt(Vector2(48, y0 + 34), "ONDA %d · OBJETIVO" % g.wave, 20, TEAL)
-	_txt(Vector2(48, y0 + 74), g.goal.txt, 34, Color.WHITE)
+	_txt(Vector2(48, y0 + 34), "%s · ONDA %d/%d · MISSÃO DA BATERIA" % [Game.ROUNDS[g.rnd].to_upper(), g.heat_wave, Game.HEAT_WAVES], 18, TEAL)
+	_txt(Vector2(48, y0 + 74), g.mission.txt + ("  ✓" if g.mission.done else ""), 32, Color.WHITE)
 	for i in how.size(): _txt(Vector2(48, y0 + 108 + i * 28), how[i], 22, Color("#cfe6e4"))
-	_txt(Vector2(48, y0 + 108 + how.size() * 28), "Recompensa: pontos e uma prancha de volta", 20, Color("#ffe9a8"))
+	_txt(Vector2(48, y0 + 108 + how.size() * 28), "Recompensa: +1,0 no total da bateria", 20, Color("#ffe9a8"))
 	draw_rect(Rect2(24, y1, W - 48, 150), Color(BG, 0.78))
 	_txt(Vector2(24, y1 + 42), "Agora! Toca depressa para remar" if g.hk >= 0.5 else "A onda está a formar-se…", 32, GOLD if g.hk >= 0.5 else Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, W - 48)
 	var bx := 48.0; var bw := W - 96.0; var by := y1 + 62.0

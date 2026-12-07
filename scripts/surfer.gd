@@ -2,7 +2,7 @@ class_name Surfer
 extends Node3D
 ## Articulated surfer + board built from simple meshes and posed procedurally every frame.
 
-const G := 1.3
+const G := 1.0
 var parts := {}
 var board: MeshInstance3D
 var colors := {"board": Color("#f6f1e4"), "rail": Color("#e0663a"), "top": Color("#ff5a3c"), "shorts": Color("#1c2a44"), "skin": Color("#d9946b"), "hair": Color("#2a1d14")}
@@ -13,6 +13,8 @@ var side := Vector3.RIGHT
 var up := Vector3.UP
 
 static var _cyl: CylinderMesh
+static var _cyl_up: CylinderMesh     # thicker at the top end (thighs, shins)
+static var _cyl_dn: CylinderMesh     # thicker at the bottom end (arms)
 static var _sph: SphereMesh
 static var _mats := {}
 
@@ -28,10 +30,15 @@ func _init(cols := {}) -> void:
 	if _cyl == null:
 		_cyl = CylinderMesh.new(); _cyl.top_radius = 1; _cyl.bottom_radius = 1; _cyl.height = 1; _cyl.radial_segments = 10; _cyl.rings = 1
 		_sph = SphereMesh.new(); _sph.radius = 1; _sph.height = 2; _sph.radial_segments = 14; _sph.rings = 8
+		_cyl_up = CylinderMesh.new(); _cyl_up.top_radius = 1.0; _cyl_up.bottom_radius = 0.7; _cyl_up.height = 1; _cyl_up.radial_segments = 10; _cyl_up.rings = 1
+		_cyl_dn = CylinderMesh.new(); _cyl_dn.top_radius = 0.72; _cyl_dn.bottom_radius = 1.0; _cyl_dn.height = 1; _cyl_dn.radial_segments = 10; _cyl_dn.rings = 1
 	board = MeshInstance3D.new(); board.mesh = Surfer.board_mesh(colors.board, colors.rail); add_child(board)
-	for k in ["thB", "thF"]: _add(k, _cyl, colors.shorts)
-	for k in ["shB", "shF", "faB", "faF", "neck"]: _add(k, _cyl, colors.skin)
-	for k in ["uaB", "uaF", "torso"]: _add(k, _cyl, colors.top)
+	for k in ["thB", "thF"]: _add(k, _cyl_up, colors.shorts)
+	for k in ["shB", "shF"]: _add(k, _cyl_up, colors.skin)
+	for k in ["faB", "faF"]: _add(k, _cyl_dn, colors.skin)
+	_add("neck", _cyl, colors.skin)
+	for k in ["uaB", "uaF"]: _add(k, _cyl_dn, colors.top)
+	_add("torso", _sph, colors.top)
 	for k in ["chest", "sB", "sF"]: _add(k, _sph, colors.top)
 	for k in ["pelvis", "kB", "kF"]: _add(k, _sph, colors.shorts)
 	for k in ["eB", "eF", "hB", "hF", "head", "ftB", "ftF"]: _add(k, _sph, colors.skin)
@@ -82,7 +89,7 @@ func _ball(k: String, p: Vector3, r: Vector3) -> void:
 	(parts[k] as MeshInstance3D).transform = Transform3D(Basis.from_scale(r), p)
 
 ## X0: position across the face; Z0 along the wave. ang: heading (+ = down the face).
-func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float, tube: bool, lean: float, tt: float, pad: float, cam_pos: Vector3, head := NAN, push := 0.0) -> void:
+func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float, tube: bool, lean: float, tt: float, pad: float, cam_pos: Vector3, head := NAN, push := 0.0, kick := 0.0, alt := 0) -> void:
 	var n := Wave.normal(X0, Z0); var hp := Wave.slope(X0, Z0)
 	var va := ang * 0.8 - 0.15 if is_nan(head) else head
 	var f := Vector3(sin(va), hp * sin(va), cos(va)).normalized()
@@ -106,6 +113,14 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 	J.Sb = at.call(J.Sm, -0.17, 0, 0); J.Sf = at.call(J.Sm, 0.17, 0, 0); J.Nk = at.call(J.Sm, 0.03, 0.12, 0.04); J.Hd = at.call(J.Sm, 0.07, 0.3, 0.08)
 	var sw := sin(tt * 2.3) * 0.05 + lean * 0.12
 	J.Ef = at.call(J.Sf, 0.28, -0.3 + sw, 0.2); J.Wf = at.call(J.Sf, 0.6, -0.5 + sw * 2.0, 0.32)
+	if kick > 0.0:
+		if alt == 1:
+			# a side kick with the front leg, arms out for balance
+			J.Kf = J.Kf.lerp(at.call(B2, 0.55, 0.55, 0.45), kick); J.Ff = J.Ff.lerp(at.call(B2, 0.85, 0.5, 0.95), kick)
+			J.Wf = J.Wf.lerp(at.call(J.Sf, -0.1, 0.25, -0.5), kick)
+		else:
+			# a swinging slap with the front arm
+			J.Ef = J.Ef.lerp(at.call(J.Sf, 0.2, 0.25, 0.45), kick); J.Wf = J.Wf.lerp(at.call(J.Sf, 0.35, 0.1, 0.95), kick)
 	if tube:
 		J.Eb = at.call(J.Sb, -0.08, -0.22, 0.05) - n * 0.3 * G; J.Wb = at.call(J.Sb, -0.2, -0.55, 0.05) - n * 0.75 * G
 	else:
@@ -129,7 +144,11 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 	var R := 0.075 * G
 	_limb("shB", J.Fb, J.Kb, R * 0.95); _limb("shF", J.Ff, J.Kf, R * 0.95); _limb("thB", J.Kb, J.Hb, R * 1.25); _limb("thF", J.Kf, J.Hf, R * 1.25)
 	_ball("kB", J.Kb, Vector3.ONE * R * 1.2); _ball("kF", J.Kf, Vector3.ONE * R * 1.2); _ball("pelvis", J.Hm, Vector3(0.19, 0.13, 0.19) * G)
-	_limb("torso", J.Hm, J.Sm, 0.15 * G); _ball("chest", at.call(J.Sm, 0, -0.08, 0) if pad < 0.5 else J.Sm, Vector3.ONE * 0.17 * G)
+	# torso: an ellipsoid from hips to chest, wider across the shoulders (along the board)
+	var tor_c: Vector3 = J.Hm.lerp(J.Sm, 0.55); var tor_up: Vector3 = (J.Sm - J.Hm); var tl := maxf(tor_up.length(), 0.01); tor_up /= tl
+	var tor_x: Vector3 = (J.Sf - J.Sb).normalized(); var tor_z := tor_x.cross(tor_up).normalized(); tor_x = tor_up.cross(tor_z)
+	(parts["torso"] as MeshInstance3D).transform = Transform3D(Basis(tor_x * 0.16 * G, tor_up * tl * 0.62, tor_z * 0.11 * G), tor_c)
+	(parts["chest"] as MeshInstance3D).transform = Transform3D(Basis(tor_x * 0.2 * G, tor_up * 0.15 * G, tor_z * 0.13 * G), J.Sm - tor_up * 0.1 * G)
 	_ball("sB", J.Sb, Vector3.ONE * R * 1.15); _ball("sF", J.Sf, Vector3.ONE * R * 1.15)
 	_limb("uaB", J.Sb, J.Eb, R * 0.85); _limb("uaF", J.Sf, J.Ef, R * 0.85); _limb("faB", J.Eb, J.Wb, R * 0.75); _limb("faF", J.Ef, J.Wf, R * 0.75)
 	_ball("eB", J.Eb, Vector3.ONE * R * 0.8); _ball("eF", J.Ef, Vector3.ONE * R * 0.8); _ball("hB", J.Wb, Vector3.ONE * R * 0.95); _ball("hF", J.Wf, Vector3.ONE * R * 0.95)
