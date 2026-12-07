@@ -82,9 +82,9 @@ func _ball(k: String, p: Vector3, r: Vector3) -> void:
 	(parts[k] as MeshInstance3D).transform = Transform3D(Basis.from_scale(r), p)
 
 ## X0: position across the face; Z0 along the wave. ang: heading (+ = down the face).
-func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float, tube: bool, lean: float, tt: float, pad: float, cam_pos: Vector3) -> void:
+func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float, tube: bool, lean: float, tt: float, pad: float, cam_pos: Vector3, head := NAN, push := 0.0) -> void:
 	var n := Wave.normal(X0, Z0); var hp := Wave.slope(X0, Z0)
-	var va := ang * 0.8 - 0.15
+	var va := ang * 0.8 - 0.15 if is_nan(head) else head
 	var f := Vector3(sin(va), hp * sin(va), cos(va)).normalized()
 	var sd := n.cross(f).normalized()
 	if spin != 0.0:
@@ -116,8 +116,15 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 		var K := {"Hd": lie.call(0.98, 0.34, 0), "Nk": lie.call(0.82, 0.24, 0), "Sm": lie.call(0.66, 0.2, 0), "Sb": lie.call(0.64, 0.2, 0.2), "Sf": lie.call(0.64, 0.2, -0.2),
 			"Hm": lie.call(-0.12, 0.17, 0), "Hb": lie.call(-0.12, 0.17, 0.12), "Hf": lie.call(-0.12, 0.17, -0.12), "Kb": lie.call(-0.58, 0.14, 0.14), "Kf": lie.call(-0.58, 0.14, -0.14),
 			"Fb": lie.call(-0.98, 0.3, 0.12), "Ff": lie.call(-0.98, 0.3, -0.12),
-			"Wb": lie.call(0.62 + 0.5 * cos(pp), 0.05 + 0.38 * sin(pp), 0.36), "Wf": lie.call(0.62 + 0.5 * cos(pp + PI), 0.05 + 0.38 * sin(pp + PI), -0.36)}
+			"Wb": lie.call(0.62 + 0.5 * cos(pp), 0.05 - 0.38 * sin(pp), 0.36), "Wf": lie.call(0.62 + 0.5 * cos(pp + PI), 0.05 - 0.38 * sin(pp + PI), -0.36)}
 		K.Eb = K.Sb.lerp(K.Wb, 0.5) + nb * 0.12 * G + sd * 0.08 * G; K.Ef = K.Sf.lerp(K.Wf, 0.5) + nb * 0.12 * G - sd * 0.08 * G
+		if push > 0.0:
+			# push-up: chest lifted on straight arms, hands flat on the board under the shoulders
+			var lift_v := nb * 0.42 * G * push
+			for k in ["Sm", "Sb", "Sf", "Nk", "Hd"]: K[k] = K[k] + lift_v
+			K.Hd = K.Hd + nb * 0.04 * G * push
+			K.Wb = K.Wb.lerp(lie.call(0.5, 0.06, 0.2), push); K.Wf = K.Wf.lerp(lie.call(0.5, 0.06, -0.2), push)
+			K.Eb = K.Sb.lerp(K.Wb, 0.5) + sd * 0.1 * G; K.Ef = K.Sf.lerp(K.Wf, 0.5) - sd * 0.1 * G
 		for k in J: J[k] = J[k].lerp(K[k], pad)
 	var R := 0.075 * G
 	_limb("shB", J.Fb, J.Kb, R * 0.95); _limb("shF", J.Ff, J.Kf, R * 0.95); _limb("thB", J.Kb, J.Hb, R * 1.25); _limb("thF", J.Kf, J.Hf, R * 1.25)
@@ -130,3 +137,36 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 	for k in ["ftB", "ftF"]:
 		var F: Vector3 = J.Fb if k == "ftB" else J.Ff
 		(parts[k] as MeshInstance3D).transform = Transform3D(Basis(f, nb, sd) * Basis.from_scale(Vector3(0.05, 0.035, 0.14) * G), F)
+
+
+## Wipeouts: the body and the board fly apart along hand-made arcs. k goes 0..1.
+func wipe_pose(kind: String, k: float, tt: float) -> Vector3:
+	var c0 := base + up * 0.9 * G
+	var UPV := Vector3.UP
+	var body := Transform3D.IDENTITY; var brd := Transform3D.IDENTITY; var at := c0
+	match kind:
+		"catapulta":
+			var off := fwd * 3.2 * k + UPV * 2.4 * sin(PI * minf(k * 1.25, 1.0)) - UPV * maxf(0.0, k - 0.8) * 5.0
+			at = c0 + off
+			body = Transform3D(Basis(side, -k * TAU * 1.4), Vector3.ZERO)
+			brd = Transform3D(Basis(side, k * TAU * 2.0) * Basis(fwd, k * 4.0), fwd * 1.2 * k + UPV * 3.2 * sin(PI * k))
+		"maquina":
+			var pc := Vector3(0.3, Wave.h(0.3) + 0.8, base.z)
+			var lr := 4.5; var pl := Vector3(lr, 0.4, base.z - 1.0)
+			if k < 0.35: at = c0.lerp(pc, smoothstep(0.0, 1.0, k / 0.35))
+			else:
+				var u := (k - 0.35) / 0.65; var m := pc + Vector3(3.2, 1.6, 0)
+				at = pc.lerp(m, u).lerp(m.lerp(pl, u), u) - UPV * maxf(0.0, u - 0.85) * 4.0
+			body = Transform3D(Basis(side, k * TAU * 2.2) * Basis(fwd, k * 3.0), Vector3.ZERO)
+			var kb := maxf(0.0, k - 0.12)
+			brd = Transform3D(Basis(fwd, kb * TAU * 1.5) * Basis(side, -kb * 5.0), (at - c0) * 0.9 + UPV * 1.2 * sin(PI * kb))
+		"barriga":
+			var k2 := minf(1.0, k * 2.2)
+			at = c0 + fwd * 1.4 * k2 + UPV * 0.9 * sin(PI * k2) * (1.0 - k2 * 0.6) - UPV * (0.9 * k2 + maxf(0.0, k - 0.75) * 4.0)
+			body = Transform3D(Basis(side, -k2 * PI * 0.5), Vector3.ZERO)
+			brd = Transform3D(Basis(side, k * TAU * 1.5), -fwd * 2.2 * k + UPV * 2.8 * sin(PI * k))
+	var T := Transform3D(Basis.IDENTITY, at) * body * Transform3D(Basis.IDENTITY, -c0)
+	for p in parts.values(): (p as MeshInstance3D).transform = T * (p as MeshInstance3D).transform
+	var Bt := Transform3D(Basis.IDENTITY, base + brd.origin) * Transform3D(brd.basis, Vector3.ZERO) * Transform3D(Basis.IDENTITY, -base)
+	board.transform = Bt * board.transform
+	return at

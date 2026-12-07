@@ -23,8 +23,15 @@ var touch := {}
 var shot_path := ""
 var shot_frames := -1
 var autoplay := ""
+var wipe_kind := "catapulta"
+var shot_when := ""   # e.g. drop:0.3 or tube:1.0 or air:0.2
 
-const CAMS := [[21.0, 7.0, 0.5, -1.0, 3.5], [15.0, 7.0, -3.0, -1.0, 5.0], [18.0, 6.5, 0.0, -1.0, 2.0]]
+const CAMS := [[20.0, 7.0, 4.0, -1.0, 2.5], [15.0, 7.0, -3.0, -1.0, 5.0], [18.0, 6.5, 0.0, -1.0, 2.0]]
+const CAM_CLOSE := [11.0, 4.5, 5.0, -0.5, 0.5]
+const CAM_TUBE := [7.5, 2.6, 12.0, -0.8, -5.0]
+var cam_close := 0.0
+var wipe_prev := 0.0
+var cam_tube := 0.0
 var cam_preset := 0
 var cam_pos := Vector3.ZERO
 var cam_look := Vector3.ZERO
@@ -43,6 +50,8 @@ func _ready() -> void:
 		if a.begins_with("--frames="): shot_frames = int(a.substr(9))
 		if a.begins_with("--auto="): autoplay = a.substr(7)
 		if a.begins_with("--cam="): cam_preset = int(a.substr(6))
+		if a.begins_with("--when="): shot_when = a.substr(7)
+		if a.begins_with("--wipe="): wipe_kind = a.substr(7)
 	if shot_path != "" and shot_frames < 0: shot_frames = 8
 	if autoplay != "": started = true
 	else: _show_start()
@@ -179,6 +188,16 @@ func _process(dt: float) -> void:
 		elif g.pause and not g.offer.is_empty() and not menu: _show_wave_end()
 	_render(dt)
 	hud.queue_redraw()
+	if shot_when != "":
+		var w := shot_when.split(":"); var hit := false
+		match w[0]:
+			"drop": hit = g.ph == "drop" and g.ph_t >= float(w[1])
+			"forma": hit = g.ph == "forma" and g.hk >= float(w[1])
+			"tube": hit = g.tube and cam_tube >= float(w[1])
+			"air": hit = g.s.air > 0.0 and g.s.air <= g.s.airD * (1.0 - float(w[1]))
+			"wipe": hit = g.s.wipe_t > 0.0 and g.s.wipe_t <= g.s.wipe_d * (1.0 - float(w[1]))
+		if hit: shot_when = ""; shot_frames = 2
+		elif shot_frames == 1: shot_frames = 2
 	if shot_frames > 0:
 		shot_frames -= 1
 		if shot_frames == 0:
@@ -195,12 +214,31 @@ func _render(dt: float) -> void:
 	var X0 := Game.X(s.x)
 	var air := sin(PI * (1.0 - s.air / s.airD)) if s.air > 0.0 else 0.0
 	var turn := clampf(absf(s.accs) / 9000.0, 0.0, 0.4)
-	var pad := 1.0 if g.ph == "forma" else (maxf(0.0, 1.0 - g.ph_t / 0.45) if g.ph == "drop" else 0.0)
+	# paddling -> push-up -> feet on the board -> turn and drop
+	var pad := 0.0; var push := 0.0; var head := NAN
+	var ride_va: float = s.ang * 0.8 - 0.15
+	if g.ph == "forma": pad = 1.0; head = PI * 0.5
+	elif g.ph == "drop":
+		push = clampf(g.ph_t / 0.35, 0.0, 1.0)
+		pad = 1.0 - clampf((g.ph_t - 0.35) / 0.5, 0.0, 1.0)
+		head = lerp_angle(PI * 0.5, ride_va, smoothstep(0.3, 1.2, g.ph_t))
 	_camera(X0, dt)
-	surfer.visible = autoplay != "" or not (s.inv > 0.0 and int(t * 14.0) % 2 == 1 and g.ph == "ride")
+	var wiping: bool = s.wipe_t > 0.0
+	surfer.visible = wiping or autoplay != "" or not (s.inv > 0.0 and int(t * 14.0) % 2 == 1 and g.ph == "ride")
 	surfer.pose(X0, 0.0, s.ang, air * 2.2, (1.0 - s.air / s.airD) * TAU if s.air > 0.0 else 0.0,
-		1.0 if g.tube else (0.25 if air > 0.0 else 0.42 + turn), g.tube, clampf(s.ang * 1.2 + s.accs / 7000.0, -1, 1), t, pad, cam.global_position)
+		1.0 if g.tube else (0.25 if air > 0.0 else 0.42 + turn), g.tube, clampf(s.ang * 1.2 + s.accs / 7000.0, -1, 1), t, pad, cam.global_position, head, push)
 	foam.begin()
+	if wiping:
+		var k: float = 1.0 - s.wipe_t / s.wipe_d
+		surfer.pose(X0, 0.0, s.ang, 0.0, 0.0, 0.2, false, sin(t * 22.0), t * 3.0, 0.0, cam.global_position)
+		var at := surfer.wipe_pose(s.wipe_k, k, t)
+		surfer.visible = k < 0.97
+		var hit_k: float = {"catapulta": 0.78, "maquina": 0.88, "barriga": 0.42}[s.wipe_k]
+		if wipe_prev < hit_k and k >= hit_k:
+			foam.burst(Vector3(at.x, Wave.h(at.x, at.z) + 0.2, at.z), 70)
+		if s.wipe_k == "maquina" and k > 0.3: foam.burst(at, 3)
+		wipe_prev = k
+	else: wipe_prev = 0.0
 	foam.wave_foam(t)
 	_hazards()
 	var emit := 0
@@ -288,7 +326,12 @@ func _hazards() -> void:
 
 func _camera(X0: float, dt: float) -> void:
 	var sp := Wave.point(X0)
-	var cp: Array = CAMS[cam_preset]
+	cam_close = move_toward(cam_close, 1.0 if g.ph != "ride" else 0.0, dt * 0.8)
+	cam_tube = move_toward(cam_tube, 1.0 if g.tube else 0.0, dt * (1.2 if g.tube else 0.9))
+	var cp: Array = []
+	for i in 5:
+		var v: float = lerpf(CAMS[cam_preset][i], CAM_CLOSE[i], smoothstep(0.0, 1.0, cam_close))
+		cp.append(lerpf(v, CAM_TUBE[i], smoothstep(0.0, 1.0, cam_tube)))
 	var want := Vector3(sp.x + cp[0], sp.y * 0.5 + cp[1], cp[2])
 	var look := Vector3(sp.x + cp[3], sp.y * 0.6 + 0.6, cp[4])
 	if cam_pos == Vector3.ZERO: cam_pos = want; cam_look = look
@@ -312,7 +355,13 @@ func _auto() -> void:
 		match autoplay:
 			"down": g.s.tx = Game.C + 220
 			"crest": g.s.tx = Game.C + 15
-			"tube": g.s.tx = Game.C + 70; g.gap = minf(g.gap, 70.0)
+			"tube": g.s.tx = Game.C + 70; g.gap = minf(g.gap, 70.0); g.s.inv = 1.0
+			"wipe":
+				g.s.tx = Game.C + 120 + sin(t * 1.5) * 90.0
+				if g.ph == "ride" and g.ph_t > 1.0 and g.s.wipe_t <= 0.0 and g.s.inv <= 0.0: g.wipe("teste", wipe_kind)
+			"air":
+				g.s.tx = Game.C + (220 if int(t * 0.7) % 2 == 0 else 10); g.s.inv = 1.0
+				if g.s.x < Game.C + 40: g.try_air()
 			"hazards":
 				g.s.tx = Game.C + 120 + sin(t * 1.5) * 90.0; g.s.inv = 1.0
 				if g.ob.size() < 4: g.mk(["tubarao", "orca", "rocha", "surfista"][randi() % 4], {"y": randf_range(150, 330)})

@@ -68,7 +68,7 @@ func _init() -> void:
 func new_game() -> void:
 	wave = 1; wt = 0.0; score = 0.0; size = 1.0; size_t = 1.0; size_tm = 0.0; tube = false; t = 0.0
 	s = {"x": 102.0, "tx": 102.0, "vx": 0.0, "accs": 0.0, "spd": 150.0, "cruise": 140.0, "fr": 0.35, "agi": 430.0, "pump": 0.9,
-		"lives": 4, "max": 4, "inv": 2.0, "air": 0.0, "airD": 0.8, "airCd": 0.0, "airM": 1.0, "tubeM": 1.0, "ang": 0.0, "esc": 0.0, "scd": 0.0, "sk": 0.0, "alt": 0}
+		"lives": 4, "max": 4, "inv": 2.0, "air": 0.0, "airD": 0.8, "airCd": 0.0, "airM": 1.0, "airOk": true, "airP": 0, "wipe_t": 0.0, "wipe_d": 1.9, "wipe_k": "", "tubeM": 1.0, "ang": 0.0, "esc": 0.0, "scd": 0.0, "sk": 0.0, "alt": 0}
 	ob = []; pu = []; pods = []; texts = []; log = []; taken = []
 	d = {"ten": 40.0, "int": 0.6, "curl": 1.0, "tick": 0.0, "w": {"hits": 0, "near": 0, "air": 0}, "state": "flow", "flow_t": 0.0, "rest": 0.0,
 		"focus": {}, "pool": ["rocha", "tubarao"], "last": "", "quiet": 0}
@@ -110,7 +110,7 @@ func paddle() -> void:
 		else: takeoff()
 
 func takeoff() -> void:
-	ph = "drop"; ph_t = 0.0; s.spd = 225.0; s.tx = C + 200.0; s.inv = 1.2
+	ph = "drop"; ph_t = 0.0; s.spd = 225.0; s.tx = s.x; s.inv = 2.0
 	var m := "desce a onda"
 	if hk >= 0.6 and hk <= 0.85:
 		var b := 50 * wave; score += b; m = "remada no tempo certo +%d" % b
@@ -191,13 +191,24 @@ func combo_lose() -> void:
 
 # ------------------------------------------------------------------ actions
 func try_air() -> bool:
-	if not run or pause or ph != "ride" or s.air > 0.0 or s.airCd > 0.0 or s.x > C + 44: return false
-	if s.spd < 185.0:
-		txt(s.x + 30, SY - 40, "falta velocidade", Color(1, 1, 1, 0.85)); return false
-	s.airD = 0.7 + clampf((s.spd - 185.0) / 260.0, 0.0, 0.6); s.air = s.airD; s.airCd = 1.2
-	var p := roundi(40.0 * s.airM * s.spd / 200.0 * mult()); score += p; tot.airs += 1; d.w.air += 1
-	txt(s.x + 30, SY - 40, "aéreo +%d" % p, Color("#fff3c4")); goal_add("air", 1); combo_add(2, "aéreo"); events.append("air")
+	if not run or pause or ph != "ride" or s.air > 0.0 or s.airCd > 0.0 or s.wipe_t > 0.0 or s.x > C + AIR_ZONE: return false
+	var q := clampf((s.spd - 120.0) / (AIR_SPD - 120.0), 0.0, 1.0)   # 0 = no speed, 1 = enough
+	s.airD = 0.45 + 0.35 * q + clampf((s.spd - AIR_SPD) / 260.0, 0.0, 0.6); s.air = s.airD; s.airCd = 1.0
+	s.airOk = randf() < 0.25 + 0.75 * q   # decided now, revealed on landing
+	s.airP = roundi(40.0 * s.airM * maxf(s.spd, 150.0) / 200.0 * (0.5 + 0.5 * q))
 	return true
+
+const AIR_ZONE := 70.0
+const AIR_SPD := 175.0
+
+func _land() -> void:
+	if s.airOk:
+		var p: int = roundi(s.airP * mult()); score += p; tot.airs += 1; d.w.air += 1
+		txt(s.x + 30, SY - 40, "aéreo +%d" % p, Color("#fff3c4")); goal_add("air", 1); combo_add(2, "aéreo"); events.append("air")
+	else:
+		combo_lose(); s.spd = maxf(100.0, s.spd * 0.55); gap -= 30.0; events.append("fall"); s.inv = maxf(s.inv, 2.4)
+		txt(s.x + 30, SY - 40, "aterragem falhada", Color("#ffd1c4")); start_wipe("barriga")
+		add_log("Aéreo sem velocidade: a aterragem falhou. Desce a face primeiro para ganhar balanço.")
 
 func strike() -> void:
 	if not run or pause: return
@@ -219,10 +230,19 @@ func strike() -> void:
 			txt(o.x, o.y - 30, "pontapé!" if s.alt else "bastonada!", Color("#fff3c4"))
 	if got == 0: txt(s.x + 26, SY - 20, "falhou", Color(1, 1, 1, 0.8))
 
-func wipe(why: String) -> void:
+const WIPES := {"catapulta": ["Catapulta!", "voaste por cima da prancha"], "maquina": ["Máquina de lavar!", "a onda engoliu-te"],
+	"barriga": ["Chapão de barriga!", "isso deve ter doído"]}
+
+func start_wipe(kind: String) -> void:
+	s.wipe_t = 1.9; s.wipe_d = 1.9; s.wipe_k = kind; s.air = 0.0
+	var w: Array = WIPES[kind]; announce(w[0], w[1], 1.8, Color("#ffd1c4"))
+
+func wipe(why: String, kind := "") -> void:
 	if s.inv > 0.0: return
-	combo_lose(); wave_hits += 1; s.lives -= 1; s.inv = 2.2; s.spd = maxf(110.0, s.spd * 0.6)
+	combo_lose(); wave_hits += 1; s.lives -= 1; s.inv = 3.2; s.spd = maxf(110.0, s.spd * 0.6)
 	d.w.hits += 1; tot.hits += 1; txt(s.x, SY - 34, why, Color("#ffd1c4")); events.append("hit")
+	if kind == "": kind = ["catapulta", "catapulta", "barriga"].pick_random()
+	start_wipe(kind)
 	if s.lives <= 0:
 		run = false; over = true
 		add_log("Fim da sessão. Passaste %d%% do tempo em flow." % roundi(d.flow_t / maxf(t, 1.0) * 100.0))
@@ -359,7 +379,9 @@ func update(dt: float) -> void:
 		if combo_t <= 0.0: combo = 0
 	ph_t += dt
 	hk = minf(1.0, hk + dt * 0.6); lipk = minf(1.0, lipk + dt * 0.45); brkk = minf(1.0, brkk + dt * 0.35)
-	if ph == "drop" and ph_t > 1.6 and lipk > 0.6:
+	if ph == "drop" and ph_t < 0.5: s.tx = s.x; s.vx = 0.0
+	elif ph == "drop" and ph_t < 0.6: s.tx = C + 200.0
+	if ph == "drop" and ph_t > 2.2 and lipk > 0.6:
 		ph = "ride"; ph_t = 0.0; announce("Objetivo: " + goal.txt, HOW[goal.id], 3.2, Color("#7ff0dd"))
 	if ph == "ride": wt += dt
 	if d.state == "flow": d.flow_t += dt
@@ -368,6 +390,9 @@ func update(dt: float) -> void:
 	size += (size_t - size) * dt * 0.8
 	var T := trx()
 	# steering: spring towards the target set by the finger
+	if s.wipe_t > 0.0:
+		s.wipe_t -= dt; s.tx = s.x; s.vx *= 0.9
+		if s.wipe_t <= 0.0: s.tx = s.x
 	s.tx = clampf(s.tx, C + 10.0, T + 20.0)
 	var w: float = 6.5 + s.agi / 110.0
 	var acc: float = (s.tx - s.x) * w * w - 2.0 * 0.9 * w * s.vx
@@ -386,14 +411,14 @@ func update(dt: float) -> void:
 	s.inv = maxf(0.0, s.inv - dt); s.airCd -= dt; s.scd = maxf(0.0, s.scd - dt); s.sk = maxf(0.0, s.sk - dt)
 	if s.air > 0.0:
 		s.air -= dt
-		if s.air <= 0.0: s.spd *= 0.92
+		if s.air <= 0.0: s.spd *= 0.92; _land()
 	# the curl chases you
 	var curl_spd: float = (100.0 + 30.0 * d.int) * d.curl * (0.9 + 0.1 * size)
 	if ph == "drop": gap = 220.0
 	elif perfect_t > 0.0: perfect_t -= dt; gap += (62.0 - gap) * minf(1.0, dt * 1.1)
 	else: gap = minf(260.0, gap + (s.spd - curl_spd) * dt)
 	if gap < 20.0:
-		if s.inv <= 0.0: wipe("a espuma apanhou-te")
+		if s.inv <= 0.0: wipe("a espuma apanhou-te", "maquina")
 		gap = 180.0
 	var in_tube: bool = gap < 85.0 and s.x < C + 110.0
 	if in_tube and not tube:
@@ -427,7 +452,7 @@ func update(dt: float) -> void:
 		if o.type == "seccao":
 			var wr: float = C + (T - C) * o.frac
 			if absf(o.y - SY) < 20.0 and s.x < wr + 10.0:
-				if not o.get("hit", false): o.hit = true; wipe("a secção fechou")
+				if not o.get("hit", false): o.hit = true; wipe("a secção fechou", "maquina")
 			elif absf(o.y - SY) < 20.0 and s.x < wr + 34.0 and not o.near:
 				o.near = true; d.w.near += 1; tot.near += 1; goal_add("near", 1); combo_add(1); score += 5.0 * mult(); txt(s.x, SY - 34, "por pouco!", Color("#7ff0dd"))
 			continue

@@ -73,9 +73,10 @@ func _draw() -> void:
 		draw_rect(Rect2(W - 28 - 96, 228, 96, 6), Color(1, 1, 1, 0.25)); draw_rect(Rect2(W - 28 - 96, 228, 96 * clampf(g.combo_t / 4.0, 0, 1), 6), Color("#ffe9a8"))
 	if s.esc > 0.0: _txt(Vector2(0, 170), "escolta de golfinhos %d s" % ceili(s.esc), 24, Color("#bdf6ff"), HORIZONTAL_ALIGNMENT_CENTER, W)
 	# aerial prompt
-	if g.ph == "ride" and s.air <= 0.0 and s.airCd <= 0.0 and s.x <= Game.C + 44 and s.spd >= 185.0:
-		var p: Vector2 = main.screen(s.x, Game.SY, 3.2)
-		_txt(p, "larga para o aéreo!" if main.touch_down else "aéreo: E", 30, Color(1, 0.91, 0.66, 0.65 + 0.35 * sin(g.t * 12.0)), HORIZONTAL_ALIGNMENT_CENTER, 0)
+	if g.ph == "ride" and s.air <= 0.0 and s.airCd <= 0.0 and s.x <= Game.C + Game.AIR_ZONE:
+		var p: Vector2 = main.screen(s.x, Game.SY, 3.2); var fast: bool = s.spd >= Game.AIR_SPD
+		var m := ("larga para o aéreo!" if fast else "larga para saltar (pouco balanço)") if main.touch_down else "aéreo: E"
+		_txt(p, m, 30 if fast else 24, Color(1, 0.91, 0.66, 0.65 + 0.35 * sin(g.t * 12.0)) if fast else Color(1, 1, 1, 0.8), HORIZONTAL_ALIGNMENT_CENTER, 0)
 	if g.tube: _txt(Vector2(0, H * 0.62), "no tubo!", 34, TEAL, HORIZONTAL_ALIGNMENT_CENTER, W)
 	# paddling panel
 	if g.ph == "forma": _forma(g, W, H)
@@ -89,10 +90,10 @@ func _draw() -> void:
 		for i in lines.size(): _txt(Vector2(30, y + 34 + i * 30), lines[i], 22, Color(INK, al), HORIZONTAL_ALIGNMENT_CENTER, W - 60)
 	# speed bar
 	draw_rect(Rect2(20, H - 64, 290, 48), BG)
-	var ok: bool = s.spd >= 185.0
+	var ok: bool = s.spd >= Game.AIR_SPD
 	_txt(Vector2(36, H - 40), "velocidade: chega para aéreo" if ok else "velocidade", 18, INK)
 	draw_rect(Rect2(36, H - 30, 258, 8), Color(1, 1, 1, 0.25)); draw_rect(Rect2(36, H - 30, 258 * clampf((s.spd - 90.0) / 250.0, 0, 1), 8), GOLD if ok else INK)
-	draw_rect(Rect2(36 + 258 * 95.0 / 250.0, H - 33, 2, 14), Color(1, 1, 1, 0.8))
+	draw_rect(Rect2(36 + 258 * (Game.AIR_SPD - 90.0) / 250.0, H - 33, 2, 14), Color(1, 1, 1, 0.8))
 	# strike button
 	if g.ph != "forma":
 		var c := strike_center()

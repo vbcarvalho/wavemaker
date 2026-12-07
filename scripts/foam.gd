@@ -96,3 +96,9 @@ func rail_spray(dt: float, emit: int, from: Vector3, vel: Vector3) -> void:
 		s.v.y -= 9.0 * dt; s.p += s.v * dt
 		add(s.p, 0.35 + (0.9 - s.l) * 0.5, minf(0.85, s.l * 1.6)); keep.append(s)
 	spray = keep.slice(maxi(0, keep.size() - 400))
+
+## a splash: white water thrown up and out
+func burst(at: Vector3, count: int) -> void:
+	for i in count:
+		var a := randf() * TAU; var sp := randf_range(1.5, 6.0)
+		spray.append({"p": at + Vector3(cos(a), 0, sin(a)) * randf() * 0.5, "v": Vector3(cos(a) * sp, randf_range(3.0, 9.0), sin(a) * sp), "l": randf_range(0.6, 1.3)})
