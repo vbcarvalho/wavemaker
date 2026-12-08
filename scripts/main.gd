@@ -43,6 +43,8 @@ var drone_cd := 12.0
 var slow_until := 0
 var ko_prev := {}
 var wipe_prev := 0.0
+var comp_s := 0.0
+var carve_s := 0.0
 
 # replay
 var rec := []            # snapshots of the current wave
@@ -57,6 +59,7 @@ var shot_frames := -1
 var autoplay := ""
 var shot_when := ""
 var wipe_kind := "catapulta"
+var closeup := Vector3.ZERO
 
 func _ready() -> void:
 	g = Game.new()
@@ -74,6 +77,8 @@ func _ready() -> void:
 		if a.begins_with("--auto="): autoplay = a.substr(7)
 		if a.begins_with("--when="): shot_when = a.substr(7)
 		if a.begins_with("--wipe="): wipe_kind = a.substr(7)
+		if a.begins_with("--closeup="):
+			var c := a.substr(10).split(","); closeup = Vector3(float(c[0]), float(c[1]), float(c[2]))
 	if shot_path != "" and shot_frames < 0: shot_frames = 8
 	if autoplay != "": started = true
 	else: _show_start()
@@ -338,6 +343,8 @@ func _render(dt: float) -> void:
 	var X0 := Game.X(s.x)
 	var air := sin(PI * (1.0 - s.air / s.airD)) if s.air > 0.0 else 0.0
 	var turn := clampf(absf(s.accs) / 9000.0, 0.0, 0.4)
+	comp_s = lerpf(comp_s, clampf(absf(s.accs) / 7000.0, 0.0, 1.0) * (1.0 if s.x > Game.C + 140.0 else 0.6), minf(1.0, dt * 5.0))
+	carve_s = lerpf(carve_s, clampf(s.accs / 6000.0, -1.0, 1.0), minf(1.0, dt * 4.0))
 	# paddling -> push-up -> feet on the board -> turn and drop
 	var pad := 0.0; var push := 0.0; var head := NAN
 	var ride_va: float = s.ang * 0.8 - 0.15
@@ -353,7 +360,7 @@ func _render(dt: float) -> void:
 	if s.air > 0.0: spin = (1.0 - s.air / s.airD) * TAU * (2.0 if s.air360 else 1.0)
 	surfer.visible = wiping or autoplay != "" or not (s.inv > 0.0 and int(t * 14.0) % 2 == 1 and V.ph == "ride")
 	surfer.pose(X0, 0.0, s.ang, air * 2.2, spin, 1.0 if V.tube else (0.25 if air > 0.0 else 0.42 + turn), V.tube,
-		clampf(s.ang * 1.2 + s.accs / 7000.0, -1, 1), t, pad, cam.global_position, head, push, kick, s.alt)
+		clampf(s.ang * 1.2 + s.accs / 7000.0, -1, 1), t, pad, cam.global_position, head, push, kick, s.alt, {"comp": comp_s, "carve": carve_s})
 	foam.begin()
 	if wiping:
 		var k: float = 1.0 - s.wipe_t / s.wipe_d
@@ -512,6 +519,8 @@ func _camera(X0: float, dt: float) -> void:
 		var mid := sp.lerp(golpe_at, 0.5) + Vector3(0, 1.8, 0)
 		var sep := sp.distance_to(golpe_at)
 		look = mid; want = mid + Vector3(8.0 + sep, 2.0, 6.0 + sep * 0.5)
+	if closeup != Vector3.ZERO:
+		want = surfer.base + closeup; look = surfer.base + Vector3(0, 0.55, 0); cam_pos = want; cam_look = look
 	if cam_pos == Vector3.ZERO: cam_pos = want; cam_look = look
 	var follow := 1.0 if shot == "replay" else 4.0
 	cam_pos = cam_pos.lerp(want, minf(1.0, dt * follow)); cam_look = cam_look.lerp(look, minf(1.0, dt * 5.0))

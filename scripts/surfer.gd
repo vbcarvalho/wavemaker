@@ -93,7 +93,7 @@ func _ball(k: String, p: Vector3, r: Vector3) -> void:
 	(parts[k] as MeshInstance3D).transform = Transform3D(Basis.from_scale(r), p)
 
 ## X0: position across the face; Z0 along the wave. ang: heading (+ = down the face).
-func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float, tube: bool, lean: float, tt: float, pad: float, cam_pos: Vector3, head := NAN, push := 0.0, kick := 0.0, alt := 0) -> void:
+func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float, tube: bool, lean: float, tt: float, pad: float, cam_pos: Vector3, head := NAN, push := 0.0, kick := 0.0, alt := 0, mv := {}) -> void:
 	var n := Wave.normal(X0, Z0); var hp := Wave.slope(X0, Z0)
 	var va := ang * 0.8 - 0.15 if is_nan(head) else head
 	var f := Vector3(sin(va), hp * sin(va), cos(va)).normalized()
@@ -108,15 +108,27 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 	var upv := (nb * 0.6 + Vector3.UP).normalized(); var ch := upv.cross(f).normalized()
 	if ch.dot(cam_pos - B) < 0.0: ch = -ch
 	var at := func(o: Vector3, a: float, b: float, c: float) -> Vector3: return o + f * a * G + upv * b * G + ch * c * G
-	var c := cr; var bob := sin(tt * 7.0) * 0.02; var B2 := B + nb * 0.1 * G
+	# body language: compression in hard turns, weight shifts, arms that follow the line and balance
+	var comp: float = mv.get("comp", 0.0); var carve: float = mv.get("carve", 0.0)
+	var c := clampf(cr + 0.35 * comp + 0.07 * sin(tt * 1.7), 0.0, 1.0)
+	var bob := sin(tt * 7.0) * 0.015; var B2 := B + nb * 0.1 * G
+	var hx := -0.05 + 0.09 * carve; var hh := 0.98 - 0.42 * c + bob
 	var J := {}
 	J.Fb = at.call(B2, -0.62, 0, 0); J.Ff = at.call(B2, 0.42, 0, 0)
-	J.Kb = at.call(B2, -0.28, 0.5 - 0.16 * c, 0.16 + 0.1 * c); J.Kf = at.call(B2, 0.3, 0.53 - 0.16 * c, 0.2 + 0.12 * c)
-	J.Hb = at.call(B2, -0.17, 0.98 - 0.32 * c + bob, -0.1); J.Hf = at.call(B2, 0.07, 0.98 - 0.32 * c + bob, -0.1); J.Hm = at.call(B2, -0.05, 0.98 - 0.32 * c + bob, -0.1)
-	J.Sm = at.call(J.Hm, 0.01, 0.58 - 0.1 * c, 0.2 + 0.24 * c + lean * 0.12)
-	J.Sb = at.call(J.Sm, -0.17, 0, 0); J.Sf = at.call(J.Sm, 0.17, 0, 0); J.Nk = at.call(J.Sm, 0.03, 0.12, 0.04); J.Hd = at.call(J.Sm, 0.07, 0.3, 0.08)
-	var sw := sin(tt * 2.3) * 0.05 + lean * 0.12
-	J.Ef = at.call(J.Sf, 0.28, -0.3 + sw, 0.2); J.Wf = at.call(J.Sf, 0.6, -0.5 + sw * 2.0, 0.32)
+	J.Kf = at.call(B2, 0.3 + 0.05 * c, 0.5 - 0.22 * c, 0.22 + 0.2 * c)
+	J.Kb = at.call(B2, -0.18 + 0.1 * c, 0.46 - 0.22 * c, 0.18 + 0.16 * c)
+	J.Hm = at.call(B2, hx, hh, -0.08 - 0.05 * c); J.Hb = at.call(J.Hm, -0.12, 0, 0); J.Hf = at.call(J.Hm, 0.12, 0, 0)
+	J.Sm = at.call(J.Hm, 0.04 + 0.1 * carve, 0.6 - 0.12 * c, 0.18 + 0.28 * c + 0.12 * absf(carve) + lean * 0.08)
+	var rot := 0.3 * carve; var sh := (f * cos(rot) + ch * sin(rot)) * 0.17 * G
+	J.Sf = J.Sm + sh; J.Sb = J.Sm - sh
+	J.Nk = at.call(J.Sm, 0.04, 0.12, 0.04); J.Hd = at.call(J.Sm, 0.1, 0.29, 0.08)
+	var wd := maxf(carve, 0.0); var wu := maxf(-carve, 0.0); var wg := 1.0 - maxf(wd, wu)
+	var nf := Vector3(sin(tt * 0.9) * 0.08, sin(tt * 1.3 + 1.0) * 0.08, sin(tt * 0.7 + 2.0) * 0.06)
+	var nr := Vector3(sin(tt * 0.8 + 3.0) * 0.08, sin(tt * 1.1 + 2.0) * 0.09, sin(tt * 0.6 + 1.0) * 0.07)
+	# front hand: points down the line when gliding, leads the turn going down, reaches low in a bottom turn
+	J.Wf = at.call(J.Sf, 0.5 * wg + 0.64 * wd + 0.32 * wu + nf.x, -0.38 * wg - 0.12 * wd - 0.55 * wu + nf.y, 0.28 * wg + 0.12 * wd - 0.12 * wu + nf.z)
+	J.Ef = J.Sf.lerp(J.Wf, 0.5) + ch * 0.08 * G - upv * 0.1 * G
+	var sw := 0.0
 	if kick > 0.0:
 		if alt == 1:
 			# a side kick with the front leg, arms out for balance
@@ -128,13 +140,15 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 	if tube:
 		J.Eb = at.call(J.Sb, -0.08, -0.22, 0.05) - n * 0.3 * G; J.Wb = at.call(J.Sb, -0.2, -0.55, 0.05) - n * 0.75 * G
 	else:
-		J.Eb = at.call(J.Sb, -0.3, -0.22 - sw, 0.3); J.Wb = at.call(J.Sb, -0.62, -0.42 - sw * 2.0, 0.42)
+		# back hand: relaxed behind when gliding, raised for balance in turns
+		J.Wb = at.call(J.Sb, -0.42 * wg - 0.3 * wd - 0.5 * wu + nr.x, -0.42 * wg + 0.22 * wd + 0.38 * wu + nr.y, 0.32 * wg + 0.5 * wd + 0.2 * wu + nr.z)
+		J.Eb = J.Sb.lerp(J.Wb, 0.5) + ch * 0.1 * G - upv * 0.08 * G
 	if pad > 0.0:
 		var lie := func(a: float, b: float, cc: float) -> Vector3: return B2 + f * a * G + nb * b * G + sd * cc * G
 		var pp := tt * 5.5
-		var K := {"Hd": lie.call(0.98, 0.34, 0), "Nk": lie.call(0.82, 0.24, 0), "Sm": lie.call(0.66, 0.2, 0), "Sb": lie.call(0.64, 0.2, 0.2), "Sf": lie.call(0.64, 0.2, -0.2),
-			"Hm": lie.call(-0.12, 0.17, 0), "Hb": lie.call(-0.12, 0.17, 0.12), "Hf": lie.call(-0.12, 0.17, -0.12), "Kb": lie.call(-0.58, 0.14, 0.14), "Kf": lie.call(-0.58, 0.14, -0.14),
-			"Fb": lie.call(-0.98, 0.14, 0.12), "Ff": lie.call(-0.98, 0.14, -0.12),
+		var K := {"Hd": lie.call(0.96, 0.52, 0), "Nk": lie.call(0.8, 0.36, 0), "Sm": lie.call(0.64, 0.3, 0), "Sb": lie.call(0.62, 0.28, 0.2), "Sf": lie.call(0.62, 0.28, -0.2),
+			"Hm": lie.call(-0.12, 0.17, 0), "Hb": lie.call(-0.12, 0.17, 0.12), "Hf": lie.call(-0.12, 0.17, -0.12), "Kb": lie.call(-0.62, 0.16, 0.09), "Kf": lie.call(-0.62, 0.16, -0.09),
+			"Fb": lie.call(-1.25, 0.2, 0.07), "Ff": lie.call(-1.25, 0.2, -0.07),
 			"Wb": lie.call(0.62 + 0.5 * cos(pp), 0.05 - 0.38 * sin(pp), 0.36), "Wf": lie.call(0.62 + 0.5 * cos(pp + PI), 0.05 - 0.38 * sin(pp + PI), -0.36)}
 		K.Eb = K.Sb.lerp(K.Wb, 0.5) + nb * 0.12 * G + sd * 0.08 * G; K.Ef = K.Sf.lerp(K.Wf, 0.5) + nb * 0.12 * G - sd * 0.08 * G
 		if push > 0.0:

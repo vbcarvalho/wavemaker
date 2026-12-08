@@ -59,8 +59,8 @@ func apply(J: Dictionary, f: Vector3, up0: Vector3, ch0: Vector3, G: float, pad 
 		var th: int = B["thigh_" + side]; var ca: int = B["calf_" + side]; var fo: int = B["foot_" + side]
 		var hip: Vector3 = rest[th].origin
 		var l1: float = (rest[ca].origin - hip).length(); var l2: float = (rest[fo].origin - rest[ca].origin).length()
-		var foot_t: Vector3 = T.call("Ff" if is_front else "Fb") + Vector3(0, 0.09, 0)
-		var pole: Vector3 = T.call("Kf" if is_front else "Kb") + Vector3(0, 0, 0.15)
+		var foot_t: Vector3 = T.call("Ff" if is_front else "Fb") + Vector3(0, 0.09 * (1.0 - pad), 0)
+		var pole: Vector3 = T.call("Kf" if is_front else "Kb") + Vector3(0, 0, 0.15 - 0.3 * pad)
 		var r := _ik(hip, foot_t, pole, l1, l2)
 		var bt := _aim(rest[th].basis, r[0] - hip)
 		glob[th] = Transform3D(bt, hip)

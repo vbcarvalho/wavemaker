@@ -128,7 +128,7 @@ func say(m: String, sub := "", dur := 2.6, c := Color.WHITE) -> void:
 # ------------------------------------------------------------------ wave life
 func start_forming() -> void:
 	hk = 0.3; lipk = 0.0; brkk = 0.0; ph = "forma"; ph_t = 0.0; catch_v = 0.0
-	s.x = C + 60.0; s.tx = s.x; s.vx = 0.0; s.spd = 150.0; s.air = 0.0; s.wipe_t = 0.0; gap = 240.0
+	s.x = C + 200.0; s.tx = s.x; s.vx = 0.0; s.spd = 150.0; s.air = 0.0; s.wipe_t = 0.0; gap = 240.0
 	ob.clear(); pods.clear(); pu.clear()
 
 func paddle() -> void:
@@ -569,7 +569,7 @@ func _forma(dt: float) -> void:
 	ph_t += dt
 	hk = minf(1.0, hk + dt * 0.12); lipk = maxf(0.0, (hk - 0.75) * 1.2); brkk = 0.0
 	catch_v = maxf(0.0, catch_v - dt * 0.22); stroke = maxf(0.0, stroke - dt)
-	s.x = C + 60.0 - 40.0 * hk; s.tx = s.x; s.vx = 0.0; gap = 240.0
+	s.x = C + 215.0 - 45.0 * hk; s.tx = s.x; s.vx = 0.0; gap = 240.0
 	if hk >= 1.0 and ph_t > 2.0:
 		announce("A onda passou por baixo de ti", "começa a remar quando ela levanta (zona verde)", 3.0, Color("#ffd1c4"))
 		hk = 0.3; lipk = 0.0; ph_t = 0.0; catch_v = 0.0
