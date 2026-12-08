@@ -401,17 +401,18 @@ func _hazards() -> void:
 		var kp: float = clampf(1.0 - o.ko / 1.6, 0.0, 1.0) if o.ko >= 0.0 else 0.0   # 0..1 through the knock-out
 		match o.type:
 			"seccao":
-				# a stretch of the wave breaking early: the lip falls as a white curtain from the crest
-				# down to where it lands (x2), with an explosion there
-				var x2: float = (V.trx - Game.C) * o.frac * Game.U
-				var H := Wave.h(0.0, Z)
-				for i in 150:
-					var u := Foam.hh(i * 3.7 + float(o.id % 97)); var fall := fposmod(t * 0.8 + Foam.hh(i + 31.0), 1.0)
-					var X1 := u * x2 * (0.4 + 0.6 * fall); var Y := lerpf(H + 0.4, Wave.h(X1, Z) + 0.3, fall * fall)
-					foam.add(Vector3(X1 + 0.3, Y, Z + (Foam.hh(i + 9.0) - 0.5) * 3.2), 0.9 + 1.4 * fall, 0.75 * (1.0 - 0.4 * fall))
-				for i in 40:
+				# a stretch of the wave breaking early: the lip is thrown out from the crest as a thin white
+				# sheet that lands on the face at x2 (like the lip of a tube), with whitewater where it lands
+				var x2: float = maxf((V.trx - Game.C) * o.frac * Game.U, 1.5)
+				var H := Wave.h(0.0, Z) + 0.25; var Hl := Wave.h(x2, Z) + 0.15
+				for i in 480:
+					var zz := Z + (Foam.hh(i + 9.0) - 0.5) * 5.0
+					var u := fposmod(Foam.hh(i * 3.7 + float(o.id % 97)) + t * 0.35, 1.0)
+					var X1 := x2 * u; var Y := H + 0.9 * u * (1.0 - u) * 2.0 + (Hl - H) * u * u
+					foam.add(Vector3(X1, Y + (Foam.hh(i + 21.0) - 0.5) * 0.15, zz), 0.8 + 0.4 * Foam.hh(i + 3.0), 0.7)
+				for i in 70:
 					var p := fposmod(t * 0.9 + Foam.hh(i + 77.0), 1.0)
-					foam.add(Vector3(x2 + (Foam.hh(i + 5.0) - 0.5) * 2.0, Wave.h(x2, Z) + 0.3 + p * 2.6, Z + (Foam.hh(i + 13.0) - 0.5) * 3.0), 1.4 + 2.2 * p, 0.8 * (1.0 - p))
+					foam.add(Vector3(x2 + (Foam.hh(i + 5.0) - 0.3) * 1.6 * (0.5 + p), Hl + 0.1 + p * 1.6 * (1.0 - 0.4 * p), Z + (Foam.hh(i + 13.0) - 0.5) * 5.0), 0.6 + 1.0 * p, 0.85 * (1.0 - p))
 			"tubarao":
 				var n := _node(o.id, Creatures.shark); seen[o.id] = true
 				var yaw := cos(o.t * 1.3 + o.ph) * 0.3
@@ -590,6 +591,9 @@ func _auto() -> void:
 				if g.s.scd <= 0.0: g.strike()
 			"judge":
 				g.s.tx = Game.C + (230 if int(t * 1.2) % 2 == 0 else 20); g.s.inv = 1.0; g.WAVE = 8.0
+			"seccao":
+				g.s.tx = Game.C + 160.0; g.s.inv = 1.0
+				if not g.ob.any(func(o): return o.type == "seccao"): g.mk("seccao", {"y": 300.0})
 			"hazards":
 				g.s.tx = Game.C + 120 + sin(t * 1.5) * 90.0; g.s.inv = 1.0
 				if g.ob.size() < 3: g.mk(["tubarao", "orca", "surfista"][randi() % 3], {"y": randf_range(150, 330)})

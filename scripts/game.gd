@@ -543,11 +543,13 @@ func update(dt: float) -> void:
 		if o.type == "seccao":
 			var wr: float = C + (T - C) * o.frac
 			if absf(o.y - SY) < 20.0 and not o.get("done", false):
-				if s.x < C + 34.0 and s.spd >= 130.0 and s.wipe_t <= 0.0:
+				# only the middle of the falling lip knocks you down: right at the crest you ride over it
+				# (floater), below where it lands you pass under it
+				if s.x < C + 45.0 and s.wipe_t <= 0.0:
 					o.done = true; man("floater")
-				elif s.x < wr + 10.0:
-					o.done = true; o.hit = true; wipe("a secção fechou", "maquina")
-				elif s.x < wr + 34.0:
+				elif s.x < wr - 12.0:
+					o.done = true; o.hit = true; wipe("a secção caiu-te em cima", "maquina")
+				elif s.x < wr + 30.0:
 					o.done = true; d.w.near += 1; tot.near += 1; man("pouco")
 			continue
 		if o.get("hit", false) or (o.type == "orca" and o.warn > 0.0) or s.air > 0.0 or s.wipe_t > 0.0: continue
