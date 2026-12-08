@@ -2,8 +2,8 @@ shader_type spatial;
 render_mode unshaded, cull_disabled;
 
 // Wave shape (kept in sync with Wave.gd, which the game logic uses)
-uniform float HW = 9.0;        // full wave height
-uniform float XW = 10.5;       // face width, crest (X=0) to trough
+uniform float HW = 11.0;        // full wave height
+uniform float XW = 12.0;       // face width, crest (X=0) to trough
 uniform float hk = 1.0;        // 0..1 how formed the wave is
 uniform float lipk = 1.0;      // 0..1 how much the lip throws
 uniform float brkk = 1.0;      // 0..1 how much has broken behind the curl
@@ -32,10 +32,16 @@ vec3 prof(float u, float Z){
 	if (part == 1) { float X = -14.0 * u; return vec3(X, H * exp(-pow(-X / 4.2, 2.0)), Z); }
 	if (u <= 0.72) { float t = u / 0.72; float X = 70.0 * pow(1.0 - t, 3.0); return vec3(X, hgt(X, A), Z); }
 	float w = thr(Z) * (1.0 - 0.45 * brk(Z));
-	float Lr = 0.4 + 5.4 * w;
+	float Lr = 0.4 + 6.6 * w;
 	float ty = H - 0.4 - (H - 0.4 - (hgt(Lr, A) + 0.1)) * w;
-	vec2 p = bez(vec2(0.0, H), vec2(Lr * 0.5, H + 0.7 * w + 0.15), vec2(Lr * 1.1, H - (H - ty) * 0.25), vec2(Lr, ty), (u - 0.72) / 0.28);
-	return vec3(p.x, p.y, Z);
+	vec2 a = vec2(0.0, H), b = vec2(Lr * 0.55, H + 1.1 * w + 0.2), c = vec2(Lr * 1.12, H - (H - ty) * 0.2), d = vec2(Lr, ty);
+	if (u <= 0.88) return vec3(bez(a, b, c, d, (u - 0.72) / 0.16), Z);
+	// inside of the lip, offset towards the barrel: the lip has thickness
+	float s = 1.0 - (u - 0.88) / 0.12;
+	vec2 p = bez(a, b, c, d, s);
+	vec2 cen = vec2(Lr * 0.45, mix(ty, H, 0.45));
+	float th = (0.25 + 1.0 * w) * smoothstep(1.0, 0.75, s) * smoothstep(0.0, 0.35, s);
+	return vec3(p - normalize(p - cen) * th, Z);
 }
 
 void vertex(){
@@ -50,7 +56,7 @@ void vertex(){
 		VERTEX = p; NORMAL = n;
 		wp = p;
 		// foam and shading attributes
-		float D = Z - zf, w = thr(Z), b = brk(Z), A = amp(Z), Lr = 0.4 + 5.4 * w * (1.0 - 0.45 * b);
+		float D = Z - zf, w = thr(Z), b = brk(Z), A = amp(Z), Lr = 0.4 + 6.6 * w * (1.0 - 0.45 * b);
 		float fo = b * 0.95, lip = 0.0, sh = 0.0;
 		if (u <= 0.72) {
 			float X = p.x;
@@ -59,7 +65,7 @@ void vertex(){
 			if (X < 0.6 && w > 0.2 && w < 0.95) fo += 0.25 * (1.0 - X / 0.6);
 			if (X < Lr && w > 0.15) sh = clamp(w * (1.0 - 0.6 * X / (Lr + 0.01)), 0.0, 0.85) * (1.0 - b);
 		} else {
-			float s = (u - 0.72) / 0.28; lip = 0.25 + 0.75 * s;
+			float s = u <= 0.88 ? (u - 0.72) / 0.16 : 1.0 - (u - 0.88) / 0.12; lip = 0.3 + 0.7 * s;
 			fo += clamp((s - 0.78) * 4.5, 0.0, 1.0) * 0.75 * w + (D > -1.0 && D < 1.5 ? 0.4 * s : 0.0);
 		}
 		if (part == 1) { lip = UV.x < 0.15 ? 0.5 : 0.0; fo = b * 0.9; sh = 0.0; }
@@ -82,21 +88,24 @@ void fragment(){
 	float dist = length(cam - wp), det = 1.0 - smoothstep(35.0, 140.0, dist);
 	vec2 q = vec2(wp.x * 1.1 + wp.y * 0.6, (wp.z + scroll) * 0.42);
 	float e = 0.12, b0 = fbm(q), bx = fbm(q + vec2(e, 0)), bz = fbm(q + vec2(0, e));
-	n = normalize(n + vec3(b0 - bx, 0.0, b0 - bz) * 1.3 * det);
+	float rough = mix(0.55, 1.3, smoothstep(2.0, 0.2, wp.y)); n = normalize(n + vec3(b0 - bx, 0.0, b0 - bz) * rough * det);
 	float ndv = max(dot(n, v), 0.0), F = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
 	vec3 refl = skyc(reflect(-v, n));
 	float hr = clamp(wp.y / max(HW * hk, 3.0), 0.0, 1.3);
-	vec3 deep = vec3(0.015, 0.16, 0.27), mid = vec3(0.02, 0.33, 0.46), top = vec3(0.10, 0.56, 0.62);
+	vec3 deep = vec3(0.01, 0.17, 0.32), mid = vec3(0.02, 0.40, 0.56), top = vec3(0.08, 0.66, 0.72);
 	vec3 base = mix(deep, mid, smoothstep(0.02, 0.35, hr)); base = mix(base, top, smoothstep(0.35, 1.0, hr));
 	vec3 sn = normalize(sun);
 	float thin = max(attr.x, smoothstep(0.5, 1.0, hr) * 0.55), back = pow(clamp(dot(-v, sn) * 0.5 + 0.5, 0.0, 1.0), 2.0);
-	vec3 col = base + vec3(0.20, 0.78, 0.68) * thin * (0.3 + 0.95 * back);
+	vec3 col = base + vec3(0.22, 0.88, 0.80) * thin * (0.35 + 1.1 * back);
 	col *= 1.0 - 0.45 * ins;
 	col *= 1.0 - 0.55 * attr.z;
 	col = mix(col, refl, F * 0.8);
 	vec3 hv = normalize(sn + v); col += vec3(1.0, 0.96, 0.88) * pow(max(dot(n, hv), 0.0), 160.0) * 1.4 * det;
 	float str = smoothstep(0.66, 0.74, vn(vec2(wp.x * 5.0, (wp.z + scroll) * 0.22))) * det * (1.0 - step(0.5, attr.y));
 	col += vec3(0.07, 0.1, 0.1) * str;
+	float lane = wp.x * 2.6 + fbm(vec2(wp.x * 0.7, (wp.z + scroll) * 0.08)) * 3.5 + wp.y * 0.4;
+	float lines = smoothstep(0.86, 0.97, sin(lane * 3.14159)) * smoothstep(0.08, 0.45, hr) * (1.0 - smoothstep(0.85, 1.05, hr)) * det;
+	col = mix(col, vec3(0.86, 0.95, 0.96), lines * 0.28 * (1.0 - attr.z) * (1.0 - smoothstep(0.2, 0.5, attr.x)));
 	float fnz = fbm(vec2(wp.x * 2.1 + tim * 0.25, (wp.z + scroll) * 1.3 + wp.y * 1.4 - tim * 0.7));
 	float fm = smoothstep(0.42, 0.6, attr.y + (fnz - 0.5) * 0.75);
 	vec3 fc = vec3(0.92, 0.96, 0.98) * (0.78 + 0.22 * max(dot(n, sn), 0.0) + 0.12 * fnz);

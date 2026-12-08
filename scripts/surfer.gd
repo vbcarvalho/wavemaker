@@ -5,6 +5,7 @@ extends Node3D
 const G := 0.8
 var parts := {}
 var board: MeshInstance3D
+var human: Human
 var colors := {"board": Color("#f6f1e4"), "rail": Color("#e0663a"), "top": Color("#ff5a3c"), "shorts": Color("#1c2a44"), "skin": Color("#d9946b"), "hair": Color("#2a1d14")}
 # last pose, used for spray and the camera
 var base := Vector3.ZERO
@@ -25,7 +26,7 @@ static func mat(c: Color) -> StandardMaterial3D:
 		_mats[k] = m
 	return _mats[k]
 
-func _init(cols := {}) -> void:
+func _init(cols := {}, use_human := true, female := false) -> void:
 	for k in cols: colors[k] = cols[k]
 	if _cyl == null:
 		_cyl = CylinderMesh.new(); _cyl.top_radius = 1; _cyl.bottom_radius = 1; _cyl.height = 1; _cyl.radial_segments = 10; _cyl.rings = 1
@@ -43,6 +44,9 @@ func _init(cols := {}) -> void:
 	for k in ["pelvis", "kB", "kF"]: _add(k, _sph, colors.shorts)
 	for k in ["eB", "eF", "hB", "hF", "head", "ftB", "ftF"]: _add(k, _sph, colors.skin)
 	_add("hair", _sph, colors.hair)
+	if use_human and ResourceLoader.exists(Human.SCENE):
+		human = Human.new(Human.SCENE_F if female else Human.SCENE); add_child(human)
+		for p in parts.values(): (p as MeshInstance3D).visible = false
 
 func _add(k: String, m: Mesh, c: Color) -> void:
 	var mi := MeshInstance3D.new(); mi.mesh = m; mi.material_override = Surfer.mat(c); add_child(mi); parts[k] = mi
@@ -130,7 +134,7 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 		var pp := tt * 5.5
 		var K := {"Hd": lie.call(0.98, 0.34, 0), "Nk": lie.call(0.82, 0.24, 0), "Sm": lie.call(0.66, 0.2, 0), "Sb": lie.call(0.64, 0.2, 0.2), "Sf": lie.call(0.64, 0.2, -0.2),
 			"Hm": lie.call(-0.12, 0.17, 0), "Hb": lie.call(-0.12, 0.17, 0.12), "Hf": lie.call(-0.12, 0.17, -0.12), "Kb": lie.call(-0.58, 0.14, 0.14), "Kf": lie.call(-0.58, 0.14, -0.14),
-			"Fb": lie.call(-0.98, 0.3, 0.12), "Ff": lie.call(-0.98, 0.3, -0.12),
+			"Fb": lie.call(-0.98, 0.14, 0.12), "Ff": lie.call(-0.98, 0.14, -0.12),
 			"Wb": lie.call(0.62 + 0.5 * cos(pp), 0.05 - 0.38 * sin(pp), 0.36), "Wf": lie.call(0.62 + 0.5 * cos(pp + PI), 0.05 - 0.38 * sin(pp + PI), -0.36)}
 		K.Eb = K.Sb.lerp(K.Wb, 0.5) + nb * 0.12 * G + sd * 0.08 * G; K.Ef = K.Sf.lerp(K.Wf, 0.5) + nb * 0.12 * G - sd * 0.08 * G
 		if push > 0.0:
@@ -153,6 +157,9 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 	_limb("uaB", J.Sb, J.Eb, R * 0.85); _limb("uaF", J.Sf, J.Ef, R * 0.85); _limb("faB", J.Eb, J.Wb, R * 0.75); _limb("faF", J.Ef, J.Wf, R * 0.75)
 	_ball("eB", J.Eb, Vector3.ONE * R * 0.8); _ball("eF", J.Ef, Vector3.ONE * R * 0.8); _ball("hB", J.Wb, Vector3.ONE * R * 0.95); _ball("hF", J.Wf, Vector3.ONE * R * 0.95)
 	_limb("neck", J.Sm, J.Nk, R * 0.8); _ball("head", J.Hd, Vector3.ONE * 0.12 * G); _ball("hair", J.Hd + (J.Hd - J.Sm).normalized() * 0.03 * G - f * 0.03 * G, Vector3.ONE * 0.115 * G)
+	if human:
+		human.apply(J, f, upv, ch, G, pad, nb)
+		return
 	for k in ["ftB", "ftF"]:
 		var F: Vector3 = J.Fb if k == "ftB" else J.Ff
 		(parts[k] as MeshInstance3D).transform = Transform3D(Basis(f, nb, sd) * Basis.from_scale(Vector3(0.05, 0.035, 0.14) * G), F)
@@ -188,4 +195,5 @@ func wipe_pose(kind: String, k: float, tt: float) -> Vector3:
 	for p in parts.values(): (p as MeshInstance3D).transform = T * (p as MeshInstance3D).transform
 	var Bt := Transform3D(Basis.IDENTITY, base + brd.origin) * Transform3D(brd.basis, Vector3.ZERO) * Transform3D(Basis.IDENTITY, -base)
 	board.transform = Bt * board.transform
+	if human: human.transform = T * human.transform
 	return at

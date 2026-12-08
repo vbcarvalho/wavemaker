@@ -40,7 +40,9 @@ The director also directs the camera: side shot while riding, close for the take
 - `scripts/foam.gd`: whitewater, curl explosion and rail spray
 - `scripts/game.gd`: the rules: tour and heats, judging, manoeuvres, missions, phases, steering, the chasing foam, hazards, the director, reputation
 - `scripts/hud.gd`: score, goal, combo, announcements, paddling panel, strike button, hazard arrows
-- `scripts/creatures.gd`: sharks, orcas, dolphins and rocks
+- `scripts/creatures.gd`: sharks, orcas and dolphins
+- `scripts/human.gd`: real human models posed every frame with inverse kinematics
+- `assets/surfer`, `assets/surfer_f`: Quaternius Universal Base Characters (CC0), textures scaled to 1024 px
 
 ## The director
 

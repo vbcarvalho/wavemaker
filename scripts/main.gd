@@ -23,9 +23,9 @@ var touch := {}
 
 # director's camera
 const SHOTS := {
-	"lateral": [16.0, 6.0, 4.0, -1.0, 2.5],
+	"lateral": [19.0, 6.5, 5.0, -1.0, 2.0],
 	"close": [10.0, 4.0, 5.0, -0.5, 0.5],
-	"tubo": [7.0, 2.4, 11.0, -0.8, -5.0],
+	"tubo": [8.0, 2.4, 13.0, -0.8, -6.0],
 	"aereo": [9.0, 0.8, 6.5, -0.6, 0.0],
 	"wipe": [12.0, 3.5, 7.0, -1.0, -1.0],
 	"golpe": [6.5, 3.0, 5.5, 0.0, 1.5],
@@ -443,7 +443,7 @@ func _hazards() -> void:
 				oseen[o.id] = true
 				if not others.has(o.id):
 					var cols: Array = [["#3d3a7a", "#bfe6f2"], ["#2e7d4f", "#f2e1bf"], ["#7a2e5e", "#d4f0ff"], ["#1f1f1f", "#ffd1a8"]][o.id % 4]
-					var sf2 := Surfer.new({"board": Color(cols[1]), "rail": Color("#2f6f8a"), "top": Color(cols[0]), "shorts": Color("#151515"), "skin": Color("#c98a62"), "hair": Color("#d8b46a")})
+					var sf2 := Surfer.new({"board": Color(cols[1]), "rail": Color("#2f6f8a"), "top": Color(cols[0]), "shorts": Color("#151515"), "skin": Color("#c98a62"), "hair": Color("#d8b46a")}, true, o.id % 2 == 0)
 					add_child(sf2); others[o.id] = sf2
 				var os: Surfer = others[o.id]; os.visible = true
 				os.pose(X, Z, cos(o.t * 1.5 + o.ph) * 0.3, 0.0, 0.0, 0.5, false, 0.0, t + o.ph, 0.0, cam.global_position)

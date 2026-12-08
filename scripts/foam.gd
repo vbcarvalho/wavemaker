@@ -2,7 +2,7 @@ class_name Foam
 extends MultiMeshInstance3D
 ## Soft white billboards for whitewater, the curl explosion, lip spray and rail spray.
 
-const MAX := 1600
+const MAX := 2600
 var n := 0
 var spray := []   # rail spray particles {p, v, l}
 
@@ -53,19 +53,19 @@ static func lip_at(z: float) -> Dictionary:
 	var d := z - Wave.zf
 	var w := (1.0 if d < 0.0 else pow(clampf(1.0 - d / 6.5, 0.0, 1.0), 1.4)) * Wave.lipk
 	var b := Wave.brk(z); var A := Wave.amp(z); var H := Wave.HW * A
-	var wl := w * (1.0 - 0.45 * b); var Lr := 0.4 + 5.4 * wl
+	var wl := w * (1.0 - 0.45 * b); var Lr := 0.4 + 6.6 * wl
 	var ty := H - 0.4 - (H - 0.4 - (Wave.h(Lr, z) + 0.1)) * wl
 	return {"w": w, "b": b, "H": H, "Lr": Lr, "ty": ty}
 
 ## procedural whitewater every frame (deterministic, no state)
 func wave_foam(t: float) -> void:
 	var zf := Wave.zf
-	for i in 240:
+	for i in 320:
 		var zi := zf - 3.2 + 4.6 * hh(i)
 		var L := lip_at(zi)
 		if L.w < 0.6: continue
 		var p := fposmod(t * 0.75 + hh(i + 7), 1.0)
-		add(Vector3(L.Lr + (hh(i + 3) - 0.5) * 2.4 * (0.6 + p), L.ty + p * (1.4 + 3.6 * hh(i + 5)) * (1.1 - 0.5 * p) + 0.2, zi), 1.1 + 2.4 * p, 0.85 * (1.0 - p * p))
+		add(Vector3(L.Lr + (hh(i + 3) - 0.5) * 3.0 * (0.6 + p), L.ty + p * (2.0 + 5.0 * hh(i + 5)) * (1.1 - 0.5 * p) + 0.2, zi), 1.4 + 3.2 * p, 0.9 * (1.0 - p * p))
 	var nw := int(420 * Wave.brkk)
 	for i in nw:
 		var d := pow(hh(i + 101), 1.3) * 48.0; var zi := zf - 0.6 - d; var X := 0.4 + 11.0 * hh(i + 202)
@@ -75,14 +75,14 @@ func wave_foam(t: float) -> void:
 		if L.w < 0.25: continue
 		var u := 0.82 + 0.18 * hh(i + 707); var q := _bez(L, u)
 		add(Vector3(q.x + (hh(i + 808) - 0.5) * 0.4, q.y + (hh(i + 909) - 0.3) * 0.4, zi), 0.4 + 0.6 * hh(i), 0.55 * L.w)
-	for i in 260:
-		var zi := zf + 1.0 + 46.0 * hh(i + 1001); var L := lip_at(zi); var p := fposmod(t * 0.45 + hh(i + 1102), 1.0)
-		if L.w > 0.92: continue
-		add(Vector3(-0.2 - p * 4.5 + (hh(i + 1203) - 0.5), L.H + 0.25 + p * 2.6, zi), 0.9 + 2.2 * p, 0.22 * (1.0 - p) * (0.5 + 0.5 * (1.0 - L.w)))
+	for i in 520:
+		var zi := zf - 6.0 + 52.0 * hh(i + 1001); var L := lip_at(zi); var p := fposmod(t * 0.4 + hh(i + 1102), 1.0)
+		var near := clampf(1.0 - (zi - zf) / 30.0, 0.25, 1.0)
+		add(Vector3(-0.2 - p * 7.0 + (hh(i + 1203) - 0.5) * 2.0, L.H + 0.2 + p * 2.2 * near, zi + (hh(i + 1304) - 0.5) * 1.2), 0.7 + 2.0 * p, 0.2 * (1.0 - p) * near)
 
 func _bez(L: Dictionary, u: float) -> Vector2:
 	var H: float = L.H; var Lr: float = L.Lr; var ty: float = L.ty; var w: float = L.w * (1.0 - 0.45 * L.b)
-	var a := Vector2(0, H); var b := Vector2(Lr * 0.5, H + 0.7 * w + 0.15); var c := Vector2(Lr * 1.1, H - (H - ty) * 0.25); var d := Vector2(Lr, ty)
+	var a := Vector2(0, H); var b := Vector2(Lr * 0.55, H + 1.1 * w + 0.2); var c := Vector2(Lr * 1.12, H - (H - ty) * 0.2); var d := Vector2(Lr, ty)
 	var v := 1.0 - u
 	return v * v * v * a + 3.0 * v * v * u * b + 3.0 * v * u * u * c + u * u * u * d
 
