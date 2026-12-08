@@ -11,9 +11,9 @@ const ZF := 0.06
 const ZB := 0.02
 const SY := 410.0
 const LH := 600.0
-const OT := {"rocha": {"r": 15.0, "vf": 1.0}, "tubarao": {"r": 12.0, "vf": 0.75}, "orca": {"r": 22.0, "vf": 0.6}, "surfista": {"r": 11.0, "vf": 0.55}, "seccao": {"r": 10.0, "vf": 1.0}}
+const OT := {"rocha": {"r": 15.0, "vf": 1.0}, "tubarao": {"r": 9.0, "vf": 0.75}, "orca": {"r": 16.0, "vf": 0.6}, "surfista": {"r": 11.0, "vf": 0.55}, "seccao": {"r": 10.0, "vf": 1.0}}
 const FISH := {"tubarao": true, "orca": true}
-const HB := {"tubarao": 13.0, "orca": 28.0}
+const HB := {"tubarao": 10.0, "orca": 20.0}
 const NAMES := {"surfista": "outros surfistas", "seccao": "secções a fechar", "orca": "orcas", "tubarao": "tubarões", "rocha": "rochas"}
 const AIR_ZONE := 70.0
 const AIR_SPD := 175.0
@@ -88,7 +88,7 @@ func new_game() -> void:
 		"ang": 0.0, "esc": 0.0, "scd": 0.0, "sk": 0.0, "alt": 0, "wipe_t": 0.0, "wipe_d": 1.9, "wipe_k": ""}
 	texts = []; log = []; taken = []
 	d = {"ten": 40.0, "int": 0.6, "curl": 1.0, "tick": 0.0, "w": {"hits": 0, "near": 0, "air": 0}, "state": "flow", "flow_t": 0.0, "rest": 0.0,
-		"focus": {}, "pool": ["rocha", "tubarao"], "last": "", "quiet": 0}
+		"focus": {}, "pool": ["surfista", "tubarao"], "last": "", "quiet": 0}
 	tot = {"hits": 0, "near": 0, "airs": 0, "ko": 0, "tube_t": 0.0, "man": {}, "push": 0, "best": 0.0, "missions": 0}
 	ann = {}; run = true; pause = false; over = false; won_tour = false; stage = ""
 	add_log("Pipeline. Vou ver como surfas antes de apertar.")
@@ -321,15 +321,15 @@ func pod() -> void: pods.append({"x": randf_range(C + 50.0, trx() - 20.0), "y": 
 func pick() -> String:
 	var p: Array = d.pool; var w := []; var total := 0.0
 	for k in p:
-		var v: float = 1.0 + d.focus.get(k, 0.0) + (rep * 1.5 if k == "surfista" else 0.0); w.append(v); total += v
+		var v: float = (0.45 if FISH.has(k) else 1.0) + d.focus.get(k, 0.0) * (0.5 if FISH.has(k) else 1.0) + (rep * 1.5 if k == "surfista" else 0.0); w.append(v); total += v
 	var r := randf() * total
 	for i in p.size():
 		r -= w[i]
 		if r <= 0.0: return p[i]
 	return p[0]
 
-const SIT := ["serie", "fila", "recife", "fecho", "cardume", "orca"]
-const SIT_NAME := {"serie": "uma série maior", "fila": "fila de surfistas", "recife": "recife raso", "fecho": "duas secções a fechar seguidas", "cardume": "tubarões em patrulha", "orca": "uma orca a caçar"}
+const SIT := ["serie", "fila", "fecho", "cardume", "orca"]
+const SIT_NAME := {"serie": "uma série maior", "fila": "fila de surfistas", "recife": "recife raso", "fecho": "duas secções a fechar seguidas", "cardume": "dois tubarões em patrulha", "orca": "uma orca a caçar"}
 
 func variation() -> String:
 	var ks := []
@@ -338,14 +338,13 @@ func variation() -> String:
 	match k:
 		"serie": size_t = 1.16; size_tm = 9.0
 		"fila": for i in 3: mk("surfista", {"y": -40.0 - i * 110.0})
-		"recife": for i in 4: mk("rocha", {"y": -40.0 - i * 85.0})
 		"fecho": mk("seccao"); mk("seccao", {"y": -210.0})
-		"cardume": for i in 3: mk("tubarao", {"y": -40.0 - i * 90.0})
+		"cardume": for i in 2: mk("tubarao", {"y": -40.0 - i * 120.0})
 		"orca": mk("orca")
 	return SIT_NAME[k]
 
 func novelty() -> String:
-	for k in ["surfista", "seccao", "orca"]:
+	for k in ["seccao", "orca"]:
 		if not d.pool.has(k):
 			d.pool.append(k); return "Novo perigo: %s. Obriga-te a mudar de linha." % NAMES[k]
 	return "Situação nova: %s." % variation()

@@ -158,10 +158,13 @@ func _show_judges() -> void:
 	_text(vb, "%s · onda %d de %d" % [Game.ROUNDS[g.rnd], g.heat_wave, Game.HEAT_WAVES], 24, Color("#7ff0dd"))
 	_text(vb, "%.2f" % g.last_score, 84, Color("#ffd35a"))
 	var cards := ""
-	var sorted := g.last_judges.duplicate(); sorted.sort()
-	for j in g.last_judges:
-		var dropped: bool = (j == sorted[0] or j == sorted[4])
-		cards += ("(%.1f)" if dropped else "%.1f") % j + "   "
+	var lo := 0; var hi := 0
+	for i in g.last_judges.size():
+		if g.last_judges[i] < g.last_judges[lo]: lo = i
+		if g.last_judges[i] > g.last_judges[hi]: hi = i
+	if hi == lo: hi = (lo + 1) % 5
+	for i in g.last_judges.size():
+		cards += ("(%.1f)" if i == lo or i == hi else "%.1f") % g.last_judges[i] + "   "
 	_text(vb, "Juízes: " + cards.strip_edges(), 24)
 	var mans := {}
 	for m in g.wave_log:
@@ -399,10 +402,10 @@ func _hazards() -> void:
 				if kp > 0.0:
 					# kicked: launched out of the water, spinning, then a splash
 					var up := 4.2 * sin(PI * minf(kp * 1.3, 1.0))
-					Creatures.on_surface(n, X + kp * 3.0, Z + kp * 1.5, -0.36 + up - maxf(0.0, kp - 0.77) * 6.0, yaw + kp * 5.0, kp * TAU * 1.5, kp * 4.0)
+					Creatures.on_surface(n, X + kp * 3.0, Z + kp * 1.5, -0.25 + up - maxf(0.0, kp - 0.77) * 6.0, yaw + kp * 5.0, kp * TAU * 1.5, kp * 4.0)
 					_splash_once(o.id, kp, 0.77, Wave.point(X + 2.3, Z + 1.2), 60)
 				else:
-					Creatures.on_surface(n, X, Z, -0.36, yaw); Creatures.swim(n, t, o.ph, 1.0)
+					Creatures.on_surface(n, X, Z, -0.25, yaw); Creatures.swim(n, t, o.ph, 1.0)
 					for i in 6:
 						var p := fposmod(t * 1.6 + i / 6.0, 1.0); foam.add(Vector3(X + sin(yaw) * 0.3, Wave.h(X, Z) + 0.06, Z + 0.35 - p * 1.8), 0.3 + p * 0.6, 0.55 * (1.0 - p))
 			"orca":
@@ -410,22 +413,22 @@ func _hazards() -> void:
 					var k := Creatures.orca()
 					var sh := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 1; cm.bottom_radius = 1; cm.height = 0.02; sh.mesh = cm
 					var mt := StandardMaterial3D.new(); mt.albedo_color = Color(0, 0.06, 0.1, 0.35); mt.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; mt.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-					sh.material_override = mt; sh.scale = Vector3(1.6, 1, Creatures.ORC * 0.55); sh.name = "sh"; k.add_child(sh); return k)
+					sh.material_override = mt; sh.scale = Vector3(1.1, 1, Creatures.ORC * 0.4); sh.name = "sh"; k.add_child(sh); return k)
 				seen[o.id] = true
 				var sh: MeshInstance3D = n.get_node("sh")
 				if kp > 0.0:
 					# kicked: a breach and a belly flop on its side
 					sh.visible = false
 					var up := 3.4 * sin(PI * minf(kp * 1.2, 1.0))
-					Creatures.on_surface(n, X + kp * 1.5, Z, -0.9 + up - maxf(0.0, kp - 0.83) * 6.0, o.vx * 0.01, minf(1.0, kp * 1.4) * PI * 0.55, sin(PI * kp) * 0.6)
+					Creatures.on_surface(n, X + kp * 1.5, Z, -0.65 + up - maxf(0.0, kp - 0.83) * 6.0, o.vx * 0.01, minf(1.0, kp * 1.4) * PI * 0.55, sin(PI * kp) * 0.6)
 					_splash_once(o.id, kp, 0.83, Wave.point(X + 1.5, Z), 120)
 				elif o.warn > 0.0:
-					Creatures.on_surface(n, X, Z, -2.8, 0.0); sh.visible = true; sh.position = Vector3(0, 2.77, 0)
+					Creatures.on_surface(n, X, Z, -2.0, 0.0); sh.visible = true; sh.position = Vector3(0, 1.97, 0)
 					(sh.material_override as StandardMaterial3D).albedo_color.a = 0.25 + 0.14 * sin(t * 12.0)
 				else:
 					sh.visible = false; Creatures.swim(n, t, o.ph, 1.0)
 					var sf := maxf(0.0, sin(o.t * 1.5 + o.ph))
-					Creatures.on_surface(n, X, Z, -1.0 + 0.6 * sf, o.vx * 0.01, 0.0, cos(o.t * 1.5 + o.ph) * 0.12 * sf)
+					Creatures.on_surface(n, X, Z, -0.7 + 0.42 * sf, o.vx * 0.01, 0.0, cos(o.t * 1.5 + o.ph) * 0.12 * sf)
 					if sf > 0.9:
 						for i in 8:
 							var p := fposmod(t * 2.0 + i / 8.0, 1.0); foam.add(Vector3(X + 0.2, Wave.h(X, Z) + 0.6 + p * 2.2, Z + 2.2), 0.4 + p * 0.9, 0.6 * (1.0 - p))
@@ -571,6 +574,6 @@ func _auto() -> void:
 				g.s.tx = Game.C + (230 if int(t * 1.2) % 2 == 0 else 20); g.s.inv = 1.0; g.WAVE = 8.0
 			"hazards":
 				g.s.tx = Game.C + 120 + sin(t * 1.5) * 90.0; g.s.inv = 1.0
-				if g.ob.size() < 4: g.mk(["tubarao", "orca", "rocha", "surfista"][randi() % 4], {"y": randf_range(150, 330)})
+				if g.ob.size() < 3: g.mk(["tubarao", "orca", "surfista"][randi() % 3], {"y": randf_range(150, 330)})
 				if g.pods.is_empty(): g.pod(); g.pods[0].y = 250.0
 			_: g.s.tx = Game.C + 120 + sin(t * 1.5) * 90.0

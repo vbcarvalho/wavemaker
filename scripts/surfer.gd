@@ -2,7 +2,7 @@ class_name Surfer
 extends Node3D
 ## Articulated surfer + board built from simple meshes and posed procedurally every frame.
 
-const G := 1.0
+const G := 0.8
 var parts := {}
 var board: MeshInstance3D
 var colors := {"board": Color("#f6f1e4"), "rail": Color("#e0663a"), "top": Color("#ff5a3c"), "shorts": Color("#1c2a44"), "skin": Color("#d9946b"), "hair": Color("#2a1d14")}

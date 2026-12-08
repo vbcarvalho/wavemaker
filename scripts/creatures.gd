@@ -66,7 +66,7 @@ static func shark() -> Node3D:
 		var p := fin([[0.12, 0], [-0.32, 0], [-0.62, -0.72], [-0.1, -0.3]], 0.04, gc); p.position = Vector3(sg * 0.4, -0.18, 0.55); p.rotation = Vector3(0, sg * 0.25, sg * 0.9); g.add_child(p)
 	var tail := Node3D.new(); tail.position = Vector3(0, 0, -SHK * 0.47); g.add_child(tail)
 	tail.add_child(fin([[0, 0.05], [-0.5, 0.6], [-0.95, 0.95], [-0.62, 0.02], [-0.68, -0.45], [-0.3, -0.12], [0, -0.05]], 0.04, gc))
-	g.set_meta("tail", tail); g.set_meta("kind", "s"); return g
+	return _wrap(g, tail, "s", 0.65)
 
 static func orca() -> Node3D:
 	if not _cache.has("orb"):
@@ -83,7 +83,7 @@ static func orca() -> Node3D:
 		var p := ell(0.42, 0.06, 0.62, bk, Vector3(sg * 1.0, -0.55, 1.9)); p.rotation = Vector3(0, sg * 0.4, sg * 0.6); g.add_child(p)
 	var tail := Node3D.new(); tail.position = Vector3(0, 0, -ORC * 0.48); g.add_child(tail)
 	tail.add_child(fin([[0, 0], [-0.55, 0.75], [-0.85, 1.05], [-0.5, 0.05], [-0.5, -0.05], [-0.85, -1.05], [-0.55, -0.75]], 0.07, bk, true))
-	g.set_meta("tail", tail); g.set_meta("kind", "o"); return g
+	return _wrap(g, tail, "o", 0.7)
 
 static func dolphin() -> Node3D:
 	if not _cache.has("dlb"):
@@ -122,3 +122,9 @@ static func on_surface(g: Node3D, X: float, Z: float, dy: float, yaw: float, rol
 	if pitch != 0.0: b = b * Basis(Vector3.RIGHT, -pitch)
 	if roll != 0.0: b = b * Basis(Vector3.FORWARD, roll)
 	g.transform = Transform3D(b, Vector3(X, Wave.h(X, Z), Z) + n * dy)
+
+
+## real sizes against the surfer: shark about 2.9 m, orca about 4.9 m
+static func _wrap(g: Node3D, tail: Node3D, kind: String, k: float) -> Node3D:
+	var outer := Node3D.new(); g.scale = Vector3.ONE * k; outer.add_child(g)
+	outer.set_meta("tail", tail); outer.set_meta("kind", kind); return outer
