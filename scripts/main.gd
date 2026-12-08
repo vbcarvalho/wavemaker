@@ -157,7 +157,7 @@ func _show_start() -> void:
 	var vb := _panel()
 	_text(vb, "Wavemaker", 64, Color("#ffd35a"))
 	_text(vb, "Campeonato de Pipeline. Cada bateria tem 3 ondas e contam as tuas duas melhores notas. Fica nos 2 primeiros para passar de ronda e ganha a final.", 24)
-	_text(vb, "• Toca depressa para remar quando a onda levanta.\n• Arrasta o dedo para descer e subir na face.\n• Manobras: bottom turn (vira para cima no fundo), cutback (volta a descer a meio), batida (vira para baixo junto à crista), floater (passa por cima de uma secção), tubo.\n• Aéreo: larga o dedo na crista. Desliza para o lado ao largar para um 360.\n• Golpe (toque rápido): pontapé em tubarões e orcas, ou empurra outros surfistas (os juízes não gostam).", 21, Color("#cfe6e4"))
+	_text(vb, "• Toca depressa para remar quando a onda levanta.\n• Arrasta o dedo para descer e subir na face.\n• Manobras: bottom turn (vira para cima no fundo), cutback (volta a descer a meio), batida (vira para baixo junto à crista), tubo.\n• Aéreo: larga o dedo na crista. Desliza para o lado ao largar para um 360.\n• Golpe (toque rápido): pontapé em tubarões e orcas, ou empurra outros surfistas (os juízes não gostam).", 21, Color("#cfe6e4"))
 	_button(vb, "Entrar na água", func(): _close_menu(); started = true)
 
 func _show_judges() -> void:

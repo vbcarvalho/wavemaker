@@ -204,7 +204,6 @@ const MISSIONS := [
 	{"id": "tubo", "k": "tubo_s", "n": 4, "txt": "Fica %d s dentro do tubo nesta bateria", "why": "Quase não entras no tubo.", "how": "Fica junto à parede quando a espuma se aproxima."},
 	{"id": "aereo", "k": "aereo_any", "n": 2, "txt": "Faz %d aéreos", "why": "Ainda fazes poucos aéreos.", "how": "Desce para ganhar velocidade, sobe à crista e larga o dedo."},
 	{"id": "aereo360", "k": "aereo360", "n": 1, "txt": "Faz %d aéreo 360", "why": "Já sabes voar. Agora roda.", "how": "Ao largar o dedo na crista, desliza-o para o lado."},
-	{"id": "floater", "k": "floater", "n": 1, "txt": "Faz %d floater", "why": "Quando um bocado da onda rebenta à frente, passa-lhe por cima.", "how": "Quando uma secção rebentar, fica bem em cima, junto à crista."},
 	{"id": "chain", "k": "chain", "n": 4, "txt": "Encadeia %d manobras seguidas", "why": "As tuas manobras estão soltas. Os juízes querem fluidez.", "how": "Faz a manobra seguinte menos de 3 s depois da anterior."},
 	{"id": "nota", "k": "nota", "n": 7, "txt": "Consegue uma onda de %d pontos ou mais", "why": "Hora de uma onda completa.", "how": "Varia as manobras e não caias."}]
 
@@ -332,7 +331,7 @@ func pick() -> String:
 		if r <= 0.0: return p[i]
 	return p[0]
 
-const SIT := ["serie", "fila", "fecho", "cardume", "orca"]
+const SIT := ["serie", "fila", "cardume", "orca"]
 const SIT_NAME := {"serie": "uma série maior", "fila": "fila de surfistas", "recife": "recife raso", "fecho": "duas secções a rebentar seguidas", "cardume": "dois tubarões em patrulha", "orca": "uma orca a caçar"}
 
 func variation() -> String:
@@ -348,7 +347,7 @@ func variation() -> String:
 	return SIT_NAME[k]
 
 func novelty() -> String:
-	for k in ["seccao", "orca"]:
+	for k in ["orca"]:
 		if not d.pool.has(k):
 			d.pool.append(k); return "Novo perigo: %s. Obriga-te a mudar de linha." % NAMES[k]
 	return "Situação nova: %s." % variation()
@@ -392,7 +391,7 @@ func director() -> void:
 
 # ------------------------------------------------------------------ between waves and heats
 const UPG := [
-	{"id": "curta", "n": "Prancha curta", "g": "Mais ágil e aéreos mais fáceis", "c": "Perdes velocidade mais depressa", "f": "seccao"},
+	{"id": "curta", "n": "Prancha curta", "g": "Mais ágil e aéreos mais fáceis", "c": "Perdes velocidade mais depressa", "f": "tubarao"},
 	{"id": "long", "n": "Gun de ondas grandes", "g": "Velocidade de cruzeiro +20%", "c": "30% menos ágil", "f": "surfista"},
 	{"id": "quilhas", "n": "Quilhas grandes", "g": "Cada pump rende 40% mais", "c": "Aéreos mais difíceis", "f": "tubarao"},
 	{"id": "cera", "n": "Cera nova", "g": "Tubos valem mais para os juízes", "c": "A onda quebra 8% mais depressa", "f": "orca"}]
