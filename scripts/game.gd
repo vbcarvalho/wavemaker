@@ -14,7 +14,7 @@ const LH := 600.0
 const OT := {"rocha": {"r": 15.0, "vf": 1.0}, "tubarao": {"r": 9.0, "vf": 0.75}, "orca": {"r": 16.0, "vf": 0.6}, "surfista": {"r": 11.0, "vf": 0.55}, "seccao": {"r": 10.0, "vf": 1.0}}
 const FISH := {"tubarao": true, "orca": true}
 const HB := {"tubarao": 10.0, "orca": 20.0}
-const NAMES := {"surfista": "outros surfistas", "seccao": "secções a fechar", "orca": "orcas", "tubarao": "tubarões", "rocha": "rochas"}
+const NAMES := {"surfista": "outros surfistas", "seccao": "secções a rebentar", "orca": "orcas", "tubarao": "tubarões", "rocha": "rochas"}
 const AIR_ZONE := 70.0
 const AIR_SPD := 175.0
 const HEAT_WAVES := 3
@@ -204,7 +204,7 @@ const MISSIONS := [
 	{"id": "tubo", "k": "tubo_s", "n": 4, "txt": "Fica %d s dentro do tubo nesta bateria", "why": "Quase não entras no tubo.", "how": "Fica junto à parede quando a espuma se aproxima."},
 	{"id": "aereo", "k": "aereo_any", "n": 2, "txt": "Faz %d aéreos", "why": "Ainda fazes poucos aéreos.", "how": "Desce para ganhar velocidade, sobe à crista e larga o dedo."},
 	{"id": "aereo360", "k": "aereo360", "n": 1, "txt": "Faz %d aéreo 360", "why": "Já sabes voar. Agora roda.", "how": "Ao largar o dedo na crista, desliza-o para o lado."},
-	{"id": "floater", "k": "floater", "n": 1, "txt": "Faz %d floater", "why": "Foges das secções a fechar. Passa por cima delas.", "how": "Quando uma secção fechar, fica bem em cima, junto à crista."},
+	{"id": "floater", "k": "floater", "n": 1, "txt": "Faz %d floater", "why": "Quando um bocado da onda rebenta à frente, passa-lhe por cima.", "how": "Quando uma secção rebentar, fica bem em cima, junto à crista."},
 	{"id": "chain", "k": "chain", "n": 4, "txt": "Encadeia %d manobras seguidas", "why": "As tuas manobras estão soltas. Os juízes querem fluidez.", "how": "Faz a manobra seguinte menos de 3 s depois da anterior."},
 	{"id": "nota", "k": "nota", "n": 7, "txt": "Consegue uma onda de %d pontos ou mais", "why": "Hora de uma onda completa.", "how": "Varia as manobras e não caias."}]
 
@@ -316,7 +316,7 @@ func mk(type: String, o := {}) -> void:
 			e.frac = randf_range(0.35, 0.55); e.x = C
 			if not tot.get("seen_sec", false):
 				tot.seen_sec = true
-				announce("Secção a fechar à frente!", "passa por baixo dela, ou por cima junto à crista (floater)", 3.2, Color("#ffe9a8"))
+				announce("Secção à frente!", "um bocado da onda rebenta antes e deixa espuma: passa por baixo, por cima junto à crista, ou atravessa com velocidade", 3.6, Color("#ffe9a8"))
 	if e.has("bx"): e.x = e.bx
 	ob.append(e)
 
@@ -333,7 +333,7 @@ func pick() -> String:
 	return p[0]
 
 const SIT := ["serie", "fila", "fecho", "cardume", "orca"]
-const SIT_NAME := {"serie": "uma série maior", "fila": "fila de surfistas", "recife": "recife raso", "fecho": "duas secções a fechar seguidas", "cardume": "dois tubarões em patrulha", "orca": "uma orca a caçar"}
+const SIT_NAME := {"serie": "uma série maior", "fila": "fila de surfistas", "recife": "recife raso", "fecho": "duas secções a rebentar seguidas", "cardume": "dois tubarões em patrulha", "orca": "uma orca a caçar"}
 
 func variation() -> String:
 	var ks := []
@@ -543,12 +543,17 @@ func update(dt: float) -> void:
 		if o.type == "seccao":
 			var wr: float = C + (T - C) * o.frac
 			if absf(o.y - SY) < 20.0 and not o.get("done", false):
-				# only the middle of the falling lip knocks you down: right at the crest you ride over it
-				# (floater), below where it lands you pass under it
+				# by the time it reaches you the lip has fallen and left a band of whitewater on the face.
+				# Over it at the crest = floater; through the foam = big slowdown (a wipeout if too slow);
+				# below where it landed = clean pass
 				if s.x < C + 45.0 and s.wipe_t <= 0.0:
 					o.done = true; man("floater")
-				elif s.x < wr - 12.0:
-					o.done = true; o.hit = true; wipe("a secção caiu-te em cima", "maquina")
+				elif s.x < wr + 8.0:
+					o.done = true
+					if s.spd >= 140.0:
+						s.spd *= 0.6; txt(s.x, SY - 40, "atravessaste a espuma", Color("#cfefff"))
+					else:
+						o.hit = true; wipe("a espuma apanhou-te", "maquina")
 				elif s.x < wr + 30.0:
 					o.done = true; d.w.near += 1; tot.near += 1; man("pouco")
 			continue

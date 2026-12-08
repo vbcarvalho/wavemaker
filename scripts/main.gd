@@ -401,18 +401,27 @@ func _hazards() -> void:
 		var kp: float = clampf(1.0 - o.ko / 1.6, 0.0, 1.0) if o.ko >= 0.0 else 0.0   # 0..1 through the knock-out
 		match o.type:
 			"seccao":
-				# a stretch of the wave breaking early: the lip is thrown out from the crest as a thin white
-				# sheet that lands on the face at x2 (like the lip of a tube), with whitewater where it lands
+				# a stretch of the wave breaking early. First the lip is thrown from the crest as a white sheet
+				# that lands on the face at x2; then it leaves a band of whitewater on the face that slowly fades,
+				# while the wave beyond stays open
 				var x2: float = maxf((V.trx - Game.C) * o.frac * Game.U, 1.5)
 				var H := Wave.h(0.0, Z) + 0.25; var Hl := Wave.h(x2, Z) + 0.15
-				for i in 480:
-					var zz := Z + (Foam.hh(i + 9.0) - 0.5) * 5.0
-					var u := fposmod(Foam.hh(i * 3.7 + float(o.id % 97)) + t * 0.35, 1.0)
-					var X1 := x2 * u; var Y := H + 0.9 * u * (1.0 - u) * 2.0 + (Hl - H) * u * u
-					foam.add(Vector3(X1, Y + (Foam.hh(i + 21.0) - 0.5) * 0.15, zz), 0.8 + 0.4 * Foam.hh(i + 3.0), 0.7)
-				for i in 70:
-					var p := fposmod(t * 0.9 + Foam.hh(i + 77.0), 1.0)
-					foam.add(Vector3(x2 + (Foam.hh(i + 5.0) - 0.3) * 1.6 * (0.5 + p), Hl + 0.1 + p * 1.6 * (1.0 - 0.4 * p), Z + (Foam.hh(i + 13.0) - 0.5) * 5.0), 0.6 + 1.0 * p, 0.85 * (1.0 - p))
+				var fall := clampf(o.t / 1.1, 0.0, 1.0); var after := clampf((o.t - 1.0) / 0.5, 0.0, 1.0)
+				if after < 1.0:
+					for i in 480:
+						var zz := Z + (Foam.hh(i + 9.0) - 0.5) * 5.0
+						var u := Foam.hh(i * 3.7 + float(o.id % 97)) * fall
+						var X1 := x2 * u; var Y := H + 0.9 * u * (1.0 - u) * 2.0 + (Hl - H) * u * u
+						foam.add(Vector3(X1, Y + (Foam.hh(i + 21.0) - 0.5) * 0.15, zz), 0.8 + 0.4 * Foam.hh(i + 3.0), 0.7 * (1.0 - after))
+				if fall >= 1.0:
+					# explosion where the lip landed, then the whitewater band
+					for i in 70:
+						var p := fposmod(t * 0.9 + Foam.hh(i + 77.0), 1.0); var k := 1.0 - 0.6 * after
+						foam.add(Vector3(x2 + (Foam.hh(i + 5.0) - 0.3) * 1.6 * (0.5 + p), Hl + 0.1 + p * 2.4 * k * (1.0 - 0.4 * p), Z + (Foam.hh(i + 13.0) - 0.5) * 5.0), 0.7 + 1.2 * p, 0.85 * (1.0 - p))
+					var fade := clampf(1.0 - (o.t - 1.0) / 6.0, 0.45, 1.0)
+					for i in 260:
+						var X1 := 0.3 + (x2 + 0.6) * Foam.hh(i + 401.0); var zz := Z + (Foam.hh(i + 402.0) - 0.5) * 5.4
+						foam.add(Vector3(X1 + 0.15 * sin(t * 1.7 + i), Wave.h(X1, zz) + 0.25 + 0.25 * Foam.hh(i + 403.0) + 0.08 * sin(t * 2.3 + i), zz), 0.8 + 0.9 * Foam.hh(i + 404.0), 0.75 * fade)
 			"tubarao":
 				var n := _node(o.id, Creatures.shark); seen[o.id] = true
 				var yaw := cos(o.t * 1.3 + o.ph) * 0.3
