@@ -13,12 +13,32 @@ var B := {}          # bone name -> index
 var rest := {}       # bone index -> global rest (skeleton space)
 var restl := {}      # bone index -> local rest
 
-func _init(path := SCENE) -> void:
+var hair_tail: Node3D
+
+func _init(path := SCENE, long_hair := false) -> void:
 	var sc: PackedScene = load(path)
 	var n := sc.instantiate(); add_child(n)
 	sk = n.find_children("*", "Skeleton3D", true, false)[0]
 	for i in sk.get_bone_count():
 		B[sk.get_bone_name(i)] = i; rest[i] = sk.get_bone_global_rest(i); restl[i] = sk.get_bone_rest(i)
+	if long_hair: _add_long_hair()
+
+## long sun-bleached hair: a cap over the skull and locks that fall down the back and flow with speed
+func _add_long_hair() -> void:
+	var att := BoneAttachment3D.new(); att.bone_name = "Head"; sk.add_child(att)
+	var m := StandardMaterial3D.new(); m.albedo_color = Color("#6b4a2b"); m.roughness = 0.85
+	var tip := StandardMaterial3D.new(); tip.albedo_color = Color("#b08a55"); tip.roughness = 0.85
+	var cap := MeshInstance3D.new(); var sm := SphereMesh.new(); sm.radius = 0.104; sm.height = 0.208; cap.mesh = sm
+	cap.material_override = m; cap.position = Vector3(0, 0.13, -0.03); cap.scale = Vector3(1.0, 0.92, 1.1); att.add_child(cap)
+	hair_tail = Node3D.new(); hair_tail.position = Vector3(0, 0.15, -0.085); att.add_child(hair_tail)
+	# flat strands fanned around the back of the head, down to the shoulder blades
+	for k in 11:
+		var lock := MeshInstance3D.new(); var bm := BoxMesh.new()
+		var L := 0.3 + 0.05 * float(k % 3); bm.size = Vector3(0.05, L, 0.014); lock.mesh = bm
+		lock.material_override = m if k % 3 != 1 else tip
+		var a := (float(k) - 5.0) * 0.28
+		lock.position = Vector3(sin(a) * 0.1, -L * 0.5, -cos(a) * 0.03 + 0.03); lock.rotation = Vector3(0, a * 0.9, -a * 0.12)
+		hair_tail.add_child(lock)
 
 func _g(name: String) -> Transform3D: return rest[B[name]]
 
@@ -38,7 +58,10 @@ static func _ik(a: Vector3, target: Vector3, pole: Vector3, l1: float, l2: float
 	return [a + dir * along + perp * hgt, a + dir * L]
 
 ## J: world joints from Surfer.pose; f along the board, up, ch = chest direction; G = surfer scale
-func apply(J: Dictionary, f: Vector3, up0: Vector3, ch0: Vector3, G: float, pad := 0.0, nb := Vector3.UP) -> void:
+func apply(J: Dictionary, f: Vector3, up0: Vector3, ch0: Vector3, G: float, pad := 0.0, nb := Vector3.UP, tt := 0.0, lift := 0.0) -> void:
+	if hair_tail:
+		# the hair streams back with speed and sways
+		hair_tail.rotation = Vector3(0.12 + 0.3 * (1.0 - pad) + 0.25 * minf(lift, 1.0) + 0.06 * sin(tt * 3.1), 0.12 * sin(tt * 2.3), 0.06 * sin(tt * 1.7))
 	var s := G * 1.03
 	# lying on the board: the body's up runs along the board and the chest faces the board
 	var up := (up0 * (1.0 - pad) + f * pad).normalized()

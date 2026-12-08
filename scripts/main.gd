@@ -60,12 +60,13 @@ var autoplay := ""
 var shot_when := ""
 var wipe_kind := "catapulta"
 var closeup := Vector3.ZERO
+var closeup_look_y := 0.0
 
 func _ready() -> void:
 	g = Game.new()
 	_build_env(); _build_water()
 	foam = Foam.new(); add_child(foam)
-	surfer = Surfer.new(); add_child(surfer)
+	surfer = Surfer.new({}, true, false, true); add_child(surfer)
 	cam = Camera3D.new(); cam.fov = 60; cam.far = 1500; add_child(cam)
 	var layer := CanvasLayer.new(); add_child(layer)
 	ui = Control.new(); ui.set_anchors_preset(Control.PRESET_FULL_RECT); ui.mouse_filter = Control.MOUSE_FILTER_IGNORE; layer.add_child(ui)
@@ -79,6 +80,7 @@ func _ready() -> void:
 		if a.begins_with("--wipe="): wipe_kind = a.substr(7)
 		if a.begins_with("--closeup="):
 			var c := a.substr(10).split(","); closeup = Vector3(float(c[0]), float(c[1]), float(c[2]))
+			if c.size() > 3: closeup_look_y = float(c[3])
 	if shot_path != "" and shot_frames < 0: shot_frames = 8
 	if autoplay != "": started = true
 	else: _show_start()
@@ -399,10 +401,17 @@ func _hazards() -> void:
 		var kp: float = clampf(1.0 - o.ko / 1.6, 0.0, 1.0) if o.ko >= 0.0 else 0.0   # 0..1 through the knock-out
 		match o.type:
 			"seccao":
+				# a stretch of the wave breaking early: the lip falls as a white curtain from the crest
+				# down to where it lands (x2), with an explosion there
 				var x2: float = (V.trx - Game.C) * o.frac * Game.U
-				for i in 60:
-					var u := Foam.hh(i * 3.1 + o.id % 97); var X1 := 0.15 + u * x2; var p := fposmod(t * 0.9 + Foam.hh(i), 1.0)
-					foam.add(Vector3(X1, Wave.h(X1, Z) + 0.2 + p * 1.4, Z + (Foam.hh(i + 9) - 0.5) * 1.6), 1.3 + p * 1.6, 0.85 * (1.0 - p * 0.6))
+				var H := Wave.h(0.0, Z)
+				for i in 150:
+					var u := Foam.hh(i * 3.7 + float(o.id % 97)); var fall := fposmod(t * 0.8 + Foam.hh(i + 31.0), 1.0)
+					var X1 := u * x2 * (0.4 + 0.6 * fall); var Y := lerpf(H + 0.4, Wave.h(X1, Z) + 0.3, fall * fall)
+					foam.add(Vector3(X1 + 0.3, Y, Z + (Foam.hh(i + 9.0) - 0.5) * 3.2), 0.9 + 1.4 * fall, 0.75 * (1.0 - 0.4 * fall))
+				for i in 40:
+					var p := fposmod(t * 0.9 + Foam.hh(i + 77.0), 1.0)
+					foam.add(Vector3(x2 + (Foam.hh(i + 5.0) - 0.5) * 2.0, Wave.h(x2, Z) + 0.3 + p * 2.6, Z + (Foam.hh(i + 13.0) - 0.5) * 3.0), 1.4 + 2.2 * p, 0.8 * (1.0 - p))
 			"tubarao":
 				var n := _node(o.id, Creatures.shark); seen[o.id] = true
 				var yaw := cos(o.t * 1.3 + o.ph) * 0.3
@@ -520,7 +529,7 @@ func _camera(X0: float, dt: float) -> void:
 		var sep := sp.distance_to(golpe_at)
 		look = mid; want = mid + Vector3(8.0 + sep, 2.0, 6.0 + sep * 0.5)
 	if closeup != Vector3.ZERO:
-		want = surfer.base + closeup; look = surfer.base + Vector3(0, 0.55, 0); cam_pos = want; cam_look = look
+		want = surfer.base + closeup; look = surfer.base + Vector3(0, 0.55 if closeup_look_y == 0.0 else closeup_look_y, 0); cam_pos = want; cam_look = look
 	if cam_pos == Vector3.ZERO: cam_pos = want; cam_look = look
 	var follow := 1.0 if shot == "replay" else 4.0
 	cam_pos = cam_pos.lerp(want, minf(1.0, dt * follow)); cam_look = cam_look.lerp(look, minf(1.0, dt * 5.0))

@@ -128,7 +128,7 @@ func say(m: String, sub := "", dur := 2.6, c := Color.WHITE) -> void:
 # ------------------------------------------------------------------ wave life
 func start_forming() -> void:
 	hk = 0.3; lipk = 0.0; brkk = 0.0; ph = "forma"; ph_t = 0.0; catch_v = 0.0
-	s.x = C + 200.0; s.tx = s.x; s.vx = 0.0; s.spd = 150.0; s.air = 0.0; s.wipe_t = 0.0; gap = 240.0
+	s.x = C + 75.0; s.tx = s.x; s.vx = 0.0; s.spd = 150.0; s.air = 0.0; s.wipe_t = 0.0; gap = 240.0
 	ob.clear(); pods.clear(); pu.clear()
 
 func paddle() -> void:
@@ -312,7 +312,11 @@ func mk(type: String, o := {}) -> void:
 		"orca":
 			if not e.has("x"): e.x = randf_range(C + 40.0, T - 20.0)
 			e.vx = randf_range(-25, 25); e.warn = 1.4; e.hp = 2
-		"seccao": e.frac = randf_range(0.35, 0.55); e.x = C
+		"seccao":
+			e.frac = randf_range(0.35, 0.55); e.x = C
+			if not tot.get("seen_sec", false):
+				tot.seen_sec = true
+				announce("Secção a fechar à frente!", "passa por baixo dela, ou por cima junto à crista (floater)", 3.2, Color("#ffe9a8"))
 	if e.has("bx"): e.x = e.bx
 	ob.append(e)
 
@@ -569,7 +573,7 @@ func _forma(dt: float) -> void:
 	ph_t += dt
 	hk = minf(1.0, hk + dt * 0.12); lipk = maxf(0.0, (hk - 0.75) * 1.2); brkk = 0.0
 	catch_v = maxf(0.0, catch_v - dt * 0.22); stroke = maxf(0.0, stroke - dt)
-	s.x = C + 215.0 - 45.0 * hk; s.tx = s.x; s.vx = 0.0; gap = 240.0
+	s.x = C + 80.0 - 18.0 * hk; s.tx = s.x; s.vx = 0.0; gap = 240.0
 	if hk >= 1.0 and ph_t > 2.0:
 		announce("A onda passou por baixo de ti", "começa a remar quando ela levanta (zona verde)", 3.0, Color("#ffd1c4"))
 		hk = 0.3; lipk = 0.0; ph_t = 0.0; catch_v = 0.0

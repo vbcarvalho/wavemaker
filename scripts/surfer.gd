@@ -26,7 +26,7 @@ static func mat(c: Color) -> StandardMaterial3D:
 		_mats[k] = m
 	return _mats[k]
 
-func _init(cols := {}, use_human := true, female := false) -> void:
+func _init(cols := {}, use_human := true, female := false, long_hair := false) -> void:
 	for k in cols: colors[k] = cols[k]
 	if _cyl == null:
 		_cyl = CylinderMesh.new(); _cyl.top_radius = 1; _cyl.bottom_radius = 1; _cyl.height = 1; _cyl.radial_segments = 10; _cyl.rings = 1
@@ -45,7 +45,7 @@ func _init(cols := {}, use_human := true, female := false) -> void:
 	for k in ["eB", "eF", "hB", "hF", "head", "ftB", "ftF"]: _add(k, _sph, colors.skin)
 	_add("hair", _sph, colors.hair)
 	if use_human and ResourceLoader.exists(Human.SCENE):
-		human = Human.new(Human.SCENE_F if female else Human.SCENE); add_child(human)
+		human = Human.new(Human.SCENE_F if female else Human.SCENE, long_hair); add_child(human)
 		for p in parts.values(): (p as MeshInstance3D).visible = false
 
 func _add(k: String, m: Mesh, c: Color) -> void:
@@ -100,7 +100,7 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 	var sd := n.cross(f).normalized()
 	if spin != 0.0:
 		f = (f * cos(spin) + sd * sin(spin)).normalized(); sd = n.cross(f).normalized()
-	var nb := n.lerp(Vector3.UP, 0.45).normalized().rotated(f, -lean * 0.32).normalized()
+	var nb := n.lerp(Vector3.UP, 0.45 + 0.4 * pad).normalized().rotated(f, -lean * 0.32).normalized()
 	f = (f - nb * f.dot(nb)).normalized(); sd = nb.cross(f).normalized()
 	var B := Vector3(X0, Wave.h(X0, Z0) + lift, Z0) + n * 0.12
 	base = B; fwd = f; side = sd; up = nb
@@ -145,12 +145,26 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 		J.Eb = J.Sb.lerp(J.Wb, 0.5) + ch * 0.1 * G - upv * 0.08 * G
 	if pad > 0.0:
 		var lie := func(a: float, b: float, cc: float) -> Vector3: return B2 + f * a * G + nb * b * G + sd * cc * G
-		var pp := tt * 5.5
-		var K := {"Hd": lie.call(0.96, 0.52, 0), "Nk": lie.call(0.8, 0.36, 0), "Sm": lie.call(0.64, 0.3, 0), "Sb": lie.call(0.62, 0.28, 0.2), "Sf": lie.call(0.62, 0.28, -0.2),
+		# a real crawl stroke: the hand enters far ahead outside the rail, pulls deep along the rail
+		# to the hip (the long part), then exits and recovers over the water with the elbow high
+		var ph := fposmod(tt * 0.95, 1.0)
+		var stroke := func(u: float, sg: float) -> Array:
+			var w: Vector3; var e: Vector3
+			if u < 0.62:
+				var k := u / 0.62
+				w = lie.call(lerpf(1.0, -0.05, k), -0.18 - 0.3 * sin(k * PI), sg * (0.44 + 0.04 * sin(k * PI)))
+				e = lie.call(lerpf(0.86, 0.32, k), 0.08 - 0.08 * sin(k * PI), sg * 0.4)
+			else:
+				var k := (u - 0.62) / 0.38
+				w = lie.call(lerpf(-0.05, 1.0, k), -0.12 + 0.42 * sin(k * PI), sg * (0.42 - 0.06 * sin(k * PI)))
+				e = lie.call(lerpf(0.3, 0.8, k), 0.3 + 0.2 * sin(k * PI), sg * 0.42)
+			return [w, e]
+		var rb: Array = stroke.call(ph, 1.0); var rf: Array = stroke.call(fposmod(ph + 0.5, 1.0), -1.0)
+		var roll := 0.05 * sin(ph * TAU)
+		var K := {"Hd": lie.call(0.98, 0.6, 0), "Nk": lie.call(0.82, 0.42, 0), "Sm": lie.call(0.64, 0.34, 0), "Sb": lie.call(0.62, 0.32 - roll, 0.2), "Sf": lie.call(0.62, 0.32 + roll, -0.2),
 			"Hm": lie.call(-0.12, 0.17, 0), "Hb": lie.call(-0.12, 0.17, 0.12), "Hf": lie.call(-0.12, 0.17, -0.12), "Kb": lie.call(-0.62, 0.16, 0.09), "Kf": lie.call(-0.62, 0.16, -0.09),
 			"Fb": lie.call(-1.25, 0.2, 0.07), "Ff": lie.call(-1.25, 0.2, -0.07),
-			"Wb": lie.call(0.62 + 0.5 * cos(pp), 0.05 - 0.38 * sin(pp), 0.36), "Wf": lie.call(0.62 + 0.5 * cos(pp + PI), 0.05 - 0.38 * sin(pp + PI), -0.36)}
-		K.Eb = K.Sb.lerp(K.Wb, 0.5) + nb * 0.12 * G + sd * 0.08 * G; K.Ef = K.Sf.lerp(K.Wf, 0.5) + nb * 0.12 * G - sd * 0.08 * G
+			"Wb": rb[0], "Wf": rf[0], "Eb": rb[1], "Ef": rf[1]}
 		if push > 0.0:
 			# push-up: chest lifted on straight arms, hands flat on the board under the shoulders
 			var lift_v := nb * 0.42 * G * push
@@ -172,7 +186,7 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 	_ball("eB", J.Eb, Vector3.ONE * R * 0.8); _ball("eF", J.Ef, Vector3.ONE * R * 0.8); _ball("hB", J.Wb, Vector3.ONE * R * 0.95); _ball("hF", J.Wf, Vector3.ONE * R * 0.95)
 	_limb("neck", J.Sm, J.Nk, R * 0.8); _ball("head", J.Hd, Vector3.ONE * 0.12 * G); _ball("hair", J.Hd + (J.Hd - J.Sm).normalized() * 0.03 * G - f * 0.03 * G, Vector3.ONE * 0.115 * G)
 	if human:
-		human.apply(J, f, upv, ch, G, pad, nb)
+		human.apply(J, f, upv, ch, G, pad, nb, tt, lift)
 		return
 	for k in ["ftB", "ftF"]:
 		var F: Vector3 = J.Fb if k == "ftB" else J.Ff

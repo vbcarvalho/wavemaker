@@ -52,6 +52,14 @@ func _draw() -> void:
 		var col: Color = {"tubarao": Color("#c9d6df"), "orca": Color("#111111"), "rocha": Color("#7a6a55"), "surfista": Color("#ff9a6b"), "seccao": Color.WHITE}[o.type]
 		col.a = 0.4 + 0.6 * near; var sz := 14.0 + near * 12.0; var dir := -1.0 if x < W * 0.5 else 1.0
 		draw_colored_polygon(PackedVector2Array([Vector2(x + dir * sz, y), Vector2(x - dir * sz * 0.4, y - sz * 0.8), Vector2(x - dir * sz * 0.4, y + sz * 0.8)]), col)
+	# label the closing sections so it is clear what they are
+	for o in g.ob:
+		if o.type != "seccao" or o.get("done", false) or o.y > Game.SY + 10.0: continue
+		var xm: float = Game.C + (g.trx() - Game.C) * o.frac * 0.5
+		if main.behind_cam(xm, o.y): continue
+		var p: Vector2 = main.screen(xm, o.y, 5.0)
+		if p.x > 10 and p.x < W - 10 and p.y > 90 and p.y < H - 200:
+			_txt(p, "secção!", 26, Color("#ffe9a8"), HORIZONTAL_ALIGNMENT_CENTER, 0)
 	# floating texts
 	for x in g.texts:
 		var p: Vector2 = main.screen(x.x, x.y if x.y > 0 else Game.SY, 2.4 + (Game.SY - x.y) * 0.02)
