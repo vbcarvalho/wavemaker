@@ -272,10 +272,13 @@ func _build_nazare_fort(parent: Node3D, mat: ShaderMaterial) -> void:
 	# Maritime pines along the Sítio ridge behind the fort
 	var pine_c := Color("#23422c")
 	var trunk_c := Color("#543d2b")
-	for i in 14:
-		var px := -12.0 + float(i) * 14.0 + (Foam.hh(i * 5.1) - 0.5) * 6.0
-		var pz := 268.0 + Foam.hh(i * 8.3) * 32.0
-		var py := 48.0 - smoothstep(0.0, 190.0, px) * 26.0 + Foam.hh(i * 3.7) * 4.0
+	for i in 12:
+		var px := -22.0 + float(i) * 14.0 + (Foam.hh(i * 5.1) - 0.5) * 5.0
+		var u := clampf((px + 88.0) / 398.0, 0.0, 1.0)
+		var jut := exp(-pow((u - 0.13) / 0.18, 2.0))
+		var cliff_k := 1.0 - smoothstep(0.36, 0.58, u)
+		var pz := 255.0 - 54.0 * jut + 76.0 * (0.65 + 0.35 * (1.0 - jut * 0.4)) + Foam.hh(i * 8.3) * 14.0
+		var py := lerpf(16.0, 52.0, cliff_k) - 2.5
 		var b := Vector3(px, py, pz)
 		_tube_seg(st, b, b + Vector3(0, 5.5, 0), 0.35, 0.22, trunk_c)
 		_tube_seg(st, b + Vector3(0, 4.5, 0), b + Vector3(0, 9.2, 0), 3.4, 0.4, pine_c.lightened((i % 2) * 0.06))

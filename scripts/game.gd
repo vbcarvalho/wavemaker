@@ -129,6 +129,7 @@ var crest_t := 0.0
 var floater_armed := false
 var kb_hint := false
 var spot := "pipeline"
+var cam_pref := "auto"
 var profile := {"name": "Tu", "style": 0, "jersey": 0, "board": 0, "hair": 1}
 var save_records := true
 var rec_best := 0.0
@@ -176,6 +177,8 @@ func _load_records() -> void:
 		rec_spot_titles.nazare = int(cf.get_value("records", "titles_nazare", 0))
 		spot = str(cf.get_value("player", "spot", "pipeline"))
 		if not SPOTS.has(spot): spot = "pipeline"
+		cam_pref = str(cf.get_value("player", "cam", "auto"))
+		if not (cam_pref in ["auto", "pov"]): cam_pref = "auto"
 		profile.name = str(cf.get_value("player", "name", "Tu")).substr(0, 16)
 		profile.style = clampi(int(cf.get_value("player", "style", 0)), 0, STYLES.size() - 1)
 		profile.jersey = clampi(int(cf.get_value("player", "jersey", 0)), 0, JERSEYS.size() - 1)
@@ -194,6 +197,7 @@ func _save_records() -> void:
 	cf.set_value("records", "titles_pipeline", int(rec_spot_titles.get("pipeline", 0)))
 	cf.set_value("records", "titles_nazare", int(rec_spot_titles.get("nazare", 0)))
 	cf.set_value("player", "spot", spot)
+	cf.set_value("player", "cam", cam_pref)
 	cf.set_value("player", "name", player_name())
 	cf.set_value("player", "style", int(profile.style))
 	cf.set_value("player", "jersey", int(profile.jersey))

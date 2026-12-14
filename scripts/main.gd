@@ -58,10 +58,13 @@ const SHOTS := {
 	"drone": [4.0, 24.0, -5.0, 1.0, 7.0],
 	"replay": [8.0, 2.0, -6.0, -0.5, 2.0]}
 var shot := "lateral"
+var cam_mode := "auto"   # "auto" (director + barrel POV) or "pov" (full GoPro 1st-person)
 var shot_t := 0.0
 var cam_p := []
 var cam_pos := Vector3.ZERO
 var cam_look := Vector3.ZERO
+var pov_dir := Vector3.ZERO
+var pov_up_s := Vector3.UP
 var golpe_t := 0.0
 var golpe_at := Vector3.ZERO
 var drone_t := 0.0
@@ -97,7 +100,7 @@ func _ready() -> void:
 	foam = Foam.new(); add_child(foam)
 	_rebuild_player_surfer()
 	_prewarm_rivals()
-	cam = Camera3D.new(); cam.fov = 60; cam.far = 1500; add_child(cam)
+	cam = Camera3D.new(); cam.near = 0.08; cam.fov = 60; cam.far = 1500; add_child(cam)
 	var layer := CanvasLayer.new(); add_child(layer)
 	ui = Control.new(); ui.set_anchors_preset(Control.PRESET_FULL_RECT); ui.mouse_filter = Control.MOUSE_FILTER_IGNORE; layer.add_child(ui)
 	hud = Hud.new(); hud.main = self; hud.font_disp = font_disp; hud.font_bold = font_bold
@@ -105,12 +108,14 @@ func _ready() -> void:
 	sound = Sound.new(); add_child(sound)
 	kb_mode = not DisplayServer.is_touchscreen_available()
 	g.kb_hint = kb_mode
+	cam_mode = g.cam_pref
 	cam_p = SHOTS.lateral.duplicate()
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="): shot_path = a.substr(7)
 		if a.begins_with("--frames="): shot_frames = int(a.substr(9))
 		if a.begins_with("--auto="): autoplay = a.substr(7)
 		if a.begins_with("--spot="): g.set_spot(a.substr(7))
+		if a.begins_with("--cam="): cam_mode = a.substr(6)
 		if a.begins_with("--when="): shot_when = a.substr(7)
 		if a.begins_with("--wipe="): wipe_kind = a.substr(7)
 		if a.begins_with("--closeup="):
@@ -410,6 +415,14 @@ func _toggle_pause() -> void:
 		Engine.time_scale = 1.0; slow_until = 0
 		_show_pause()
 
+func _toggle_cam_mode() -> void:
+	cam_mode = "pov" if cam_mode != "pov" else "auto"
+	g.cam_pref = cam_mode; g.save_state()
+	if started and menu == null and replay.is_empty():
+		var msg := "Câmara GoPro POV" if cam_mode == "pov" else "Câmara Realizador (Auto)"
+		var sub := "1.ª pessoa na onda inteira" if cam_mode == "pov" else "planos dinâmicos + POV nos tubos"
+		g.announce(msg, sub, 1.5, Color("#ffd35a") if cam_mode == "pov" else Color("#7ff0dd"))
+
 func _show_pause() -> void:
 	var land := _is_landscape()
 	var vb := _panel("pause", true)
@@ -418,18 +431,22 @@ func _show_pause() -> void:
 	if not g.mission.is_empty():
 		_text(vb, "Missão: %s\n%s" % [g.mission.txt, g.mission_how(kb_mode)], 17 if land else 19, Color("#cfe6e4"))
 	_button(vb, "Continuar", func(): _toggle_pause(), true, false, 60.0 if land else 78.0, 24 if land else 28)
-	var slbl := "Som: Desligado (ligar)" if (sound and sound.muted) else "Som: Ligado (silenciar)"
+	var slbl := "Som: OFF" if (sound and sound.muted) else "Som: ON"
+	var clbl := "Câmara: POV GoPro" if cam_mode == "pov" else "Câmara: Auto (Realizador)"
 	if land:
 		var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 10); vb.add_child(row)
-		var bs := _button(row, slbl, func(): sound.toggle_mute(); _show_pause(), false, false, 50.0, 18)
+		var bc := _button(row, clbl, func(): _toggle_cam_mode(); _show_pause(), false, false, 50.0, 17)
+		bc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var bs := _button(row, slbl, func(): sound.toggle_mute(); _show_pause(), false, false, 50.0, 17)
 		bs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var br := _button(row, "Recomeçar %s" % g.spot_cfg().name, func():
-			paused = false; _close_menu(); g.new_game(); rec.clear(); best = {}; V = _snap(), false, false, 50.0, 18)
+			paused = false; _close_menu(); g.new_game(); rec.clear(); best = {}; V = _snap(), false, false, 50.0, 17)
 		br.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	else:
-		_button(vb, slbl, func(): sound.toggle_mute(); _show_pause(), false, false, 58.0, 21)
+		_button(vb, clbl, func(): _toggle_cam_mode(); _show_pause(), false, false, 56.0, 20)
+		_button(vb, slbl, func(): sound.toggle_mute(); _show_pause(), false, false, 56.0, 20)
 		_button(vb, "Recomeçar %s" % g.spot_cfg().name, func():
-			paused = false; _close_menu(); g.new_game(); rec.clear(); best = {}; V = _snap(), false, false, 58.0, 21)
+			paused = false; _close_menu(); g.new_game(); rec.clear(); best = {}; V = _snap(), false, false, 56.0, 20)
 	_button(vb, "Menu inicial (etapa / surfista)", func():
 		paused = false; started = false; replay.clear(); rec.clear(); best = {}; g.new_game(); V = _snap(); _show_start(), false, false, 50.0 if land else 58.0, 19 if land else 21)
 
@@ -438,9 +455,9 @@ func _show_help() -> void:
 	var vb := _panel("help")
 	_text(vb, "COMO JOGAR", 32 if land else 40, Color("#ffd35a"), true)
 	if kb_mode:
-		_text(vb, "• Remada: carrega depressa em Espaço quando o marcador entra na zona verde.\n• Na onda: ↓/S desce para ganhar balanço · ↑/W sobe à crista · →/D projeta na linha.\n• Manobras: bottom turn (vira no fundo), cutback (meio), batida (vira já na crista), floater (plana na crista e desce).\n• Tubo: segura ←/A (ou fica alto na parede) para travar e desce antes de fechar.\n• Aéreo: sobe com velocidade e carrega E (ou R para 360).\n• Golpe (Espaço): pontapé em tubarões/orcas ou empurrão a rivais · Som: M.", 17 if land else 20, Color("#cfe6e4"))
+		_text(vb, "• Remada: carrega depressa em Espaço quando o marcador entra na zona verde.\n• Na onda: ↓/S desce para ganhar balanço · ↑/W sobe à crista · →/D projeta na linha.\n• Manobras: bottom turn (vira no fundo), cutback (meio), batida (vira já na crista), floater (plana na crista e desce).\n• Tubo: segura ←/A (ou fica alto na parede) para travar e desce antes de fechar.\n• Aéreo: sobe com velocidade e carrega E (ou R para 360) · Câmara Auto/POV: C.\n• Golpe (Espaço): pontapé em tubarões/orcas ou empurrão a rivais · Som: M.", 17 if land else 20, Color("#cfe6e4"))
 	else:
-		_text(vb, "• Remada: toca depressa quando o marcador entra na zona verde.\n• Mão esquerda: arrasta para baixo (ganha balanço), para cima (crista) e para trás (trava para o tubo).\n• Manobras: bottom turn (vira no fundo), cutback (meio), batida (puxa logo na crista), floater (plana na crista e desce).\n• Tubo: mantém-te alto na parede (ou puxa para trás) e desce antes que feche.\n• Aéreo (mão direita): sobe com velocidade e toca em Aéreo (ou arrasta no botão Aéreo para 360!).\n• Golpe (botão Golpe ou toque rápido): pontapé em tubarões/orcas ou empurrão a rivais.", 17 if land else 20, Color("#cfe6e4"))
+		_text(vb, "• Remada: toca depressa quando o marcador entra na zona verde.\n• Mão esquerda: arrasta para baixo (ganha balanço), para cima (crista) e para trás (trava para o tubo).\n• Manobras: bottom turn (vira no fundo), cutback (meio), batida (puxa logo na crista), floater (plana na crista e desce).\n• Tubo: mantém-te alto na parede (ou puxa para trás) e desce antes que feche (em Auto a câmara entra em GoPro POV!).\n• Aéreo (mão direita): sobe com velocidade e toca em Aéreo (ou arrasta no botão Aéreo para 360!).\n• Golpe (botão Golpe) · Câmara: botão CÂM no topo alterna entre Realizador e GoPro POV 1.ª pessoa!", 17 if land else 20, Color("#cfe6e4"))
 	_button(vb, "Entrar na água", func(): _close_menu(); started = true, true, false, 58.0 if land else 84.0, 24 if land else 28)
 	var slbl := "Som: Desligado (ligar)" if (sound and sound.muted) else "Som: Ligado (silenciar)"
 	if land:
@@ -556,12 +573,26 @@ func _trigger_air(spin: bool) -> void:
 		air_buf_t = 0.42; air_buf_spin = spin
 		if g.s.vx <= 15.0: g.s.tx = minf(g.s.tx, Game.C + 16.0)
 
+func _touch_axes(X0: float) -> Dictionary:
+	if shot == "pov":
+		var vh := maxf(get_viewport().get_visible_rect().size.y, 420.0)
+		return {"u": Vector2(-0.24, 0.97).normalized(), "bd": Vector2(-1.0, 0.0), "ppu": vh / (Wave.XW * 0.92)}
+	var a := cam.unproject_position(Wave.point(X0 - 0.3)); var b := cam.unproject_position(Wave.point(X0 + 0.9))
+	var d := b - a; var L := maxf(d.length(), 1.0)
+	var z0 := cam.unproject_position(Wave.point(X0, 0.0)); var zb := cam.unproject_position(Wave.point(X0, -2.0))
+	var bd := zb - z0; var bL := maxf(bd.length(), 1.0)
+	return {"u": d / L, "bd": bd / bL, "ppu": L / 1.2}
+
 func _unhandled_input(e: InputEvent) -> void:
 	if get_viewport().gui_get_focus_owner() is LineEdit: return
 	if e is InputEventKey and e.pressed:
 		kb_mode = true; g.kb_hint = true
 		if not e.echo and e.keycode == KEY_M:
 			sound.toggle_mute(); return
+		if not e.echo and e.keycode in [KEY_C, KEY_V] and started and (menu == null or paused):
+			_toggle_cam_mode()
+			if paused: _show_pause()
+			return
 		if not e.echo and e.keycode in [KEY_P, KEY_ESCAPE] and started and replay.is_empty() and (menu == null or paused):
 			_toggle_pause(); return
 		if menu and g.stage == "gear" and not e.echo:
@@ -574,6 +605,10 @@ func _unhandled_input(e: InputEvent) -> void:
 		if started and (not menu or paused):
 			if hud.hit_mute(e.position):
 				sound.toggle_mute()
+				if paused: _show_pause()
+				return
+			if hud.hit_cam(e.position):
+				_toggle_cam_mode()
 				if paused: _show_pause()
 				return
 			if replay.is_empty() and hud.hit_pause(e.position): _toggle_pause(); return
@@ -591,11 +626,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			if not touch_down:
 				touch_down = true; steer_idx = e.index
 				var X0 := maxf(0.3, Game.X(g.s.x))
-				var a := cam.unproject_position(Wave.point(X0 - 0.3)); var b := cam.unproject_position(Wave.point(X0 + 0.9))
-				var d := b - a; var L := maxf(d.length(), 1.0)
-				var z0 := cam.unproject_position(Wave.point(X0, 0.0)); var zb := cam.unproject_position(Wave.point(X0, -2.0))
-				var bd := zb - z0; var bL := maxf(bd.length(), 1.0)
-				touch = {"p": e.position, "u": d / L, "bd": bd / bL, "ppu": L / 1.2, "sx": g.s.x, "t0": Time.get_ticks_msec(), "mv": 0.0, "last": e.position, "vel": Vector2.ZERO, "braking": false}
+				var ax := _touch_axes(X0)
+				touch = {"p": e.position, "u": ax.u, "bd": ax.bd, "ppu": ax.ppu, "sx": g.s.x, "t0": Time.get_ticks_msec(), "mv": 0.0, "last": e.position, "vel": Vector2.ZERO, "braking": false}
 		else:
 			if e.index == air_idx:
 				if not air_fired: _trigger_air(false)
@@ -617,6 +649,7 @@ func _unhandled_input(e: InputEvent) -> void:
 				air_fired = true; _trigger_air(true)
 			return
 		if touch_down and e.index == steer_idx:
+			touch.last = e.position
 			touch.mv = maxf(touch.mv, (e.position - touch.p).length())
 			touch.vel = touch.vel.lerp(e.velocity, 0.5)
 			var delta: Vector2 = e.position - touch.p
@@ -704,7 +737,7 @@ func _snap() -> Dictionary:
 	var pds := []
 	for p in g.pods: pds.append({"id": p.id, "x": p.x, "y": p.y, "t": p.t})
 	var wake := 2 if (s.spd >= g.air_360_spd() or (g.chain >= 2 and g.chain_t > 0.0)) else (1 if s.spd >= g.air_spd() else 0)
-	return {"t": g.t, "ph": g.ph, "ph_t": g.ph_t, "gap": g.gap, "hk": g.hk, "lipk": g.lipk, "brkk": g.brkk, "tube": g.tube, "trx": g.trx(),
+	return {"t": g.t, "ph": g.ph, "ph_t": g.ph_t, "gap": g.gap, "hk": g.hk, "lipk": g.lipk, "brkk": g.brkk, "tube": g.tube, "tube_t": g.tube_time, "trx": g.trx(),
 		"s": {"x": s.x, "ang": s.ang, "air": s.air, "airD": s.airD, "air360": s.air360, "accs": s.accs, "vx": s.vx, "spd": s.spd, "wipe_t": s.wipe_t,
 			"wipe_d": s.wipe_d, "wipe_k": s.wipe_k, "pop_t": s.get("pop_t", 0.0), "esc": s.esc, "sk": s.sk, "alt": s.alt, "inv": s.inv,
 			"stall": s.get("stall", 0.0), "floater": s.get("floater", false), "wake": wake}, "ob": obs, "pods": pds}
@@ -759,16 +792,19 @@ func _render(dt: float) -> void:
 		var pu := 1.0 - clampf(float(s.get("pop_t", 0.0)) / 0.65, 0.0, 1.0)
 		push = sin(PI * clampf(pu / 0.72, 0.0, 1.0))
 		pad = 1.0 - smoothstep(0.20, 1.0, pu)
-	_camera(X0, dt)
 	var wiping: bool = s.wipe_t > 0.0
 	var popping: bool = float(s.get("pop_t", 0.0)) > 0.0
 	var kick := sin(PI * (1.0 - s.sk / 0.35)) if s.sk > 0.0 else 0.0
 	var spin := 0.0
 	if s.air > 0.0: spin = (1.0 - s.air / s.airD) * TAU * (2.0 if s.air360 else 1.0)
 	var flt_lift := 0.16 if (s.get("floater", false) and air <= 0.0) else 0.0
-	surfer.visible = wiping or popping or autoplay != "" or not (s.inv > 0.0 and int(t * 10.0) % 2 == 1 and V.ph == "ride")
+	var ref_cam := cam.global_position if cam_pos != Vector3.ZERO else Vector3(X0 + 18.0, 6.0, 5.0)
 	surfer.pose(X0, 0.0, s.ang, air * 2.2 + flt_lift, spin, 1.0 if V.tube else (0.25 if air > 0.0 else 0.42 + turn), V.tube,
-		clampf(s.ang * 1.2 + s.accs / 7000.0, -1, 1), t, pad, cam.global_position, head, push, kick, s.alt, {"comp": comp_s, "carve": carve_s, "stall": s.get("stall", 0.0)})
+		clampf(s.ang * 1.2 + s.accs / 7000.0, -1, 1), t, pad, ref_cam, head, push, kick, s.alt, {"comp": comp_s, "carve": carve_s, "stall": s.get("stall", 0.0)})
+	_camera(X0, dt, pad, s)
+	var fp_now := shot == "pov" and not customizing and not wiping
+	surfer.set_first_person(fp_now)
+	surfer.visible = fp_now or wiping or popping or autoplay != "" or not (s.inv > 0.0 and int(t * 10.0) % 2 == 1 and V.ph == "ride")
 	foam.begin()
 	if wiping:
 		var k: float = 1.0 - s.wipe_t / s.wipe_d
@@ -878,15 +914,20 @@ func _hazards() -> void:
 # ---------------------------------------------------------------- the director's camera
 func _choose_shot(dt: float) -> String:
 	var s: Dictionary = V.s
+	if customizing or not started:
+		return "lateral"
 	if not replay.is_empty():
-		if V.tube: return "tubo"
+		if cam_mode == "pov" and s.wipe_t <= 0.0: return "pov"
+		if V.tube: return "pov"
 		if s.air > 0.0: return "aereo"
 		return "replay"
 	golpe_t = maxf(0.0, golpe_t - dt)
 	if golpe_t > 0.0: return "golpe"
 	if s.wipe_t > 0.0: return "wipe"
+	if cam_mode == "pov": return "pov"
 	if V.ph != "ride": return "close"
-	if V.tube: return "tubo"
+	if V.tube:
+		return "pov" if float(V.get("tube_t", 0.0)) >= 0.55 else "tubo"
 	if s.air > 0.0: return "aereo"
 	drone_t = maxf(0.0, drone_t - dt); drone_cd -= dt
 	if drone_t > 0.0: return "drone"
@@ -894,11 +935,42 @@ func _choose_shot(dt: float) -> String:
 		drone_cd = randf_range(14.0, 22.0); drone_t = 3.5; return "drone"
 	return "lateral"
 
-func _camera(X0: float, dt: float) -> void:
+func _camera(X0: float, dt: float, pad := 0.0, s := {}) -> void:
+	var prev_shot := shot
 	var want_shot := _choose_shot(dt)
 	if want_shot != shot:
 		shot = want_shot; shot_t = 0.0
+		if touch_down and (prev_shot == "pov" or shot == "pov"):
+			var ax := _touch_axes(maxf(0.3, X0))
+			touch.p = touch.last; touch.sx = g.s.x; touch.u = ax.u; touch.bd = ax.bd; touch.ppu = ax.ppu
 	shot_t += dt
+	if shot == "pov" and not customizing and closeup == Vector3.ZERO:
+		var n := Wave.normal(X0, 0.0); var hp := Wave.slope(X0, 0.0)
+		var va := float(s.get("ang", 0.0)) * 0.8 - 0.15
+		if V.ph == "forma": va = PI * 0.5
+		elif V.ph == "drop": va = lerp_angle(PI * 0.5, float(s.get("ang", 0.0)) * 0.8 - 0.15, smoothstep(0.3, 1.2, float(V.get("ph_t", 0.0))))
+		var rf := Vector3(sin(va), hp * sin(va), cos(va)).normalized()
+		var air_t := float(s.get("air", 0.0))
+		if air_t > 0.0 and bool(s.get("air360", false)):
+			var rsd := n.cross(rf).normalized()
+			var spn := smoothstep(0.0, 1.0, 1.0 - air_t / maxf(float(s.get("airD", 0.8)), 0.01)) * TAU
+			rf = (rf * cos(spn) + rsd * sin(spn)).normalized()
+		var p_up := (surfer.up * 0.34 + Vector3.UP * 0.66).normalized()
+		var h_eye := lerpf(0.96, 0.50, pad) * Surfer.G
+		var f_off := lerpf(-0.08, 0.18, pad) * Surfer.G
+		var p_want := surfer.base + p_up * h_eye + rf * f_off
+		var pitch_dn := lerpf(0.24, 0.12, pad) + (0.08 if air_t > 0.0 else 0.0)
+		var want_dir := (rf - p_up * pitch_dn).normalized()
+		if prev_shot != "pov" or pov_dir == Vector3.ZERO:
+			pov_dir = want_dir; pov_up_s = p_up
+		else:
+			pov_dir = pov_dir.lerp(want_dir, minf(1.0, dt * 14.0)).normalized()
+			pov_up_s = pov_up_s.lerp(p_up, minf(1.0, dt * 10.0)).normalized()
+		cam_pos = p_want; cam_look = p_want + pov_dir * 12.0
+		cam.fov = lerpf(cam.fov, 78.0, minf(1.0, dt * 12.0) if prev_shot == "pov" else 1.0)
+		cam.look_at_from_position(cam_pos, cam_look, pov_up_s)
+		return
+	cam.fov = lerpf(cam.fov, 60.0, minf(1.0, dt * 10.0) if prev_shot != "pov" else 1.0)
 	var target: Array = SHOTS[shot]
 	var rate := 2.2
 	if shot == "aereo": rate = 3.5
@@ -933,7 +1005,8 @@ func _camera(X0: float, dt: float) -> void:
 		look = mid; want = mid + Vector3(8.0 + sep, 2.0, 6.0 + sep * 0.5)
 	if closeup != Vector3.ZERO:
 		want = surfer.base + closeup; look = surfer.base + Vector3(0, 0.55 if closeup_look_y == 0.0 else closeup_look_y, 0); cam_pos = want; cam_look = look
-	if cam_pos == Vector3.ZERO: cam_pos = want; cam_look = look
+	if cam_pos == Vector3.ZERO or prev_shot == "pov":
+		cam_pos = want; cam_look = look
 	var follow := 1.0 if shot == "replay" else 4.0
 	cam_pos = cam_pos.lerp(want, minf(1.0, dt * follow)); cam_look = cam_look.lerp(look, minf(1.0, dt * 5.0))
 	cam.look_at_from_position(cam_pos, cam_look)
@@ -943,9 +1016,9 @@ func screen(x: float, y: float, h := 0.0) -> Vector2:
 	var X := Game.X(x); var Z := Game.Z(y)
 	return cam.unproject_position(Vector3(X, Wave.h(X, Z) + h, Z))
 
-func behind_cam(x: float, y: float) -> bool:
+func behind_cam(x: float, y: float, h := 0.0) -> bool:
 	var X := Game.X(x); var Z := Game.Z(y)
-	return cam.is_position_behind(Vector3(X, Wave.h(X, Z), Z))
+	return cam.is_position_behind(Vector3(X, Wave.h(X, Z) + h, Z))
 
 # ---------------------------------------------------------------- scripted play for screenshots
 func _test_shots() -> void:
@@ -954,7 +1027,7 @@ func _test_shots() -> void:
 		match w[0]:
 			"drop": hit = g.ph == "drop" and g.ph_t >= float(w[1])
 			"forma": hit = g.ph == "forma" and g.hk >= float(w[1])
-			"tube": hit = g.tube and shot == "tubo" and shot_t >= float(w[1])
+			"tube": hit = g.tube and shot in ["tubo", "pov"] and shot_t >= float(w[1])
 			"air": hit = g.s.air > 0.0 and g.s.air <= g.s.airD * (1.0 - float(w[1]))
 			"wipe": hit = g.s.wipe_t > 0.0 and g.s.wipe_t <= g.s.wipe_d * (1.0 - float(w[1]))
 			"golpe": hit = golpe_t > 0.0 and golpe_t <= 1.5 - float(w[1])

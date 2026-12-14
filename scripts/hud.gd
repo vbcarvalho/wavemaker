@@ -33,19 +33,28 @@ func edge_l() -> float: return 44.0 if is_land() else col_x()
 func edge_r() -> float: return (size.x - 44.0) if is_land() else (col_x() + col_w())
 
 func pause_rect() -> Rect2:
-	var ty := 14.0 if is_land() else 20.0
-	var th := 36.0 if is_land() else 38.0
-	return Rect2(size.x * 0.5 - 112.0, ty, 96.0, th)
+	if is_land(): return Rect2(size.x * 0.5 - 168.0, 14.0, 92.0, 36.0)
+	return Rect2(244.0, 20.0, 86.0, 38.0)
 
-func hit_pause(p: Vector2) -> bool: return pause_rect().grow(8.0).has_point(p)
+func hit_pause(p: Vector2) -> bool: return pause_rect().grow(5.0).has_point(p)
+
+func cam_rect() -> Rect2:
+	if is_land():
+		if main and not main.replay.is_empty(): return Rect2(size.x * 0.5 - 122.0, 14.0, 114.0, 36.0)
+		return Rect2(size.x * 0.5 - 68.0, 14.0, 112.0, 36.0)
+	if main and not main.replay.is_empty(): return Rect2(size.x * 0.5 - 110.0, 20.0, 104.0, 38.0)
+	return Rect2(336.0, 20.0, 102.0, 38.0)
+
+func hit_cam(p: Vector2) -> bool: return cam_rect().grow(5.0).has_point(p)
 
 func mute_rect() -> Rect2:
-	var ty := 14.0 if is_land() else 20.0
-	var th := 36.0 if is_land() else 38.0
-	if main and not main.replay.is_empty(): return Rect2(size.x * 0.5 - 64.0, ty, 128.0, th)
-	return Rect2(size.x * 0.5 - 8.0, ty, 118.0, th)
+	if is_land():
+		if main and not main.replay.is_empty(): return Rect2(size.x * 0.5 + 2.0, 14.0, 120.0, 36.0)
+		return Rect2(size.x * 0.5 + 52.0, 14.0, 116.0, 36.0)
+	if main and not main.replay.is_empty(): return Rect2(size.x * 0.5 + 2.0, 20.0, 108.0, 38.0)
+	return Rect2(444.0, 20.0, 104.0, 38.0)
 
-func hit_mute(p: Vector2) -> bool: return mute_rect().grow(8.0).has_point(p)
+func hit_mute(p: Vector2) -> bool: return mute_rect().grow(5.0).has_point(p)
 
 func strike_radius() -> float: return 54.0 if is_land() else 56.0
 
@@ -85,12 +94,18 @@ func _draw_top_pills(kb: bool, in_replay := false) -> void:
 	if not in_replay:
 		var pr := pause_rect()
 		draw_style_box(card_sb, pr)
-		_txt(Vector2(pr.position.x, pr.position.y + ty_off), "PAUSA (P)" if kb else "II PAUSA", 14, INK, HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, font_bold)
+		_txt(Vector2(pr.position.x, pr.position.y + ty_off), "PAUSA (P)" if kb else "II PAUSA", 13, INK, HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, font_bold)
+	var cr := cam_rect()
+	var is_pov: bool = main.cam_mode == "pov"
+	var act_pov: bool = main.shot == "pov"
+	draw_style_box(pill_sb if (is_pov or act_pov) else card_sb, cr)
+	var clbl := ("POV (C)" if kb else "CÂM: POV") if is_pov else (("AUTO·POV" if act_pov else "CÂM: AUTO") if not kb else ("AUTO·POV (C)" if act_pov else "AUTO (C)"))
+	_txt(Vector2(cr.position.x, cr.position.y + ty_off), clbl, 13, GOLD if is_pov else (TEAL if act_pov else INK), HORIZONTAL_ALIGNMENT_CENTER, cr.size.x, font_bold)
 	var mr := mute_rect()
 	var off: bool = main.sound and main.sound.muted
 	draw_style_box(card_sb, mr)
 	var lbl := ("SEM SOM (M)" if kb else "SEM SOM") if off else ("SOM: ON (M)" if kb else "SOM: ON")
-	_txt(Vector2(mr.position.x, mr.position.y + ty_off), lbl, 14, Color("#ffb38a") if off else TEAL, HORIZONTAL_ALIGNMENT_CENTER, mr.size.x, font_bold)
+	_txt(Vector2(mr.position.x, mr.position.y + ty_off), lbl, 13, Color("#ffb38a") if off else TEAL, HORIZONTAL_ALIGNMENT_CENTER, mr.size.x, font_bold)
 
 func _draw() -> void:
 	if main == null or not main.started: return
@@ -99,11 +114,24 @@ func _draw() -> void:
 	if not main.replay.is_empty():
 		var bt := 84.0 if land else 120.0; var bb := 114.0 if land else 160.0
 		draw_rect(Rect2(0, 0, W, bt), Color(0, 0, 0, 0.85)); draw_rect(Rect2(0, H - bb, W, bb), Color(0, 0, 0, 0.85))
-		_txt(Vector2(0, 58 if land else 80), "REPETIÇÃO", 32 if land else 38, Color("#ff6b4a"), HORIZONTAL_ALIGNMENT_CENTER, W, font_disp)
+		_txt(Vector2(0, 58 if land else 80), "REPETIÇÃO · GOPRO POV" if main.shot == "pov" else "REPETIÇÃO", 30 if land else 36, Color("#ff6b4a"), HORIZONTAL_ALIGNMENT_CENTER, W, font_disp)
 		_draw_top_pills(kb, true)
 		_txt(Vector2(0, H - (64 if land else 92)), main.replay_name.to_upper(), 34 if land else 42, GOLD, HORIZONTAL_ALIGNMENT_CENTER, W, font_disp)
 		_txt(Vector2(0, H - (26 if land else 44)), "Espaço ou clique para saltar" if kb else "toca para saltar", 18 if land else 20, INK, HORIZONTAL_ALIGNMENT_CENTER, W)
 		return
+	# POV peripheral foam / barrel pinch indicator (since chasing whitewater is behind your back in 1st-person)
+	if main.shot == "pov" and g.ph == "ride" and g.gap < 90.0:
+		var prox := clampf(1.0 - (g.gap - 20.0) / 70.0, 0.0, 1.0)
+		var danger: bool = g.gap < 42.0
+		var pulse := 0.65 + 0.35 * sin(g.t * 14.0) if danger else 1.0
+		var vcol := Color(1.0, 0.42, 0.29, 0.34 * prox * pulse) if danger else Color(0.50, 0.94, 0.87, 0.22 * prox)
+		var ew := 18.0 + 26.0 * prox
+		draw_rect(Rect2(0, 0, ew, H), vcol)
+		draw_rect(Rect2(W - ew, 0, ew, H), vcol)
+		if g.tube:
+			draw_rect(Rect2(0, 66.0 if land else 78.0, W, 10.0 + 14.0 * prox), vcol)
+		if danger and not g.tube:
+			_txt(Vector2(0, H * 0.22), "espuma atrás — ganha velocidade!", 24 if land else 26, Color("#ffb38a"), HORIZONTAL_ALIGNMENT_CENTER, W, font_bold)
 	# hazard warnings: things ahead that are not on screen yet
 	for o in g.ob:
 		if o.has("ko") or o.y >= Game.SY - 30.0: continue
@@ -118,7 +146,10 @@ func _draw() -> void:
 		draw_colored_polygon(PackedVector2Array([Vector2(x + dir * sz, y), Vector2(x - dir * sz * 0.4, y - sz * 0.8), Vector2(x - dir * sz * 0.4, y + sz * 0.8)]), col)
 	# floating texts
 	for x in g.texts:
-		var p: Vector2 = main.screen(x.x, x.y if x.y > 0 else Game.SY, 2.4 + (Game.SY - x.y) * 0.02)
+		var tx_y: float = x.y if x.y > 0 else Game.SY - 36.0
+		if main.behind_cam(x.x, tx_y, 2.4): continue
+		var p: Vector2 = main.screen(x.x, tx_y, 2.4 + (Game.SY - tx_y) * 0.02)
+		if p.x < -120.0 or p.x > W + 120.0 or p.y < -60.0 or p.y > H + 60.0: continue
 		var c: Color = x.c; c.a *= clampf(x.l / 0.3, 0.0, 1.0)
 		var big: bool = x.get("big", false)
 		_txt(p, x.m, (38 if land else 44) if big else (26 if land else 29), c, HORIZONTAL_ALIGNMENT_CENTER, 0, font_disp if big else font_bold)
@@ -154,14 +185,16 @@ func _draw() -> void:
 	# floater, stall & aerial prompts
 	var req_air := g.air_spd(); var req_360 := g.air_360_spd()
 	var stall_v: float = s.get("stall", 0.0)
+	var in_pov: bool = main.shot == "pov"
+	var pov_pt := Vector2(W * 0.5, H * (0.29 if land else 0.32))
 	if g.ph == "ride" and not g.tube and s.get("floater", false) and s.air <= 0.0 and s.wipe_t <= 0.0:
-		var pf: Vector2 = main.screen(s.x, Game.SY, 3.1)
+		var pf: Vector2 = pov_pt if in_pov else main.screen(s.x, Game.SY, 3.1)
 		_txt(pf, "floater pronto — desce (↓/S)!" if kb else "floater pronto — desce!", 26 if land else 28, GOLD, HORIZONTAL_ALIGNMENT_CENTER, 0)
 	elif g.ph == "ride" and not g.tube and stall_v >= 0.35 and s.air <= 0.0 and s.wipe_t <= 0.0:
-		var ps: Vector2 = main.screen(s.x, Game.SY, 3.0)
+		var ps: Vector2 = pov_pt if in_pov else main.screen(s.x, Game.SY, 3.0)
 		_txt(ps, "a travar para o tubo…", 24 if land else 26, TEAL, HORIZONTAL_ALIGNMENT_CENTER, 0)
 	elif g.ph == "ride" and not g.tube and stall_v < 0.35 and s.air <= 0.0 and s.airCd <= 0.0 and s.x <= Game.C + Game.AIR_ZONE:
-		var p: Vector2 = main.screen(s.x, Game.SY, 3.2); var fast: bool = s.spd >= req_air; var fast360: bool = s.spd >= req_360
+		var p: Vector2 = pov_pt if in_pov else main.screen(s.x, Game.SY, 3.2); var fast: bool = s.spd >= req_air; var fast360: bool = s.spd >= req_360
 		var m := ""
 		if not kb:
 			if fast360: m = "toca Aéreo · arrasta: 360!"
@@ -196,17 +229,17 @@ func _draw() -> void:
 	var hint := g.coach_hint(kb)
 	if hint != "":
 		var gap_l := lx + sb_w + 16.0; var gap_r := air_center().x - air_radius() - 16.0
-		var hw := minf(600.0, maxf(360.0, gap_r - gap_l)) if land else (cw - 8.0)
-		var hx := ((gap_l + gap_r - hw) * 0.5) if land else (cx + 4.0)
-		var hsz := 19 if land else 21
-		var hstep := 24 if land else 27
-		var hlines := _wrap(hint, hsz, hw - 40.0)
+		var hw := (minf(480.0, W * 0.42) if in_pov else minf(600.0, maxf(360.0, gap_r - gap_l))) if land else (cw - 8.0)
+		var hx := (lx if in_pov else ((gap_l + gap_r - hw) * 0.5)) if land else (cx + 4.0)
+		var hsz := 18 if (land and in_pov) else (19 if land else 21)
+		var hstep := 23 if (land and in_pov) else (24 if land else 27)
+		var hlines := _wrap(hint, hsz, hw - 36.0)
 		var hh := (20.0 if land else 24.0) + hlines.size() * hstep
-		var hy := (H - 16.0 - hh) if land else (H - 208.0 - hh)
+		var hy := (124.0 if in_pov else (H - 16.0 - hh)) if land else (H - 208.0 - hh)
 		draw_style_box(pill_sb, Rect2(hx, hy, hw, hh))
 		draw_rect(Rect2(hx + 2, hy + 6, 4, hh - 12), GOLD)
 		for i in hlines.size():
-			_txt(Vector2(hx + 16, hy + (25 if land else 28) + i * hstep), hlines[i], hsz, INK)
+			_txt(Vector2(hx + 16, hy + (24 if land else 28) + i * hstep), hlines[i], hsz, INK)
 	var bar_w := sb_w - 34.0
 	draw_style_box(card_sb, Rect2(lx, sb_y, sb_w, 48.0 if land else 50.0))
 	var ok360: bool = s.spd >= req_360; var ok: bool = s.spd >= req_air

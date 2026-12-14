@@ -190,9 +190,9 @@ func _build_streams() -> void:
 	sfx.wipe = _synth(0.82, func(t: float, u: float, st: Dictionary) -> float:
 		var n := _rn()
 		st.hi = st.get("hi", 0.0) + (0.55 * exp(-t * 5.0) + 0.05) * (n - st.get("hi", 0.0))
-		var bub := (0.5 + 0.5 * sin(TAU * (11.0 + 7.0 * sin(t * 9.0)) * t)) * sin(TAU * 135.0 * t) * 0.25
+		var wbub := (0.5 + 0.5 * sin(TAU * (11.0 + 7.0 * sin(t * 9.0)) * t)) * sin(TAU * 135.0 * t) * 0.25
 		var sub := sin(TAU * (95.0 * exp(-t * 5.0) + 36.0) * t) * exp(-t * 4.5) * 0.6
-		return clampf(st.hi * pow(1.0 - u, 0.9) * 0.75 + sub + bub * (1.0 - u), -0.98, 0.98))
+		return clampf(st.hi * pow(1.0 - u, 0.9) * 0.75 + sub + wbub * (1.0 - u), -0.98, 0.98))
 
 	sfx.note = _synth(0.28, func(t: float, _u: float, _st: Dictionary) -> float:
 		var f := 440.0

@@ -60,6 +60,12 @@ func set_palette(cols: Dictionary) -> void:
 	if human:
 		human.set_style(colors.top, colors.hair)
 
+func set_first_person(fp: bool) -> void:
+	if human:
+		human.visible = not fp
+	else:
+		for p in parts.values(): (p as MeshInstance3D).visible = not fp
+
 func _add(k: String, m: Mesh, c: Color) -> void:
 	var mi := MeshInstance3D.new(); mi.mesh = m; mi.material_override = Surfer.mat(c); add_child(mi); parts[k] = mi
 

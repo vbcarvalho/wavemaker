@@ -102,6 +102,7 @@ jobs:
           mkdir -p build
           sed -i "s/^version\/code=.*/version\/code=${GITHUB_RUN_NUMBER}/" export_presets.cfg
           /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --import || true
+          ! /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --quit 2>&1 | tee /dev/stderr | grep -q "SCRIPT ERROR"
           /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --export-release "Android" build/wavemaker.apk
           test -s build/wavemaker.apk
           APKSIGNER=$(find "$ANDROID_SDK_DIR/build-tools" -name apksigner | sort -V | tail -n 1)

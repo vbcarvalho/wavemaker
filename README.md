@@ -27,11 +27,11 @@ Each wave is judged by five judges (highest and lowest dropped) from the manoeuv
 - **Bottom turn**: turn up at the bottom. **Cutback**: turn back down mid-face at speed. **Batida**: snap down right at the lip. **Floater**: plane along the crest for a beat, then drop back down. **Tube**: hold high on the wall (or press `←`/`A` / pull back) to drag your hand, stall into the barrel, and drop down before it closes.
 - **Aerial**: climb with speed and tap **Aéreo** (or drag across **Aéreo** for a **360**!), or let go near the crest / flick sideways (`E` or `Shift` for Aerial, `R` or `Ctrl` for 360 on a keyboard).
 - **Strike** (**Golpe** button, quick tap, or `Space`): kick sharks and orcas, or shove other surfers out of your way. Multi-touch lets your left thumb keep steering while your right thumb triggers **Aéreo** or **Golpe**, with tactile haptic pulses on mobile.
-- **Pause & Audio**: `P` or `Esc` (or top HUD button) pauses the wave; `M` (or top HUD button) toggles mute.
+- **Pause, Camera & Audio**: `P` or `Esc` (or top HUD button) pauses the wave; `C` or `V` (or top `CÂM` HUD button) toggles between **Auto Director** (which cuts to GoPro POV inside deep barrels and tube replays) and full-wave **1st-person GoPro POV**; `M` (or top HUD button) toggles mute.
 
 ## The director's camera
 
-The director also directs the camera: side shot while riding, close for the take-off, inside the barrel in the tube, low for aerials, slow motion on kicks and pushes, now and then a drone shot. After each wave it replays your best manoeuvre.
+The director also directs the camera: side shot while riding, close for the take-off, external barrel entry followed by a **1st-person GoPro POV** deep inside the green room (showing your surfboard nose skimming underneath the curling lip), low for aerials, slow motion on kicks and pushes, now and then a drone shot — plus an anytime **POV** toggle to surf entire waves in first person. After each wave it replays your best manoeuvre.
 
 ## Where things are
 

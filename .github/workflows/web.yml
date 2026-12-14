@@ -34,6 +34,7 @@ jobs:
         run: |
           mkdir -p build
           /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --import || true
+          ! /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --quit 2>&1 | tee /dev/stderr | grep -q "SCRIPT ERROR"
           /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --export-release "Web" build/index.html
           test -f build/index.wasm
       - uses: actions/upload-pages-artifact@v3
