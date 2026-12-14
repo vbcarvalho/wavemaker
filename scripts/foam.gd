@@ -53,7 +53,7 @@ static func lip_at(z: float) -> Dictionary:
 	var d := (z - Wave.zf) * Wave.dir
 	var w := (1.0 if d < 0.0 else pow(clampf(1.0 - d / 6.5, 0.0, 1.0), 1.4)) * Wave.lipk
 	var b := Wave.brk(z); var A := Wave.amp(z); var H := Wave.HW * A
-	var wl := w * (1.0 - 0.45 * b); var Lr := 0.4 + 6.6 * (Wave.HW / 11.0) * wl
+	var wl := w * (1.0 - 0.55 * b); var Lr := 0.4 + 6.6 * (Wave.HW / 11.0) * wl
 	var ty := H - 0.4 - (H - 0.4 - (Wave.h(Lr, z) + 0.1)) * wl
 	return {"w": w, "b": b, "H": H, "Lr": Lr, "ty": ty}
 
@@ -67,11 +67,18 @@ func wave_foam(t: float) -> void:
 		if L.w < 0.6: continue
 		var p := fposmod(t * 0.75 + hh(i + 7), 1.0)
 		add(Vector3(L.Lr + (hh(i + 3) - 0.5) * 3.0 * hs * (0.6 + p), L.ty + p * (2.0 + 5.0 * hh(i + 5)) * hs * (1.1 - 0.5 * p) + 0.2, zi), (1.4 + 3.2 * p) * lerpf(1.0, hs, 0.6), 0.9 * (1.0 - p * p))
-	var nw := int(420 * Wave.brkk)
-	var xspan := maxf(11.0, Wave.XW - 1.0)
+	var nw := int(440 * Wave.brkk)
+	var xspan := maxf(11.0, Wave.XW - 0.6)
 	for i in nw:
-		var d := pow(hh(i + 101), 1.3) * 48.0; var zi := zf - (0.6 + d) * dr; var X := 0.4 + xspan * hh(i + 202)
-		add(Vector3(X + sin(t * 1.6 + i) * 0.25, Wave.h(X, zi) + 0.35 + 1.9 * hs * hh(i + 303) * (1.0 - X / Wave.XW) * (1.0 - d / 60.0) + 0.25 * sin(t * 2.2 + i * 1.7), zi), (1.8 + 2.2 * hh(i + 404)) * lerpf(1.0, hs, 0.5), 0.55 + 0.2 * hh(i + 505))
+		var d := pow(hh(i + 101), 1.25) * 62.0; var zi := zf - (0.4 + d) * dr; var X := -0.6 * hs + (xspan + 0.6 * hs) * hh(i + 202)
+		var w_y := Wave.h(X, zi)
+		add(Vector3(X + sin(t * 1.6 + i) * 0.25, w_y + 0.35 + 2.1 * hs * hh(i + 303) * (1.0 - clampf(X / Wave.XW, 0.0, 1.0)) * (1.0 - d / 78.0) + 0.30 * sin(t * 2.2 + i * 1.7), zi), (1.9 + 2.5 * hh(i + 404)) * lerpf(1.0, hs, 0.55), 0.58 + 0.22 * hh(i + 505))
+	var nc := int(160 * Wave.brkk)
+	for i in nc:
+		var d := pow(hh(i + 1401), 1.15) * 58.0; var zi := zf - (0.3 + d) * dr
+		var p := fposmod(t * 0.65 + hh(i + 1413), 1.0)
+		var Xc := lerpf(-1.2, 2.6, hh(i + 1427)) * hs
+		add(Vector3(Xc, Wave.h(Xc, zi) + (0.4 + 2.4 * p * (1.0 - 0.45 * p)) * hs * (1.0 - d / 80.0), zi), (2.2 + 2.8 * hh(i + 1439)) * lerpf(1.0, hs, 0.58), (0.62 + 0.22 * hh(i + 1451)) * (1.0 - p * 0.65))
 	for i in 200:
 		var zi := zf + (0.3 + 9.0 * hh(i + 606)) * dr; var L := lip_at(zi)
 		if L.w < 0.25: continue
@@ -83,7 +90,7 @@ func wave_foam(t: float) -> void:
 		add(Vector3(-0.2 - p * 7.0 + (hh(i + 1203) - 0.5) * 2.0, L.H + 0.2 + p * 2.2 * near, zi + (hh(i + 1304) - 0.5) * 1.2), 0.7 + 2.0 * p, 0.2 * (1.0 - p) * near)
 
 func _bez(L: Dictionary, u: float) -> Vector2:
-	var H: float = L.H; var Lr: float = L.Lr; var ty: float = L.ty; var w: float = L.w * (1.0 - 0.45 * L.b)
+	var H: float = L.H; var Lr: float = L.Lr; var ty: float = L.ty; var w: float = L.w * (1.0 - 0.55 * L.b)
 	var a := Vector2(0, H); var b := Vector2(Lr * 0.55, H + 1.1 * w + 0.2); var c := Vector2(Lr * 1.12, H - (H - ty) * 0.2); var d := Vector2(Lr, ty)
 	var v := 1.0 - u
 	return v * v * v * a + 3.0 * v * v * u * b + 3.0 * v * u * u * c + u * u * u * d

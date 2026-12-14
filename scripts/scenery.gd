@@ -329,7 +329,7 @@ func update_scroll(scroll_z: float, t: float) -> void:
 		var cfg: Dictionary = buoy_cfg[i]
 		var x: float = cfg.x
 		var z := (fposmod(float(cfg.z0) - absf(scroll_z) * 0.85 + 65.0, 130.0) - 55.0) * dr
-		var y := Wave.h(maxf(0.0, x), z) if x >= 0.0 else (Wave.HW * Wave.amp(z) * exp(-pow(-x / 4.2, 2.0)))
+		var y := Wave.h(x, z)
 		var b: Node3D = buoys[i]
 		b.position = Vector3(x, y + sin(t * 2.4 + i * 1.9) * 0.08, z)
 		b.rotation = Vector3(sin(t * 2.1 + i) * 0.14, 0.3, cos(t * 1.8 + i * 1.3) * 0.16)

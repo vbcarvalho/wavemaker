@@ -213,7 +213,7 @@ func _grid(nu: int, zs: PackedFloat32Array) -> ArrayMesh:
 	var arr := []; arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = v; arr[Mesh.ARRAY_TEX_UV] = uv; arr[Mesh.ARRAY_INDEX] = idx
 	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	m.custom_aabb = AABB(Vector3(-30, -5, -200), Vector3(120, 40, 400))
+	m.custom_aabb = AABB(Vector3(-110, -5, -200), Vector3(210, 48, 400))
 	return m
 
 func _build_water() -> void:
@@ -224,7 +224,7 @@ func _build_water() -> void:
 		z += 0.3 if az < 20.0 else (0.8 if az < 45.0 else 2.5)
 	var face := MeshInstance3D.new(); face.mesh = _grid(64, zs); face.material_override = wm; add_child(face)
 	var bm := wm.duplicate() as ShaderMaterial; bm.set_shader_parameter("part", 1)
-	var back := MeshInstance3D.new(); back.mesh = _grid(14, zs); back.material_override = bm; add_child(back)
+	var back := MeshInstance3D.new(); back.mesh = _grid(28, zs); back.material_override = bm; add_child(back)
 	var om := wm.duplicate() as ShaderMaterial; om.set_shader_parameter("part", 2)
 	var ocean := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(3000, 3000); ocean.mesh = pm
 	ocean.material_override = om; ocean.position = Vector3(0, -0.06, 0); add_child(ocean)

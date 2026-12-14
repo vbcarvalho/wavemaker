@@ -25,21 +25,39 @@ uniform vec3 glow_col : source_color = vec3(0.22, 0.88, 0.80);
 varying highp vec3 wp;
 varying vec3 attr; // x lipness, y foam, z tube shade
 
-float hgt(float X, float A){ return X >= XW ? 0.0 : HW * A * pow(1.0 - max(X, 0.0) / XW, exp_p); }
+float brk(float Z){ float D = (Z - zf) * zdir; return clamp(-D / 4.2, 0.0, 1.0) * brkk; }
+float eff_exp(float Z){ return mix(exp_p, 1.48, brk(Z) * 0.70); }
+float hgt(float X, float A, float ep){ return X >= XW ? 0.0 : HW * A * pow(1.0 - max(X, 0.0) / XW, ep); }
 float thr(float Z){ float D = (Z - zf) * zdir; return (D < 0.0 ? 1.0 : pow(clamp(1.0 - D / 6.5, 0.0, 1.0), 1.4)) * lipk; }
-float brk(float Z){ float D = (Z - zf) * zdir; return clamp(-D / 3.0, 0.0, 1.0) * brkk; }
-float amp(float Z){ float D = (Z - zf) * zdir; return (D > 30.0 ? max(0.28, 1.0 - (D - 30.0) / 42.0) : 1.0) * (1.0 - 0.42 * brk(Z)) * hk
-	* clamp((Z + 150.0) / 40.0, 0.02, 1.0) * clamp((150.0 - Z) / 40.0, 0.02, 1.0); }
+float billow(highp float Z, float b){
+	highp float s = Z + scroll * 0.55;
+	return b * (0.036 * sin(s * 0.38 + tim * 1.4) + 0.024 * sin(s * 0.87 - tim * 2.1) + 0.015 * cos(s * 1.63 + tim * 2.7));
+}
+float amp(highp float Z){
+	float D = (Z - zf) * zdir;
+	float b = brk(Z);
+	float peak = 1.0 + 0.035 * exp(-pow((D - 2.5) / 12.0, 2.0));
+	float sd = max(D - 12.0, 0.0) / 86.0;
+	float sh = 1.0 - 0.68 * (sd * sd) / (1.0 + 0.42 * sd * sd);
+	float bk = 1.0 - (0.06 * b + 0.24 * clamp((-D - 4.0) / 88.0, 0.0, 1.0) * brkk) + billow(Z, b);
+	return peak * sh * bk * hk * clamp((Z + 150.0) / 36.0, 0.02, 1.0) * clamp((150.0 - Z) / 36.0, 0.02, 1.0);
+}
 vec2 bez(vec2 a, vec2 b, vec2 c, vec2 d, float t){ float v = 1.0 - t; return v*v*v*a + 3.0*v*v*t*b + 3.0*v*t*t*c + t*t*t*d; }
 
-// profile: u in [0,0.72] = face from far flat to crest, (0.72,1] = lip
-vec3 prof(float u, float Z){
-	float A = amp(Z), H = HW * A;
-	if (part == 1) { float X = -14.0 * u; return vec3(X, H * exp(-pow(-X / 4.2, 2.0)), Z); }
-	if (u <= 0.72) { float t = u / 0.72; float X = 70.0 * pow(1.0 - t, 3.0); return vec3(X, hgt(X, A), Z); }
-	float w = thr(Z) * (1.0 - 0.45 * brk(Z));
+// profile: u in [0,0.72] = face from far flat to crest, (0.72,1] = lip; part==1 = broad ocean back of swell
+vec3 prof(float u, highp float Z){
+	float A = amp(Z), H = HW * A, ep = eff_exp(Z);
+	if (part == 1) {
+		float span = max(42.0, XW * 3.5);
+		float ax = span * pow(u, 1.45);
+		float swell = 0.22 * (1.0 - smoothstep(0.30, 0.92, u)) + 0.78 * exp(-pow(ax / (XW * 1.15), 1.75));
+		float fade = 1.0 - smoothstep(0.72, 1.0, u);
+		return vec3(-ax, mix(-0.058, H * swell, fade), Z);
+	}
+	if (u <= 0.72) { float t = u / 0.72; float X = max(70.0, XW * 3.4) * pow(1.0 - t, 3.0); return vec3(X, hgt(X, A, ep), Z); }
+	float w = thr(Z) * (1.0 - 0.55 * brk(Z));
 	float Lr = 0.4 + 6.6 * (HW / 11.0) * w;
-	float ty = H - 0.4 - (H - 0.4 - (hgt(Lr, A) + 0.1)) * w;
+	float ty = H - 0.4 - (H - 0.4 - (hgt(Lr, A, ep) + 0.1)) * w;
 	vec2 a = vec2(0.0, H), b = vec2(Lr * 0.55, H + 1.1 * w + 0.2), c = vec2(Lr * 1.12, H - (H - ty) * 0.2), d = vec2(Lr, ty);
 	if (u <= 0.88) return vec3(bez(a, b, c, d, (u - 0.72) / 0.16), Z);
 	// inside of the lip, offset towards the barrel: the lip has thickness
@@ -58,14 +76,16 @@ void vertex(){
 		vec3 pu = prof(min(u + 0.004, 1.0), Z) - prof(max(u - 0.004, 0.0), Z);
 		vec3 pz = prof(u, Z + 0.25) - prof(u, Z - 0.25);
 		vec3 n = normalize(cross(pz, pu));
-		if (n.y < 0.0 && u < 0.72) n = -n;
+		if (n.y < 0.0 && (part == 1 || u < 0.72)) n = -n;
 		VERTEX = p; NORMAL = n;
 		wp = p;
 		// foam and shading attributes
-		float D = (Z - zf) * zdir, w = thr(Z), b = brk(Z), A = amp(Z), Lr = 0.4 + 6.6 * (HW / 11.0) * w * (1.0 - 0.45 * b);
-		float fo = b * 0.95, lip = 0.0, sh = 0.0;
+		float D = (Z - zf) * zdir, w = thr(Z), b = brk(Z), Lr = 0.4 + 6.6 * (HW / 11.0) * w * (1.0 - 0.55 * b);
+		float fo = b * 0.96, lip = 0.0, sh = 0.0;
 		if (u <= 0.72) {
 			float X = p.x;
+			fo *= 1.0 - 0.20 * clamp(X / max(XW * 1.15, 1.0), 0.0, 1.0);
+			if (X >= XW) fo *= exp(-(X - XW) / 4.5);
 			if (D >= 0.0 && D < 4.5 && X < Lr) fo += (1.0 - D / 4.5) * 0.55 * (1.0 - X / (Lr + 0.01));
 			if (D > -1.5 && D < 2.5) { float dx = abs(X - Lr); if (dx < 2.0) fo += 0.95 * (1.0 - dx / 2.0) * w; }
 			if (X < 0.6 && w > 0.2 && w < 0.95) fo += 0.25 * (1.0 - X / 0.6);
@@ -74,7 +94,7 @@ void vertex(){
 			float s = u <= 0.88 ? (u - 0.72) / 0.16 : 1.0 - (u - 0.88) / 0.12; lip = 0.3 + 0.7 * s;
 			fo += clamp((s - 0.78) * 4.5, 0.0, 1.0) * 0.75 * w + (D > -1.0 && D < 1.5 ? 0.4 * s : 0.0);
 		}
-		if (part == 1) { lip = UV.x < 0.15 ? 0.5 : 0.0; fo = b * 0.9; sh = 0.0; }
+		if (part == 1) { lip = UV.x < 0.12 ? 0.45 : 0.0; fo = b * (1.0 - smoothstep(0.03, 0.24, u)) * 0.92; sh = 0.0; }
 		attr = vec3(lip, min(fo, 1.0), sh);
 	}
 }
