@@ -1,7 +1,7 @@
 class_name Wave
 ## Mirror of the wave shape in water.gdshader, used by gameplay and placement.
-const HW := 11.0
-const XW := 12.0
+static var HW := 11.0
+static var XW := 12.0
 static var hk := 1.0
 static var lipk := 1.0
 static var brkk := 1.0

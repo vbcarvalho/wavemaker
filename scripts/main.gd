@@ -7,19 +7,37 @@ var water_mats := []
 var cam: Camera3D
 var surfer: Surfer
 var foam: Foam
+var scenery: Scenery
 var t := 0.0
 var scroll := 0.0
 var pool := {}          # hazard id -> Node3D
 var others := {}        # other surfer id -> Surfer
+var rival_pool := {false: [], true: []}
 var hud: Hud
+var sound: Sound
 var ui: Control
 var menu: PanelContainer
+var sky_mat: ProceduralSkyMaterial
+var font_disp: FontVariation
+var font_bold: FontVariation
 var started := false
+var paused := false
+var customizing := false
 var V := {}             # what is drawn this frame (live or replay)
+
+const RIVAL_STYLES := [
+	{"top": "#1e88e5", "board": "#dff4ff", "rail": "#155fa0", "hair": "#d8b46a"},
+	{"top": "#f4b400", "board": "#fff6db", "rail": "#c77c02", "hair": "#3b2618"},
+	{"top": "#1fa463", "board": "#e5faef", "rail": "#146c43", "hair": "#7a4424"},
+	{"top": "#9b51e0", "board": "#f3e8ff", "rail": "#5e2a96", "hair": "#1f1a17"},
+	{"top": "#eef4f7", "board": "#ffd8b8", "rail": "#e0663a", "hair": "#b88746"},
+	{"top": "#00acc1", "board": "#e0f9fc", "rail": "#006978", "hair": "#4a3222"},
+]
 
 # input
 var touch_down := false
 var touch := {}
+var kb_mode := false
 
 # director's camera
 const SHOTS := {
@@ -64,35 +82,100 @@ var closeup_look_y := 0.0
 
 func _ready() -> void:
 	g = Game.new()
+	font_disp = FontVariation.new(); font_disp.base_font = ThemeDB.fallback_font; font_disp.variation_embolden = 0.62; font_disp.spacing_glyph = 2
+	font_bold = FontVariation.new(); font_bold.base_font = ThemeDB.fallback_font; font_bold.variation_embolden = 0.34; font_bold.spacing_glyph = 1
 	_build_env(); _build_water()
+	scenery = Scenery.new(); add_child(scenery)
 	foam = Foam.new(); add_child(foam)
-	surfer = Surfer.new({}, true, false, true); add_child(surfer)
+	_rebuild_player_surfer()
+	_prewarm_rivals()
 	cam = Camera3D.new(); cam.fov = 60; cam.far = 1500; add_child(cam)
 	var layer := CanvasLayer.new(); add_child(layer)
 	ui = Control.new(); ui.set_anchors_preset(Control.PRESET_FULL_RECT); ui.mouse_filter = Control.MOUSE_FILTER_IGNORE; layer.add_child(ui)
-	hud = Hud.new(); hud.main = self; hud.set_anchors_preset(Control.PRESET_FULL_RECT); hud.mouse_filter = Control.MOUSE_FILTER_IGNORE; ui.add_child(hud)
+	hud = Hud.new(); hud.main = self; hud.font_disp = font_disp; hud.font_bold = font_bold
+	hud.set_anchors_preset(Control.PRESET_FULL_RECT); hud.mouse_filter = Control.MOUSE_FILTER_IGNORE; ui.add_child(hud)
+	sound = Sound.new(); add_child(sound)
+	kb_mode = not DisplayServer.is_touchscreen_available()
+	g.kb_hint = kb_mode
 	cam_p = SHOTS.lateral.duplicate()
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="): shot_path = a.substr(7)
 		if a.begins_with("--frames="): shot_frames = int(a.substr(9))
 		if a.begins_with("--auto="): autoplay = a.substr(7)
+		if a.begins_with("--spot="): g.set_spot(a.substr(7))
 		if a.begins_with("--when="): shot_when = a.substr(7)
 		if a.begins_with("--wipe="): wipe_kind = a.substr(7)
 		if a.begins_with("--closeup="):
 			var c := a.substr(10).split(","); closeup = Vector3(float(c[0]), float(c[1]), float(c[2]))
 			if c.size() > 3: closeup_look_y = float(c[3])
+	_apply_spot()
 	if shot_path != "" and shot_frames < 0: shot_frames = 8
-	if autoplay != "": started = true
+	if autoplay != "": started = true; g.save_records = false
 	else: _show_start()
 	V = _snap()
+
+func _rebuild_player_surfer() -> void:
+	var st := g.player_style()
+	var pal := g.player_palette()
+	var fem: bool = st.fem
+	var lng: bool = st.long
+	if surfer != null and surfer.get_meta("fem", false) == fem and surfer.get_meta("long", true) == lng:
+		surfer.set_palette(pal)
+		return
+	if surfer != null: surfer.queue_free()
+	surfer = Surfer.new(pal, true, fem, lng)
+	surfer.set_meta("fem", fem); surfer.set_meta("long", lng)
+	add_child(surfer)
+
+func _apply_spot() -> void:
+	if scenery == null: return
+	var pal := scenery.set_spot(g.spot)
+	if sky_mat:
+		sky_mat.sky_top_color = pal.sky_top
+		sky_mat.sky_horizon_color = pal.sky_hor
+		sky_mat.ground_horizon_color = pal.fog_col
+	for m in water_mats:
+		var sm := m as ShaderMaterial
+		sm.set_shader_parameter("HW", Wave.HW)
+		sm.set_shader_parameter("XW", Wave.XW)
+		sm.set_shader_parameter("sky_top", pal.sky_top)
+		sm.set_shader_parameter("sky_hor", pal.sky_hor)
+		sm.set_shader_parameter("fog_col", pal.fog_col)
+		sm.set_shader_parameter("deep_col", pal.deep_col)
+		sm.set_shader_parameter("mid_col", pal.mid_col)
+		sm.set_shader_parameter("top_col", pal.top_col)
+		sm.set_shader_parameter("glow_col", pal.glow_col)
+
+func _prewarm_rivals() -> void:
+	for fem in [false, true]:
+		for _i in 2:
+			var sf := Surfer.new({}, true, fem, false)
+			sf.visible = false; add_child(sf)
+			(rival_pool[fem] as Array).append(sf)
+
+func _acquire_rival(id: int) -> Surfer:
+	var fem := posmod(id, 2) == 0
+	var arr: Array = rival_pool[fem]
+	var sf: Surfer = arr.pop_back() if not arr.is_empty() else Surfer.new({}, true, fem, false)
+	if sf.get_parent() == null: add_child(sf)
+	var st: Dictionary = RIVAL_STYLES[posmod(id, RIVAL_STYLES.size())]
+	sf.set_palette({"board": Color(st.board), "rail": Color(st.rail), "top": Color(st.top), "hair": Color(st.hair)})
+	sf.set_meta("fem", fem)
+	sf.visible = true
+	return sf
+
+func _release_rival(sf: Surfer) -> void:
+	sf.visible = false
+	var fem: bool = sf.get_meta("fem", false)
+	(rival_pool[fem] as Array).append(sf)
 
 # ---------------------------------------------------------------- scene
 func _build_env() -> void:
 	var env := Environment.new()
-	var sky := Sky.new(); var sm := ProceduralSkyMaterial.new()
-	sm.sky_top_color = Color(0.30, 0.56, 0.82); sm.sky_horizon_color = Color(0.80, 0.89, 0.93)
-	sm.ground_horizon_color = Color(0.66, 0.81, 0.88); sm.ground_bottom_color = Color(0.1, 0.3, 0.4)
-	sky.sky_material = sm; env.sky = sky; env.background_mode = Environment.BG_SKY
+	var sky := Sky.new(); sky_mat = ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.30, 0.56, 0.82); sky_mat.sky_horizon_color = Color(0.80, 0.89, 0.93)
+	sky_mat.ground_horizon_color = Color(0.66, 0.81, 0.88); sky_mat.ground_bottom_color = Color(0.1, 0.3, 0.4)
+	sky.sky_material = sky_mat; env.sky = sky; env.background_mode = Environment.BG_SKY
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.ambient_light_energy = 0.8
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	var we := WorldEnvironment.new(); we.environment = env; add_child(we)
@@ -111,7 +194,7 @@ func _grid(nu: int, zs: PackedFloat32Array) -> ArrayMesh:
 	var arr := []; arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = v; arr[Mesh.ARRAY_TEX_UV] = uv; arr[Mesh.ARRAY_INDEX] = idx
 	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	m.custom_aabb = AABB(Vector3(-30, -5, -200), Vector3(120, 30, 400))
+	m.custom_aabb = AABB(Vector3(-30, -5, -200), Vector3(120, 40, 400))
 	return m
 
 func _build_water() -> void:
@@ -129,41 +212,161 @@ func _build_water() -> void:
 	water_mats = [wm, bm, om]
 
 # ---------------------------------------------------------------- menus
-func _panel() -> VBoxContainer:
+func _panel(compact := false, bottom := false) -> VBoxContainer:
 	if menu: menu.queue_free()
+	customizing = bottom
 	menu = PanelContainer.new()
-	var sb := StyleBoxFlat.new(); sb.bg_color = Color(0.02, 0.17, 0.2, 0.92); sb.set_corner_radius_all(24); sb.set_content_margin_all(34)
+	var sb := StyleBoxFlat.new(); sb.bg_color = Color(0.02, 0.17, 0.2, 0.88 if bottom else (0.90 if compact else 0.93))
+	sb.border_color = Color(0.5, 0.94, 0.87, 0.22); sb.set_border_width_all(2)
+	sb.set_corner_radius_all(24); sb.set_content_margin_all(24 if bottom else 30)
 	menu.add_theme_stylebox_override("panel", sb)
-	menu.anchor_left = 0.05; menu.anchor_right = 0.95; menu.anchor_top = 0.1; menu.anchor_bottom = 0.9
+	var vp_w := maxf(get_viewport().get_visible_rect().size.x, 720.0)
+	var mw := minf(vp_w * 0.92, 640.0)
+	menu.anchor_left = 0.5; menu.anchor_right = 0.5
+	menu.offset_left = -mw * 0.5; menu.offset_right = mw * 0.5
+	menu.anchor_top = 0.43 if bottom else (0.16 if compact else 0.08)
+	menu.anchor_bottom = 0.96 if bottom else (0.84 if compact else 0.92)
 	ui.add_child(menu)
-	var vb := VBoxContainer.new(); vb.add_theme_constant_override("separation", 16); vb.alignment = BoxContainer.ALIGNMENT_CENTER; menu.add_child(vb)
+	var vb := VBoxContainer.new(); vb.add_theme_constant_override("separation", 12 if bottom else 15); vb.alignment = BoxContainer.ALIGNMENT_CENTER; menu.add_child(vb)
 	return vb
 
-func _text(vb: Control, s: String, size: int, c := Color("#e9fbf8")) -> Label:
+func _text(vb: Control, s: String, size: int, c := Color("#e9fbf8"), disp := false) -> Label:
 	var l := Label.new(); l.text = s; l.add_theme_font_size_override("font_size", size); l.add_theme_color_override("font_color", c)
+	if disp and font_disp: l.add_theme_font_override("font", font_disp)
+	elif size >= 26 and font_bold: l.add_theme_font_override("font", font_bold)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; vb.add_child(l); return l
 
-func _button(vb: Control, s: String, cb: Callable, main := true) -> Button:
-	var b := Button.new(); b.text = s; b.add_theme_font_size_override("font_size", 30); b.custom_minimum_size = Vector2(0, 92)
-	var n := StyleBoxFlat.new(); n.bg_color = Color("#ff6b4a") if main else Color(1, 1, 1, 0.1); n.set_corner_radius_all(18); n.set_content_margin_all(16)
-	b.add_theme_stylebox_override("normal", n); b.add_theme_stylebox_override("hover", n); b.add_theme_stylebox_override("pressed", n)
+func _btn_box(bg: Color, border := Color.TRANSPARENT) -> StyleBoxFlat:
+	var st := StyleBoxFlat.new(); st.bg_color = bg; st.set_corner_radius_all(18); st.set_content_margin_all(16)
+	if border.a > 0.0: st.border_color = border; st.set_border_width_all(3)
+	return st
+
+func _button(vb: Control, s: String, cb: Callable, main := true, grab := false, min_h := 92.0, fsz := 30) -> Button:
+	var b := Button.new(); b.text = s; b.add_theme_font_size_override("font_size", fsz); b.custom_minimum_size = Vector2(0, min_h)
+	if font_bold: b.add_theme_font_override("font", font_bold)
+	var base := Color("#ff6b4a") if main else Color(1, 1, 1, 0.11)
+	var hov := Color("#ff8266") if main else Color(1, 1, 1, 0.20)
+	var prs := Color("#e05536") if main else Color(1, 1, 1, 0.26)
+	b.add_theme_stylebox_override("normal", _btn_box(base))
+	b.add_theme_stylebox_override("hover", _btn_box(hov, Color(1, 0.92, 0.7, 0.55)))
+	b.add_theme_stylebox_override("focus", _btn_box(hov, Color("#ffd35a")))
+	b.add_theme_stylebox_override("pressed", _btn_box(prs))
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	b.pressed.connect(cb); vb.add_child(b); return b
+	b.pressed.connect(cb); vb.add_child(b)
+	if main or grab: b.call_deferred("grab_focus")
+	return b
 
 func _close_menu() -> void:
+	customizing = false
 	if menu: menu.queue_free(); menu = null
 
+func _cycle_spot() -> void:
+	var idx := Game.SPOT_ORDER.find(g.spot)
+	var nxt: String = Game.SPOT_ORDER[(idx + 1) % Game.SPOT_ORDER.size()]
+	g.set_spot(nxt); g.save_state(); _apply_spot(); V = _snap()
+	_show_start()
+
 func _show_start() -> void:
+	var cfg := g.spot_cfg()
+	var vb := _panel(true)
+	_text(vb, "WAVEMAKER", 62, Color("#ffd35a"), true)
+	_text(vb, str(cfg.sub), 23, Color("#7ff0dd"))
+	_text(vb, "4 rondas · 3 ondas por bateria · contam as 2 melhores notas", 19, Color("#cfe6e4"))
+	if g.rec_best > 0.0:
+		var tp := int(g.rec_spot_titles.get("pipeline", 0)); var tn := int(g.rec_spot_titles.get("nazare", 0))
+		var ttl := ""
+		if tp > 0 or tn > 0: ttl = " · Títulos: Pipeline %d, Nazaré %d" % [tp, tn]
+		elif g.rec_titles > 0: ttl = " · %d× Campeão" % g.rec_titles
+		_text(vb, "Recorde: onda %.2f · bateria %.2f%s" % [g.rec_best, g.rec_heat, ttl], 18, Color("#ffe9a8"))
+	_button(vb, "Entrar na água — %s" % cfg.name, func(): _close_menu(); started = true, true, false, 84.0, 28)
+	var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 12); vb.add_child(row)
+	var b_spot := _button(row, "Etapa: %s ⇄" % cfg.name, func(): _cycle_spot(), false, false, 62.0, 21)
+	b_spot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var b_cust := _button(row, "Surfista: %s" % g.player_name(), func(): _show_customize(), false, false, 62.0, 21)
+	b_cust.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_button(vb, "Como jogar", func(): _show_help(), false, false, 56.0, 21)
+
+func _show_customize() -> void:
+	var vb := _panel(false, true)
+	_text(vb, "PERSONALIZAR SURFISTA", 30, Color("#ffd35a"), true)
+	var name_row := HBoxContainer.new(); name_row.add_theme_constant_override("separation", 12); vb.add_child(name_row)
+	var nl := Label.new(); nl.text = "Nome:"; nl.add_theme_font_size_override("font_size", 22); nl.add_theme_color_override("font_color", Color("#7ff0dd"))
+	if font_bold: nl.add_theme_font_override("font", font_bold)
+	name_row.add_child(nl)
+	var le := LineEdit.new(); le.text = g.player_name(); le.max_length = 16; le.placeholder_text = "O teu nome"
+	le.size_flags_horizontal = Control.SIZE_EXPAND_FILL; le.custom_minimum_size = Vector2(0, 52)
+	le.add_theme_font_size_override("font_size", 22); le.add_theme_color_override("font_color", Color.WHITE)
+	le.add_theme_stylebox_override("normal", _btn_box(Color(1, 1, 1, 0.12), Color(0.5, 0.94, 0.87, 0.3)))
+	le.add_theme_stylebox_override("focus", _btn_box(Color(1, 1, 1, 0.18), Color("#ffd35a")))
+	le.text_changed.connect(func(nt: String): g.profile.name = nt.substr(0, 16); g.save_state())
+	name_row.add_child(le)
+
+	var grid := GridContainer.new(); grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 10); grid.add_theme_constant_override("v_separation", 10)
+	vb.add_child(grid)
+	var st_d: Dictionary = Game.STYLES[int(g.profile.style)]
+	var jr_d: Dictionary = Game.JERSEYS[int(g.profile.jersey)]
+	var hr_d: Dictionary = Game.HAIRS[int(g.profile.hair)]
+	var bd_d: Dictionary = Game.BOARDS[int(g.profile.board)]
+
+	var b1 := _button(grid, "Modelo\n%s" % st_d.n, func():
+		g.profile.style = (int(g.profile.style) + 1) % Game.STYLES.size()
+		g.save_state(); _rebuild_player_surfer(); _show_customize(), false, false, 74.0, 18)
+	b1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var b2 := _button(grid, "Cabelo\n%s" % hr_d.n, func():
+		g.profile.hair = (int(g.profile.hair) + 1) % Game.HAIRS.size()
+		g.save_state(); _rebuild_player_surfer(); _show_customize(), false, false, 74.0, 18)
+	b2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var b3 := _button(grid, "Lycra\n%s" % jr_d.n, func():
+		g.profile.jersey = (int(g.profile.jersey) + 1) % Game.JERSEYS.size()
+		g.save_state(); _rebuild_player_surfer(); _show_customize(), false, false, 74.0, 18)
+	b3.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var b4 := _button(grid, "Prancha\n%s" % bd_d.n, func():
+		g.profile.board = (int(g.profile.board) + 1) % Game.BOARDS.size()
+		g.save_state(); _rebuild_player_surfer(); _show_customize(), false, false, 74.0, 18)
+	b4.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	_button(vb, "Guardar e voltar", func(): g.new_game(); V = _snap(); _show_start(), true, false, 74.0, 26)
+
+func _toggle_pause() -> void:
+	if paused:
+		paused = false; _close_menu()
+	elif started and menu == null and replay.is_empty():
+		paused = true; touch_down = false
+		Engine.time_scale = 1.0; slow_until = 0
+		_show_pause()
+
+func _show_pause() -> void:
+	var vb := _panel(true)
+	_text(vb, "PAUSA", 48, Color("#ffd35a"), true)
+	_text(vb, "%s · %s · Onda %d de %d" % [g.spot_cfg().name, Game.ROUNDS[g.rnd], g.heat_wave, Game.HEAT_WAVES], 22, Color("#7ff0dd"))
+	if not g.mission.is_empty():
+		_text(vb, "Missão: %s\n%s" % [g.mission.txt, g.mission_how(kb_mode)], 19, Color("#cfe6e4"))
+	_button(vb, "Continuar", func(): _toggle_pause(), true, false, 78.0, 28)
+	var slbl := "Som: Desligado (ligar)" if (sound and sound.muted) else "Som: Ligado (silenciar)"
+	_button(vb, slbl, func(): sound.toggle_mute(); _show_pause(), false, false, 58.0, 21)
+	_button(vb, "Recomeçar %s" % g.spot_cfg().name, func():
+		paused = false; _close_menu(); g.new_game(); rec.clear(); best = {}; V = _snap(), false, false, 58.0, 21)
+	_button(vb, "Menu inicial (etapa / surfista)", func():
+		paused = false; started = false; replay.clear(); rec.clear(); best = {}; g.new_game(); V = _snap(); _show_start(), false, false, 58.0, 21)
+
+func _show_help() -> void:
 	var vb := _panel()
-	_text(vb, "Wavemaker", 64, Color("#ffd35a"))
-	_text(vb, "Campeonato de Pipeline. Cada bateria tem 3 ondas e contam as tuas duas melhores notas. Fica nos 2 primeiros para passar de ronda e ganha a final.", 24)
-	_text(vb, "• Toca depressa para remar quando a onda levanta.\n• Arrasta o dedo para descer e subir na face.\n• Manobras: bottom turn (vira para cima no fundo), cutback (volta a descer a meio), batida (vira para baixo junto à crista), tubo.\n• Aéreo: larga o dedo na crista. Desliza para o lado ao largar para um 360.\n• Golpe (toque rápido): pontapé em tubarões e orcas, ou empurra outros surfistas (os juízes não gostam).", 21, Color("#cfe6e4"))
+	_text(vb, "COMO JOGAR", 40, Color("#ffd35a"), true)
+	if kb_mode:
+		_text(vb, "• Remada: carrega depressa em Espaço quando o marcador entra na zona verde.\n• Na onda: ↓/S desce para ganhar balanço · ↑/W sobe à crista · →/D projeta na linha.\n• Manobras: bottom turn (vira no fundo), cutback (meio), batida (vira já na crista), floater (plana na crista e desce).\n• Tubo: segura ←/A (ou fica alto na parede) para travar e desce antes de fechar.\n• Aéreo: sobe com velocidade e carrega E (ou R para 360).\n• Golpe (Espaço): pontapé em tubarões/orcas ou empurrão a rivais · Som: M.", 20, Color("#cfe6e4"))
+	else:
+		_text(vb, "• Remada: toca depressa quando o marcador entra na zona verde.\n• Na onda: arrasta para baixo para ganhar balanço e para cima para subir à crista.\n• Manobras: bottom turn (vira no fundo), cutback (meio), batida (puxa logo na crista), floater (plana na crista e desce).\n• Tubo: mantém-te alto na parede (ou puxa para trás) para travar e desce antes de fechar.\n• Aéreo: sobe com velocidade e larga na crista (desliza para o lado ao largar para 360).\n• Golpe (toque rápido ou botão): pontapé em tubarões/orcas ou empurrão a rivais.", 20, Color("#cfe6e4"))
 	_button(vb, "Entrar na água", func(): _close_menu(); started = true)
+	var slbl := "Som: Desligado (toca para ligar)" if (sound and sound.muted) else "Som: Ligado (toca para silenciar)"
+	_button(vb, slbl, func(): sound.toggle_mute(); _show_help(), false, false, 58.0, 21)
+	_button(vb, "Voltar", func(): _show_start(), false, false, 58.0, 22)
 
 func _show_judges() -> void:
 	var vb := _panel()
-	_text(vb, "%s · onda %d de %d" % [Game.ROUNDS[g.rnd], g.heat_wave, Game.HEAT_WAVES], 24, Color("#7ff0dd"))
-	_text(vb, "%.2f" % g.last_score, 84, Color("#ffd35a"))
+	_text(vb, ("%s · %s · ONDA %d DE %d" % [g.spot_cfg().name, Game.ROUNDS[g.rnd], g.heat_wave, Game.HEAT_WAVES]).to_upper(), 21, Color("#7ff0dd"), true)
+	_text(vb, "%.2f" % g.last_score, 86, Color("#ffd35a"), true)
+	if g.is_new_record: _text(vb, "NOVO RECORDE PESSOAL!", 22, Color("#7ff0dd"), true)
 	var cards := ""
 	var lo := 0; var hi := 0
 	for i in g.last_judges.size():
@@ -199,32 +402,63 @@ func _show_heat() -> void:
 	var vb := _panel()
 	var place := g.my_place(); var final := g.rnd == Game.ROUNDS.size() - 1
 	var ok := (final and place == 1) or (not final and place <= 2)
-	_text(vb, "%s terminada" % Game.ROUNDS[g.rnd], 30, Color("#7ff0dd"))
-	_text(vb, ("Passaste!" if ok else "Eliminado") if not final else ("Campeão de Pipeline!" if ok else "%d.º na final" % place), 56, Color("#ffd35a") if ok else Color("#ffb38a"))
+	_text(vb, ("%s · %s TERMINADA" % [g.spot_cfg().name, Game.ROUNDS[g.rnd]]).to_upper(), 24, Color("#7ff0dd"), true)
+	_text(vb, ("PASSASTE!" if ok else "ELIMINADO") if not final else (str(g.spot_cfg().champ) if ok else "%d.º NA FINAL" % place), 48, Color("#ffd35a") if ok else Color("#ffb38a"), true)
 	_standings(vb)
 	_button(vb, "Continuar", func(): _close_menu(); g.after_heat())
 
 func _show_gear() -> void:
 	var vb := _panel()
-	_text(vb, "Próxima: %s" % Game.ROUNDS[g.rnd], 40, Color("#ffd35a"))
+	_text(vb, ("PRÓXIMA: %s" % Game.ROUNDS[g.rnd]).to_upper(), 36, Color("#ffd35a"), true)
 	_text(vb, "Escolhe material. Cada opção tem um preço, e o realizador vai reagir.", 22, Color("#cfe6e4"))
-	for u in g.offer:
-		var uu: Dictionary = u
-		_button(vb, "%s\n+ %s\n− %s" % [u.n, u.g, u.c], func(): _close_menu(); g.choose(uu), false)
+	for i in g.offer.size():
+		var uu: Dictionary = g.offer[i]
+		var prefix := "[%d] " % (i + 1) if kb_mode else ""
+		_button(vb, "%s%s\n+ %s\n− %s" % [prefix, uu.n, uu.g, uu.c], func(): _close_menu(); g.choose(uu), false, i == 0)
 
 func _show_over() -> void:
+	if g.won_tour: sound.play("mission", -2.0, 1.12, true)
 	var vb := _panel()
-	_text(vb, "Campeão!" if g.won_tour else "Fim do campeonato", 56, Color("#ffd35a"))
-	_text(vb, "Chegaste a: %s · melhor onda %.2f · %d missões cumpridas" % [Game.ROUNDS[g.rnd], g.tot.best, g.tot.missions], 26)
-	if g.tot.push > 0: _text(vb, "Empurraste %d surfistas. Os locais lembram-se." % g.tot.push, 22, Color("#ffb38a"))
-	_text(vb, "Estiveste %d%% do tempo em flow." % roundi(g.d.flow_t / maxf(g.t, 1.0) * 100.0), 22, Color("#cfe6e4"))
-	_button(vb, "Jogar outra vez", func(): _close_menu(); g.new_game(); rec.clear(); best = {})
+	_text(vb, str(g.spot_cfg().champ) if g.won_tour else "FIM DO CAMPEONATO", 48, Color("#ffd35a"), true)
+	_text(vb, "%s · chegaste a: %s · melhor onda %.2f · %d missões" % [g.spot_cfg().name, Game.ROUNDS[g.rnd], g.tot.best, g.tot.missions], 24)
+	if g.tot.push > 0: _text(vb, "Empurraste %d surfistas. Os locais lembram-se." % g.tot.push, 21, Color("#ffb38a"))
+	_text(vb, "Estiveste %d%% do tempo em flow." % roundi(g.d.flow_t / maxf(g.t, 1.0) * 100.0), 21, Color("#cfe6e4"))
+	if g.rec_best > 0.0:
+		_text(vb, "Recorde histórico: onda %.2f · %d× Campeão" % [g.rec_best, g.rec_titles], 19, Color("#ffe9a8"))
+	var other_id := "nazare" if g.spot == "pipeline" else "pipeline"
+	var other_nm: String = Game.SPOTS[other_id].name
+	_button(vb, "Jogar outra vez em %s" % g.spot_cfg().name, func(): _close_menu(); g.new_game(); rec.clear(); best = {}, true, false, 78.0, 26)
+	_button(vb, "Rumar a %s!" % other_nm, func():
+		_close_menu(); g.set_spot(other_id); g.save_state(); _apply_spot(); rec.clear(); best = {}; V = _snap(), false, false, 66.0, 23)
+	_button(vb, "Menu inicial", func():
+		_close_menu(); started = false; g.new_game(); rec.clear(); best = {}; V = _snap(); _show_start(), false, false, 58.0, 21)
 
 # ---------------------------------------------------------------- input
 func _unhandled_input(e: InputEvent) -> void:
+	if get_viewport().gui_get_focus_owner() is LineEdit: return
+	if e is InputEventKey and e.pressed:
+		kb_mode = true; g.kb_hint = true
+		if not e.echo and e.keycode == KEY_M:
+			sound.toggle_mute(); return
+		if not e.echo and e.keycode in [KEY_P, KEY_ESCAPE] and started and replay.is_empty() and (menu == null or paused):
+			_toggle_pause(); return
+		if menu and g.stage == "gear" and not e.echo:
+			if e.keycode in [KEY_1, KEY_KP_1] and g.offer.size() >= 1:
+				var u0: Dictionary = g.offer[0]; _close_menu(); g.choose(u0); return
+			if e.keycode in [KEY_2, KEY_KP_2] and g.offer.size() >= 2:
+				var u1: Dictionary = g.offer[1]; _close_menu(); g.choose(u1); return
+	elif e is InputEventScreenTouch and e.pressed:
+		kb_mode = false; g.kb_hint = false
+		if started and (not menu or paused):
+			if hud.hit_mute(e.position):
+				sound.toggle_mute()
+				if paused: _show_pause()
+				return
+			if replay.is_empty() and hud.hit_pause(e.position): _toggle_pause(); return
 	if not started or menu: return
 	if not replay.is_empty():
-		if e is InputEventScreenTouch and e.pressed: replay_i = 1e9
+		if (e is InputEventScreenTouch and e.pressed) or (e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_SPACE, KEY_ENTER, KEY_ESCAPE]):
+			replay_i = 1e9
 		return
 	if e is InputEventScreenTouch:
 		if e.pressed:
@@ -234,37 +468,49 @@ func _unhandled_input(e: InputEvent) -> void:
 			var X0 := maxf(0.3, Game.X(g.s.x))
 			var a := cam.unproject_position(Wave.point(X0 - 0.3)); var b := cam.unproject_position(Wave.point(X0 + 0.9))
 			var d := b - a; var L := maxf(d.length(), 1.0)
-			touch = {"p": e.position, "u": d / L, "ppu": L / 1.2, "sx": g.s.x, "t0": Time.get_ticks_msec(), "mv": 0.0, "last": e.position, "vel": Vector2.ZERO}
+			var z0 := cam.unproject_position(Wave.point(X0, 0.0)); var zb := cam.unproject_position(Wave.point(X0, -2.0))
+			var bd := zb - z0; var bL := maxf(bd.length(), 1.0)
+			touch = {"p": e.position, "u": d / L, "bd": bd / bL, "ppu": L / 1.2, "sx": g.s.x, "t0": Time.get_ticks_msec(), "mv": 0.0, "last": e.position, "vel": Vector2.ZERO, "braking": false}
 		else:
 			if touch_down:
 				if touch.mv < 16.0 and Time.get_ticks_msec() - touch.t0 < 230: g.strike()
 				else:
-					# a sideways flick while letting go asks for a 360
+					# a sideways flick asks for a 360; require upward climb + speed (or a deliberate upward flick) to avoid accidental jumps
 					var perp: float = absf(touch.vel.dot(Vector2(-touch.u.y, touch.u.x)))
-					g.try_air(perp > 900.0)
+					var spin := perp > 900.0
+					var up_flick: float = -touch.vel.dot(touch.u)
+					if not g.tube and g.s.get("stall", 0.0) < 0.45 and (spin or up_flick > 320.0 or (g.s.vx < -30.0 and g.s.spd >= g.air_spd() * 0.88)):
+						g.try_air(spin)
 			touch_down = false
 	elif e is InputEventScreenDrag and touch_down:
 		touch.mv = maxf(touch.mv, (e.position - touch.p).length())
 		touch.vel = touch.vel.lerp(e.velocity, 0.5)
-		var al: float = (e.position - touch.p).dot(touch.u)
-		g.s.tx = touch.sx + al / touch.ppu / Game.U * 1.2
+		var delta: Vector2 = e.position - touch.p
+		var al: float = delta.dot(touch.u)
+		g.s.tx = touch.sx + al / touch.ppu / Game.ux() * 1.2
+		touch.braking = delta.dot(touch.bd) > 44.0
 	elif e is InputEventKey and e.pressed and not e.echo:
 		match e.keycode:
 			KEY_SPACE: g.strike()
-			KEY_E: g.try_air()
-			KEY_R: g.try_air(true)
+			KEY_E, KEY_SHIFT: g.try_air()
+			KEY_R, KEY_CTRL: g.try_air(true)
 
 func _keys() -> void:
 	var kx := 0.0
-	if Input.is_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_LEFT): kx += 1.0
-	if Input.is_key_pressed(KEY_UP) or Input.is_key_pressed(KEY_RIGHT): kx -= 1.0
+	if Input.is_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_S): kx += 1.0
+	if Input.is_key_pressed(KEY_UP) or Input.is_key_pressed(KEY_W): kx -= 1.0
 	if kx != 0.0: g.s.tx = g.s.x + kx * g.s.agi * 0.28
+	if Input.is_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_A) or (touch_down and touch.get("braking", false)):
+		g.s.brake = true
+	if Input.is_key_pressed(KEY_RIGHT) or Input.is_key_pressed(KEY_D):
+		g.s.drive = true
 
 # ---------------------------------------------------------------- frame
 func _process(dt_in: float) -> void:
 	var real_dt := minf(dt_in / maxf(Engine.time_scale, 0.01), 0.05)
 	if slow_until > 0 and Time.get_ticks_msec() > slow_until: Engine.time_scale = 1.0; slow_until = 0
-	var dt := minf(dt_in, 0.05); t += dt
+	var dt := 0.0 if paused else minf(dt_in, 0.05)
+	t += dt
 	if not replay.is_empty():
 		_replay_step(real_dt)
 	elif started and not menu:
@@ -278,11 +524,13 @@ func _process(dt_in: float) -> void:
 		elif g.stage == "gear" and not menu: _show_gear()
 		elif g.stage == "over" and not menu: _show_over()
 	_render(dt)
+	sound.update_mix(real_dt, V, started, menu != null, shot_path != "")
 	hud.queue_redraw()
 	_test_shots()
 
 func _events() -> void:
 	for e in g.events:
+		sound.on_event(e)
 		match e.e:
 			"ko", "push":
 				golpe_t = 1.5; _slowmo(0.22, 450); golpe_at = Wave.point(Game.X(g.s.x), 0.0)
@@ -291,6 +539,10 @@ func _events() -> void:
 				shot = "golpe"; cam_p = SHOTS.golpe.duplicate(); cam_pos = Vector3.ZERO
 			"bump": _slowmo(0.4, 200)
 			"snap": foam.burst(surfer.base + Vector3(0, 0.6, 0), 40)
+			"land": foam.burst(surfer.base + Vector3(0, 0.15, 0), 26)
+			"remount":
+				foam.burst(surfer.base + Vector3(0, 0.18, 0), 18)
+				sound.play("paddle", -6.0, 1.15)
 			"man":
 				if e.v > best.get("v", 0.0) and e.k != "pouco": best = {"t": g.t, "v": e.v, "k": e.k}
 	g.events.clear()
@@ -305,12 +557,14 @@ func _snap() -> Dictionary:
 	var obs := []
 	for o in g.ob:
 		obs.append({"id": o.id, "type": o.type, "x": o.x, "y": o.y, "t": o.t, "ph": o.ph, "warn": o.warn, "vx": o.vx, "ko": o.get("ko", -1.0),
-			"fall": o.get("fall", 0.0), "frac": o.get("frac", 0.0), "r": o.r})
+			"fall": o.get("fall", 0.0), "r": o.r})
 	var pds := []
 	for p in g.pods: pds.append({"id": p.id, "x": p.x, "y": p.y, "t": p.t})
+	var wake := 2 if (s.spd >= g.air_360_spd() or (g.chain >= 2 and g.chain_t > 0.0)) else (1 if s.spd >= g.air_spd() else 0)
 	return {"t": g.t, "ph": g.ph, "ph_t": g.ph_t, "gap": g.gap, "hk": g.hk, "lipk": g.lipk, "brkk": g.brkk, "tube": g.tube, "trx": g.trx(),
 		"s": {"x": s.x, "ang": s.ang, "air": s.air, "airD": s.airD, "air360": s.air360, "accs": s.accs, "vx": s.vx, "spd": s.spd, "wipe_t": s.wipe_t,
-			"wipe_d": s.wipe_d, "wipe_k": s.wipe_k, "esc": s.esc, "sk": s.sk, "alt": s.alt, "inv": s.inv}, "ob": obs, "pods": pds}
+			"wipe_d": s.wipe_d, "wipe_k": s.wipe_k, "pop_t": s.get("pop_t", 0.0), "esc": s.esc, "sk": s.sk, "alt": s.alt, "inv": s.inv,
+			"stall": s.get("stall", 0.0), "floater": s.get("floater", false), "wake": wake}, "ob": obs, "pods": pds}
 
 func _record() -> void:
 	rec.append(V)
@@ -339,6 +593,7 @@ func _render(dt: float) -> void:
 	var s: Dictionary = V.s
 	if V.ph != "forma": scroll += s.spd * dt * Game.ZF
 	else: scroll += 2.0 * dt
+	if scenery: scenery.update_scroll(scroll, t)
 	for m in water_mats:
 		m.set_shader_parameter("tim", t); m.set_shader_parameter("zf", Wave.zf); m.set_shader_parameter("scroll", scroll)
 		m.set_shader_parameter("hk", Wave.hk); m.set_shader_parameter("lipk", Wave.lipk); m.set_shader_parameter("brkk", Wave.brkk)
@@ -350,19 +605,27 @@ func _render(dt: float) -> void:
 	# paddling -> push-up -> feet on the board -> turn and drop
 	var pad := 0.0; var push := 0.0; var head := NAN
 	var ride_va: float = s.ang * 0.8 - 0.15
-	if V.ph == "forma": pad = 1.0; head = PI * 0.5
+	if customizing:
+		pad = 0.0; push = 0.0; head = -0.25
+	elif V.ph == "forma": pad = 1.0; head = PI * 0.5
 	elif V.ph == "drop":
 		push = clampf(V.ph_t / 0.35, 0.0, 1.0)
 		pad = 1.0 - clampf((V.ph_t - 0.35) / 0.5, 0.0, 1.0)
 		head = lerp_angle(PI * 0.5, ride_va, smoothstep(0.3, 1.2, V.ph_t))
+	elif float(s.get("pop_t", 0.0)) > 0.0:
+		var pu := 1.0 - clampf(float(s.get("pop_t", 0.0)) / 0.65, 0.0, 1.0)
+		push = sin(PI * clampf(pu / 0.72, 0.0, 1.0))
+		pad = 1.0 - smoothstep(0.20, 1.0, pu)
 	_camera(X0, dt)
 	var wiping: bool = s.wipe_t > 0.0
+	var popping: bool = float(s.get("pop_t", 0.0)) > 0.0
 	var kick := sin(PI * (1.0 - s.sk / 0.35)) if s.sk > 0.0 else 0.0
 	var spin := 0.0
 	if s.air > 0.0: spin = (1.0 - s.air / s.airD) * TAU * (2.0 if s.air360 else 1.0)
-	surfer.visible = wiping or autoplay != "" or not (s.inv > 0.0 and int(t * 14.0) % 2 == 1 and V.ph == "ride")
-	surfer.pose(X0, 0.0, s.ang, air * 2.2, spin, 1.0 if V.tube else (0.25 if air > 0.0 else 0.42 + turn), V.tube,
-		clampf(s.ang * 1.2 + s.accs / 7000.0, -1, 1), t, pad, cam.global_position, head, push, kick, s.alt, {"comp": comp_s, "carve": carve_s})
+	var flt_lift := 0.16 if (s.get("floater", false) and air <= 0.0) else 0.0
+	surfer.visible = wiping or popping or autoplay != "" or not (s.inv > 0.0 and int(t * 10.0) % 2 == 1 and V.ph == "ride")
+	surfer.pose(X0, 0.0, s.ang, air * 2.2 + flt_lift, spin, 1.0 if V.tube else (0.25 if air > 0.0 else 0.42 + turn), V.tube,
+		clampf(s.ang * 1.2 + s.accs / 7000.0, -1, 1), t, pad, cam.global_position, head, push, kick, s.alt, {"comp": comp_s, "carve": carve_s, "stall": s.get("stall", 0.0)})
 	foam.begin()
 	if wiping:
 		var k: float = 1.0 - s.wipe_t / s.wipe_d
@@ -377,10 +640,15 @@ func _render(dt: float) -> void:
 	foam.wave_foam(t)
 	_hazards()
 	var emit := 0
-	if V.ph != "forma" and air <= 0.0 and not wiping: emit = int((s.spd / 60.0 + turn * 14.0) * randf_range(0.5, 1.5))
+	var wk: int = int(s.get("wake", 0))
+	var spray_col := Color(1.0, 0.90, 0.56) if wk == 2 else (Color(0.68, 0.99, 0.93) if wk == 1 else Color.WHITE)
+	if V.ph != "forma" and air <= 0.0 and not wiping:
+		emit = int((s.spd / 60.0 + turn * 14.0) * randf_range(0.5, 1.5)) + (4 if s.get("floater", false) else 0) + wk * 2
 	var sideways := -1.0 if s.vx > 0.0 else 1.0
+	if V.ph != "forma" and air <= 0.0 and not wiping and surfer.wall_touch > 0.35:
+		foam.hand_spray(surfer.drag_hand, surfer.up * 1.2 - surfer.fwd * 1.8, 2 if surfer.wall_touch > 0.7 else 1)
 	foam.rail_spray(dt, emit, surfer.base - surfer.fwd * 1.0 * Surfer.G + surfer.side * sideways * 0.3 * Surfer.G,
-		surfer.side * sideways * (1.5 + turn * 9.0) + surfer.up * (1.5 + turn * 8.0))
+		surfer.side * sideways * (1.5 + turn * 9.0) + surfer.up * (1.5 + turn * 8.0), spray_col)
 	foam.finish()
 
 func _node(id, make: Callable) -> Node3D:
@@ -400,28 +668,6 @@ func _hazards() -> void:
 		var X := Game.X(o.x); var Z := Game.Z(o.y)
 		var kp: float = clampf(1.0 - o.ko / 1.6, 0.0, 1.0) if o.ko >= 0.0 else 0.0   # 0..1 through the knock-out
 		match o.type:
-			"seccao":
-				# a stretch of the wave breaking early. First the lip is thrown from the crest as a white sheet
-				# that lands on the face at x2; then it leaves a band of whitewater on the face that slowly fades,
-				# while the wave beyond stays open
-				var x2: float = maxf((V.trx - Game.C) * o.frac * Game.U, 1.5)
-				var H := Wave.h(0.0, Z) + 0.25; var Hl := Wave.h(x2, Z) + 0.15
-				var fall := clampf(o.t / 1.1, 0.0, 1.0); var after := clampf((o.t - 1.0) / 0.5, 0.0, 1.0)
-				if after < 1.0:
-					for i in 480:
-						var zz := Z + (Foam.hh(i + 9.0) - 0.5) * 5.0
-						var u := Foam.hh(i * 3.7 + float(o.id % 97)) * fall
-						var X1 := x2 * u; var Y := H + 0.9 * u * (1.0 - u) * 2.0 + (Hl - H) * u * u
-						foam.add(Vector3(X1, Y + (Foam.hh(i + 21.0) - 0.5) * 0.15, zz), 0.8 + 0.4 * Foam.hh(i + 3.0), 0.7 * (1.0 - after))
-				if fall >= 1.0:
-					# explosion where the lip landed, then the whitewater band
-					for i in 70:
-						var p := fposmod(t * 0.9 + Foam.hh(i + 77.0), 1.0); var k := 1.0 - 0.6 * after
-						foam.add(Vector3(x2 + (Foam.hh(i + 5.0) - 0.3) * 1.6 * (0.5 + p), Hl + 0.1 + p * 2.4 * k * (1.0 - 0.4 * p), Z + (Foam.hh(i + 13.0) - 0.5) * 5.0), 0.7 + 1.2 * p, 0.85 * (1.0 - p))
-					var fade := clampf(1.0 - (o.t - 1.0) / 6.0, 0.45, 1.0)
-					for i in 260:
-						var X1 := 0.3 + (x2 + 0.6) * Foam.hh(i + 401.0); var zz := Z + (Foam.hh(i + 402.0) - 0.5) * 5.4
-						foam.add(Vector3(X1 + 0.15 * sin(t * 1.7 + i), Wave.h(X1, zz) + 0.25 + 0.25 * Foam.hh(i + 403.0) + 0.08 * sin(t * 2.3 + i), zz), 0.8 + 0.9 * Foam.hh(i + 404.0), 0.75 * fade)
 			"tubarao":
 				var n := _node(o.id, Creatures.shark); seen[o.id] = true
 				var yaw := cos(o.t * 1.3 + o.ph) * 0.3
@@ -458,19 +704,10 @@ func _hazards() -> void:
 					if sf > 0.9:
 						for i in 8:
 							var p := fposmod(t * 2.0 + i / 8.0, 1.0); foam.add(Vector3(X + 0.2, Wave.h(X, Z) + 0.6 + p * 2.2, Z + 2.2), 0.4 + p * 0.9, 0.6 * (1.0 - p))
-			"rocha":
-				var r: float = o.r / 30.0 * 1.15
-				var n := _node(o.id, func() -> Node3D: return Creatures.rock(r)); seen[o.id] = true
-				Creatures.on_surface(n, X, Z, -0.1, 0.0)
-				for i in 16:
-					var a := i / 16.0 * TAU + t * 0.6; var p := fposmod(t * 0.8 + Foam.hh(i), 1.0); var rr := r * 1.2 + p * 0.6
-					foam.add(Vector3(X + cos(a) * rr, Wave.h(X, Z) + 0.08, Z + sin(a) * rr * 1.2), 0.5 + p * 0.6, 0.7 * (1.0 - p))
 			"surfista":
 				oseen[o.id] = true
 				if not others.has(o.id):
-					var cols: Array = [["#3d3a7a", "#bfe6f2"], ["#2e7d4f", "#f2e1bf"], ["#7a2e5e", "#d4f0ff"], ["#1f1f1f", "#ffd1a8"]][o.id % 4]
-					var sf2 := Surfer.new({"board": Color(cols[1]), "rail": Color("#2f6f8a"), "top": Color(cols[0]), "shorts": Color("#151515"), "skin": Color("#c98a62"), "hair": Color("#d8b46a")}, true, o.id % 2 == 0)
-					add_child(sf2); others[o.id] = sf2
+					others[o.id] = _acquire_rival(int(o.id))
 				var os: Surfer = others[o.id]; os.visible = true
 				os.pose(X, Z, cos(o.t * 1.5 + o.ph) * 0.3, 0.0, 0.0, 0.5, false, 0.0, t + o.ph, 0.0, cam.global_position)
 				if o.fall > 0.0:
@@ -480,7 +717,7 @@ func _hazards() -> void:
 					os.visible = k < 0.97
 					_splash_once(o.id, k, 0.78, Vector3(at.x, Wave.h(at.x, at.z) + 0.2, at.z), 60)
 	for k in others.keys():
-		if not oseen.has(k): others[k].queue_free(); others.erase(k)
+		if not oseen.has(k): _release_rival(others[k]); others.erase(k)
 	for p in V.pods:
 		for i in 3:
 			var key := "%d:%d" % [p.id, i]; seen[key] = true
@@ -526,12 +763,18 @@ func _camera(X0: float, dt: float) -> void:
 	for i in 5: cam_p[i] = lerpf(cam_p[i], target[i], minf(1.0, dt * rate))
 	var sp := Wave.point(X0)
 	var cp := cam_p
+	var ws := lerpf(1.0, Wave.HW / 11.0, 0.45) if shot in ["lateral", "drone", "wipe"] else 1.0
 	if shot == "replay":
 		# slow orbit around the surfer for replays
 		var a := -0.9 + shot_t * 0.3
 		cp = [9.0 + 1.5 * cos(a), 3.0, 8.0 * sin(a), -0.5, 0.0]
-	var want := Vector3(sp.x + cp[0], sp.y * 0.5 + cp[1], cp[2])
+	var want := Vector3(sp.x + cp[0] * ws, sp.y * 0.5 + cp[1] * ws, cp[2] * ws)
 	var look := Vector3(sp.x + cp[3], sp.y * 0.6 + 0.6, cp[4])
+	if customizing:
+		# hero preview in the upper half of the screen while the customization studio sits below
+		var ca := t * 0.45
+		want = sp + Vector3(3.4 + 0.4 * cos(ca), 1.35, 2.3 * sin(ca) + 1.4)
+		look = sp + Vector3(0.0, -0.45, 0.0)
 	if shot == "aereo": look.y += 1.5
 	if shot == "golpe":
 		# frame the surfer and what was hit, with room above for it to fly
@@ -600,9 +843,9 @@ func _auto() -> void:
 				if g.s.scd <= 0.0: g.strike()
 			"judge":
 				g.s.tx = Game.C + (230 if int(t * 1.2) % 2 == 0 else 20); g.s.inv = 1.0; g.WAVE = 8.0
-			"seccao":
-				g.s.tx = Game.C + 160.0; g.s.inv = 1.0
-				if not g.ob.any(func(o): return o.type == "seccao"): g.mk("seccao", {"y": 300.0})
+			"floater":
+				var cyc := fposmod(t, 4.2)
+				g.s.tx = Game.C + (18.0 if (cyc >= 1.2 and cyc < 2.8) else 210.0); g.s.inv = 1.0
 			"hazards":
 				g.s.tx = Game.C + 120 + sin(t * 1.5) * 90.0; g.s.inv = 1.0
 				if g.ob.size() < 3: g.mk(["tubarao", "orca", "surfista"][randi() % 3], {"y": randf_range(150, 330)})

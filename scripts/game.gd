@@ -11,14 +11,60 @@ const ZF := 0.06
 const ZB := 0.02
 const SY := 410.0
 const LH := 600.0
-const OT := {"rocha": {"r": 15.0, "vf": 1.0}, "tubarao": {"r": 9.0, "vf": 0.75}, "orca": {"r": 16.0, "vf": 0.6}, "surfista": {"r": 11.0, "vf": 0.55}, "seccao": {"r": 10.0, "vf": 1.0}}
+const OT := {"tubarao": {"r": 9.0, "vf": 0.75}, "orca": {"r": 16.0, "vf": 0.6}, "surfista": {"r": 11.0, "vf": 0.55}}
 const FISH := {"tubarao": true, "orca": true}
 const HB := {"tubarao": 10.0, "orca": 20.0}
-const NAMES := {"surfista": "outros surfistas", "seccao": "secções a rebentar", "orca": "orcas", "tubarao": "tubarões", "rocha": "rochas"}
+const NAMES := {"surfista": "outros surfistas", "orca": "orcas", "tubarao": "tubarões"}
 const AIR_ZONE := 70.0
 const AIR_SPD := 175.0
 const HEAT_WAVES := 3
 const ROUNDS := ["Ronda 1", "Ronda 2", "Meias-finais", "Final"]
+
+const SPOTS := {
+	"pipeline": {
+		"id": "pipeline", "name": "Pipeline", "sub": "Oahu, Havai · Tubos ocos no recife",
+		"champ": "CAMPEÃO DE PIPELINE!", "hw": 11.0, "xw": 12.0, "wave_s": 22.0,
+		"cruise": 140.0, "pump": 0.90, "curl": 1.0, "mu0": 3.8,
+		"rivals": ["Kai", "Leilani", "Noa", "Mia", "Joel", "Malia", "Koa"],
+		"intro": "Pipeline. Vou ver como surfas antes de apertar.",
+	},
+	"nazare": {
+		"id": "nazare", "name": "Nazaré", "sub": "Praia do Norte, Portugal · Muralhas do Canhão",
+		"champ": "CAMPEÃO DA NAZARÉ!", "hw": 17.5, "xw": 17.5, "wave_s": 26.0,
+		"cruise": 152.0, "pump": 1.04, "curl": 1.08, "mu0": 4.15,
+		"rivals": ["Vasco", "Teresa", "Nicolau", "Maya", "Lucas", "Justine", "Afonso"],
+		"intro": "Praia do Norte, Nazaré. O Canhão acordou — ganha balanço nas muralhas gigantes!",
+	},
+}
+const SPOT_ORDER := ["pipeline", "nazare"]
+
+const STYLES := [
+	{"n": "Masculino · cabelo comprido", "fem": false, "long": true},
+	{"n": "Masculino · cabelo curto", "fem": false, "long": false},
+	{"n": "Feminino · rabo-de-cavalo", "fem": true, "long": false},
+	{"n": "Feminino · cabelo comprido", "fem": true, "long": true},
+]
+const JERSEYS := [
+	{"n": "Coral", "c": "#ff5a3c"},
+	{"n": "Ouro", "c": "#f4b400"},
+	{"n": "Azul Atlântico", "c": "#1e88e5"},
+	{"n": "Esmeralda", "c": "#1fa463"},
+	{"n": "Violeta", "c": "#9b51e0"},
+	{"n": "Preto Nazaré", "c": "#1d252c"},
+]
+const BOARDS := [
+	{"n": "Clássica Creme", "b": "#f6f1e4", "r": "#e0663a"},
+	{"n": "Turquesa Reef", "b": "#c8f7f0", "r": "#146b78"},
+	{"n": "Ouro Retro", "b": "#ffe27a", "r": "#b85d19"},
+	{"n": "Carbono & Lima", "b": "#232b30", "r": "#8be836"},
+	{"n": "Coral Sunset", "b": "#ffd4c8", "r": "#c93b5b"},
+]
+const HAIRS := [
+	{"n": "Loiro de sol", "c": "#b88b4a"},
+	{"n": "Castanho", "c": "#6b4a2b"},
+	{"n": "Ruivo", "c": "#9c4722"},
+	{"n": "Preto", "c": "#1e1a18"},
+]
 
 ## manoeuvres: name shown, base value for the judges
 const MAN := {"bottom": ["Bottom turn", 0.9], "cutback": ["Cutback", 1.3], "batida": ["Batida", 1.6], "floater": ["Floater", 1.8],
@@ -52,7 +98,6 @@ var tube_time := 0.0
 var t := 0.0
 var s := {}
 var ob := []
-var pu := []
 var pods := []
 var d := {}
 var tot := {}
@@ -76,30 +121,117 @@ var lipk := 0.0
 var brkk := 0.0
 var events := []     # one-off things for the renderer: {"e": "ko"|"hit"|"man"|"push"|"snap"..., ...}
 var vdir := 0        # direction of travel across the face: 1 down, -1 up
+var turn_min_x := 137.0
+var turn_max_x := 137.0
+var turn_spd := 150.0
+var last_ext_x := 137.0
+var crest_t := 0.0
+var floater_armed := false
+var kb_hint := false
+var spot := "pipeline"
+var profile := {"name": "Tu", "style": 0, "jersey": 0, "board": 0, "hair": 1}
+var save_records := true
+var rec_best := 0.0
+var rec_heat := 0.0
+var rec_titles := 0
+var rec_spot_titles := {"pipeline": 0, "nazare": 0}
+var is_new_record := false
+
+const SAVE_PATH := "user://wavemaker.cfg"
 
 func _init() -> void:
+	_load_records()
+	set_spot(spot)
+
+func spot_cfg() -> Dictionary:
+	return SPOTS.get(spot, SPOTS.pipeline)
+
+func set_spot(id: String) -> void:
+	spot = id if SPOTS.has(id) else "pipeline"
+	var cfg := spot_cfg()
+	Wave.HW = float(cfg.hw)
+	Wave.XW = float(cfg.xw)
 	new_game()
+
+func player_name() -> String:
+	var nm := str(profile.get("name", "Tu")).strip_edges()
+	return nm if nm != "" else "Tu"
+
+func player_palette() -> Dictionary:
+	var j: Dictionary = JERSEYS[posmod(int(profile.get("jersey", 0)), JERSEYS.size())]
+	var b: Dictionary = BOARDS[posmod(int(profile.get("board", 0)), BOARDS.size())]
+	var h: Dictionary = HAIRS[posmod(int(profile.get("hair", 1)), HAIRS.size())]
+	return {"top": Color(j.c), "board": Color(b.b), "rail": Color(b.r), "hair": Color(h.c)}
+
+func player_style() -> Dictionary:
+	return STYLES[posmod(int(profile.get("style", 0)), STYLES.size())]
+
+func _load_records() -> void:
+	var cf := ConfigFile.new()
+	if cf.load(SAVE_PATH) == OK:
+		rec_best = float(cf.get_value("records", "best_wave", 0.0))
+		rec_heat = float(cf.get_value("records", "best_heat", 0.0))
+		rec_titles = int(cf.get_value("records", "titles", 0))
+		rec_spot_titles.pipeline = int(cf.get_value("records", "titles_pipeline", 0))
+		rec_spot_titles.nazare = int(cf.get_value("records", "titles_nazare", 0))
+		spot = str(cf.get_value("player", "spot", "pipeline"))
+		if not SPOTS.has(spot): spot = "pipeline"
+		profile.name = str(cf.get_value("player", "name", "Tu")).substr(0, 16)
+		profile.style = clampi(int(cf.get_value("player", "style", 0)), 0, STYLES.size() - 1)
+		profile.jersey = clampi(int(cf.get_value("player", "jersey", 0)), 0, JERSEYS.size() - 1)
+		profile.board = clampi(int(cf.get_value("player", "board", 0)), 0, BOARDS.size() - 1)
+		profile.hair = clampi(int(cf.get_value("player", "hair", 1)), 0, HAIRS.size() - 1)
+
+func save_state() -> void:
+	_save_records()
+
+func _save_records() -> void:
+	if not save_records: return
+	var cf := ConfigFile.new()
+	cf.set_value("records", "best_wave", rec_best)
+	cf.set_value("records", "best_heat", rec_heat)
+	cf.set_value("records", "titles", rec_titles)
+	cf.set_value("records", "titles_pipeline", int(rec_spot_titles.get("pipeline", 0)))
+	cf.set_value("records", "titles_nazare", int(rec_spot_titles.get("nazare", 0)))
+	cf.set_value("player", "spot", spot)
+	cf.set_value("player", "name", player_name())
+	cf.set_value("player", "style", int(profile.style))
+	cf.set_value("player", "jersey", int(profile.jersey))
+	cf.set_value("player", "board", int(profile.board))
+	cf.set_value("player", "hair", int(profile.hair))
+	cf.save(SAVE_PATH)
 
 # ------------------------------------------------------------------ setup
 func new_game() -> void:
+	var cfg := spot_cfg()
+	Wave.HW = float(cfg.hw); Wave.XW = float(cfg.xw)
+	WAVE = float(cfg.wave_s)
 	rnd = 0; rep = 0; t = 0.0; size = 1.0; size_t = 1.0; size_tm = 0.0; tube = false
-	s = {"x": 102.0, "tx": 102.0, "vx": 0.0, "accs": 0.0, "spd": 150.0, "cruise": 140.0, "fr": 0.35, "agi": 430.0, "pump": 0.9,
+	var cr := float(cfg.cruise)
+	s = {"x": 102.0, "tx": 102.0, "vx": 0.0, "accs": 0.0, "spd": cr + 10.0, "cruise": cr, "fr": 0.35, "agi": 430.0, "pump": float(cfg.pump),
 		"inv": 0.0, "air": 0.0, "airD": 0.8, "airCd": 0.0, "airM": 1.0, "airOk": true, "air360": false, "tubeM": 1.0,
-		"ang": 0.0, "esc": 0.0, "scd": 0.0, "sk": 0.0, "alt": 0, "wipe_t": 0.0, "wipe_d": 1.9, "wipe_k": ""}
+		"ang": 0.0, "esc": 0.0, "scd": 0.0, "sk": 0.0, "alt": 0, "wipe_t": 0.0, "wipe_d": 1.9, "wipe_k": "", "pop_t": 0.0,
+		"stall": 0.0, "pocket_t": 0.0, "brake": false, "drive": false, "floater": false}
 	texts = []; log = []; taken = []
-	d = {"ten": 40.0, "int": 0.6, "curl": 1.0, "tick": 0.0, "w": {"hits": 0, "near": 0, "air": 0}, "state": "flow", "flow_t": 0.0, "rest": 0.0,
+	d = {"ten": 40.0, "int": 0.6, "curl": float(cfg.curl), "tick": 0.0, "w": {"hits": 0, "near": 0, "air": 0}, "state": "flow", "flow_t": 0.0, "rest": 0.0,
 		"focus": {}, "pool": ["surfista", "tubarao"], "last": "", "quiet": 0}
 	tot = {"hits": 0, "near": 0, "airs": 0, "ko": 0, "tube_t": 0.0, "man": {}, "push": 0, "best": 0.0, "missions": 0}
 	ann = {}; run = true; pause = false; over = false; won_tour = false; stage = ""
-	add_log("Pipeline. Vou ver como surfas antes de apertar.")
+	add_log(str(cfg.intro))
 	new_heat()
 
 func new_heat() -> void:
 	heat_wave = 1; my_scores = []; heat_over = false
 	rivals = []
-	var names := ["Kai", "Leilani", "Tomás", "Mia", "Noa", "Joel", "Ana"]; names.shuffle()
+	var cfg := spot_cfg()
+	var pnm := player_name().to_lower()
+	var names := []
+	for nm in cfg.rivals:
+		if str(nm).to_lower() != pnm: names.append(nm)
+	names.shuffle()
+	var mu0 := float(cfg.mu0)
 	for i in 2:
-		rivals.append({"n": names[i], "mu": 3.8 + rnd * 0.95 + randf_range(-0.4, 0.4), "scores": []})
+		rivals.append({"n": names[i], "mu": mu0 + rnd * 0.95 + randf_range(-0.4, 0.4), "scores": []})
 	start_mission()
 	rep = maxi(0, rep - 1)
 	start_wave()
@@ -128,14 +260,17 @@ func say(m: String, sub := "", dur := 2.6, c := Color.WHITE) -> void:
 # ------------------------------------------------------------------ wave life
 func start_forming() -> void:
 	hk = 0.3; lipk = 0.0; brkk = 0.0; ph = "forma"; ph_t = 0.0; catch_v = 0.0
-	s.x = C + 75.0; s.tx = s.x; s.vx = 0.0; s.spd = 150.0; s.air = 0.0; s.wipe_t = 0.0; gap = 240.0
-	ob.clear(); pods.clear(); pu.clear()
+	s.x = C + 75.0; s.tx = s.x; s.vx = 0.0; s.spd = 150.0; s.air = 0.0; s.wipe_t = 0.0; s.pop_t = 0.0
+	s.stall = 0.0; s.pocket_t = 0.0; s.brake = false; s.drive = false; s.floater = false; gap = 240.0
+	vdir = 0; turn_min_x = s.x; turn_max_x = s.x; turn_spd = s.spd; last_ext_x = s.x; crest_t = 0.0; floater_armed = false
+	ob.clear(); pods.clear()
 
 func paddle() -> void:
 	if ph != "forma" or pause or not run: return
 	stroke = 0.35
 	var good := hk >= 0.5
 	catch_v += 0.16 if good else 0.07
+	events.append({"e": "paddle", "good": good, "v": minf(1.0, catch_v)})
 	if catch_v >= 1.0:
 		if not good:
 			catch_v = 0.92; txt(s.x, SY - 40, "ainda cedo", Color(1, 1, 1, 0.85))
@@ -144,7 +279,9 @@ func paddle() -> void:
 func takeoff() -> void:
 	ph = "drop"; ph_t = 0.0; s.spd = 225.0; s.tx = s.x; s.inv = 2.0
 	var m := "desce a onda"
-	if hk >= 0.6 and hk <= 0.85: m = "remada no tempo certo"; s.spd = 245.0
+	var ideal := hk >= 0.6 and hk <= 0.85
+	if ideal: m = "remada no tempo certo"; s.spd = 245.0
+	events.append({"e": "takeoff", "ideal": ideal})
 	announce("De pé!", m, 1.8, Color("#ffd35a"))
 
 # ------------------------------------------------------------------ judging
@@ -152,6 +289,14 @@ func man(k: String, extra := 1.0) -> void:
 	var n := 0
 	for m in wave_log: if m.k == k: n += 1
 	var v: float = MAN[k][1] * extra * pow(0.55, n)
+	if k == "pouco":
+		# near-misses keep an active combo alive and award risk points, without inflating combo count on straight glides
+		if chain_t > 0.0: chain_t = maxf(chain_t, 2.0)
+		wave_log.append({"k": k, "v": v, "t": t})
+		tot.man[k] = tot.man.get(k, 0) + 1
+		txt(s.x + 18, SY - 44, "por pouco!", Color("#cfefff"), false)
+		events.append({"e": "man", "k": k, "v": v, "chain": chain})
+		return
 	if chain_t > 0.0: chain = mini(chain + 1, 4)
 	else: chain = 0
 	v *= 1.0 + chain * 0.15
@@ -160,12 +305,14 @@ func man(k: String, extra := 1.0) -> void:
 	tot.man[k] = tot.man.get(k, 0) + 1
 	mission_add(k, 1.0)
 	mission_add("chain", float(chain + 1))
-	if k != "pouco": txt(s.x - 20, SY - 60, MAN[k][0] + (" ×%d" % (chain + 1) if chain > 0 else ""), Color("#ffe9a8"), true)
-	events.append({"e": "man", "k": k, "v": v})
+	txt(s.x - 20, SY - 60, MAN[k][0] + (" ×%d" % (chain + 1) if chain > 0 else ""), Color("#ffe9a8"), true)
+	events.append({"e": "man", "k": k, "v": v, "chain": chain})
 
 func raw_score() -> float:
 	var raw := 0.0; var kinds := {}
-	for m in wave_log: raw += m.v; kinds[m.k] = true
+	for m in wave_log:
+		raw += m.v
+		if m.k != "pouco": kinds[m.k] = true
 	var sc := 10.0 * (1.0 - exp(-raw / 9.0)) + 0.3 * maxf(0.0, kinds.size() - 1) - pen
 	return clampf(sc + minf(1.0, wt * 0.04), 0.3, 10.0)
 
@@ -184,7 +331,7 @@ static func best_two(a: Array) -> float:
 	return sum
 
 func standings() -> Array:
-	var rows := [{"n": "Tu", "me": true, "tot": best_two(my_scores) + mission_bonus(), "scores": my_scores}]
+	var rows := [{"n": player_name(), "me": true, "tot": best_two(my_scores) + mission_bonus(), "scores": my_scores}]
 	for r in rivals: rows.append({"n": r.n, "me": false, "tot": best_two(r.scores), "scores": r.scores})
 	rows.sort_custom(func(a, b): return a.tot > b.tot)
 	return rows
@@ -198,14 +345,29 @@ func mission_bonus() -> float: return 1.0 if mission.get("done", false) else 0.0
 
 # ------------------------------------------------------------------ missions (last a whole heat)
 const MISSIONS := [
-	{"id": "batida", "k": "batida", "n": 2, "txt": "Faz %d batidas no lábio", "why": "Ainda quase não bates no lábio.", "how": "Sobe até à crista sem largar o dedo e puxa logo para baixo."},
-	{"id": "bottom", "k": "bottom", "n": 3, "txt": "Faz %d bottom turns", "why": "Desces e sobes sem força na base da onda.", "how": "Desce até ao fundo da onda e vira logo para cima com velocidade."},
-	{"id": "cutback", "k": "cutback", "n": 2, "txt": "Faz %d cutbacks", "why": "Foges sempre da espuma. Volta ao sítio onde a onda tem força.", "how": "A meio da face, com velocidade, inverte e volta a descer."},
-	{"id": "tubo", "k": "tubo_s", "n": 4, "txt": "Fica %d s dentro do tubo nesta bateria", "why": "Quase não entras no tubo.", "how": "Fica junto à parede quando a espuma se aproxima."},
-	{"id": "aereo", "k": "aereo_any", "n": 2, "txt": "Faz %d aéreos", "why": "Ainda fazes poucos aéreos.", "how": "Desce para ganhar velocidade, sobe à crista e larga o dedo."},
-	{"id": "aereo360", "k": "aereo360", "n": 1, "txt": "Faz %d aéreo 360", "why": "Já sabes voar. Agora roda.", "how": "Ao largar o dedo na crista, desliza-o para o lado."},
-	{"id": "chain", "k": "chain", "n": 4, "txt": "Encadeia %d manobras seguidas", "why": "As tuas manobras estão soltas. Os juízes querem fluidez.", "how": "Faz a manobra seguinte menos de 3 s depois da anterior."},
-	{"id": "nota", "k": "nota", "n": 7, "txt": "Consegue uma onda de %d pontos ou mais", "why": "Hora de uma onda completa.", "how": "Varia as manobras e não caias."}]
+	{"id": "batida", "k": "batida", "n": 2, "txt": "Faz %d batidas no lábio", "why": "Ainda quase não bates no lábio.",
+		"how": "Sobe até à crista sem largar e puxa logo para baixo.", "how_kb": "Sobe até à crista (↑/W) e vira logo para baixo (↓/S)."},
+	{"id": "floater", "k": "floater", "n": 2, "txt": "Faz %d floaters na crista", "why": "Ainda não planas sobre o lábio.",
+		"how": "Sobe à crista, plana meio segundo no topo e volta a descer.", "how_kb": "Sobe à crista (↑/W), mantém no topo meio segundo e desce (↓/S)."},
+	{"id": "bottom", "k": "bottom", "n": 3, "txt": "Faz %d bottom turns", "why": "Desces e sobes sem força na base da onda.",
+		"how": "Desce até ao fundo da onda e vira logo para cima com velocidade.", "how_kb": "Desce até ao fundo (↓/S) e vira para cima (↑/W) com velocidade."},
+	{"id": "cutback", "k": "cutback", "n": 2, "txt": "Faz %d cutbacks", "why": "Foges sempre da espuma. Volta ao sítio onde a onda tem força.",
+		"how": "A meio da face, com velocidade, inverte e volta a descer.", "how_kb": "A meio da face, com velocidade, inverte (↑→↓ / W→S) para voltar à força da onda."},
+	{"id": "tubo", "k": "tubo_s", "n": 4, "txt": "Fica %d s dentro do tubo nesta bateria", "why": "Quase não entras no tubo.",
+		"how": "Encosta-te à parte alta da parede para travar e entrar no tubo, e desce antes que feche.",
+		"how_kb": "Segura ←/A (ou fica alto na parede) para travar e entrar no tubo, e desce (↓/S) antes que feche."},
+	{"id": "aereo", "k": "aereo_any", "n": 2, "txt": "Faz %d aéreos", "why": "Ainda fazes poucos aéreos.",
+		"how": "Desce para ganhar velocidade, sobe à crista e larga o dedo.", "how_kb": "Desce para ganhar velocidade, sobe à crista (↑/W) e carrega em E."},
+	{"id": "aereo360", "k": "aereo360", "n": 1, "txt": "Faz %d aéreo 360", "why": "Já sabes voar. Agora roda.",
+		"how": "Com balanço máximo, sobe à crista e desliza para o lado ao largar.", "how_kb": "Com balanço máximo, sobe à crista (↑/W) e carrega em R."},
+	{"id": "chain", "k": "chain", "n": 4, "txt": "Encadeia %d manobras seguidas", "why": "As tuas manobras estão soltas. Os juízes querem fluidez.",
+		"how": "Faz a manobra seguinte menos de 3 s depois da anterior.", "how_kb": "Faz a manobra seguinte menos de 3 s depois da anterior."},
+	{"id": "nota", "k": "nota", "n": 7, "txt": "Consegue uma onda de %d pontos ou mais", "why": "Hora de uma onda completa.",
+		"how": "Varia as manobras e não caias.", "how_kb": "Varia as manobras e não caias."}]
+
+func mission_how(kb := false) -> String:
+	if mission.is_empty(): return ""
+	return mission.get("how_kb", mission.how) if kb else mission.how
 
 func start_mission() -> void:
 	var last: String = mission.get("id", "")
@@ -219,7 +381,7 @@ func start_mission() -> void:
 		var v := seen + randf() * 1.2
 		if v < bv: bv = v; best = m
 	var n: int = best.n + (rnd if best.k in ["tubo_s", "bottom"] else 0)
-	mission = {"id": best.id, "k": best.k, "N": n, "p": 0.0, "done": false, "txt": best.txt % n, "why": best.why, "how": best.how}
+	mission = {"id": best.id, "k": best.k, "N": n, "p": 0.0, "done": false, "txt": best.txt % n, "why": best.why, "how": best.how, "how_kb": best.get("how_kb", best.how)}
 	add_log("Missão da bateria: %s. %s" % [mission.txt, best.why])
 
 func mission_add(k: String, v: float) -> void:
@@ -234,18 +396,26 @@ func mission_add(k: String, v: float) -> void:
 		add_log("Missão cumprida: %s." % mission.txt)
 
 # ------------------------------------------------------------------ actions
+func air_spd() -> float: return AIR_SPD / maxf(s.get("airM", 1.0), 0.25)
+
+func air_360_spd() -> float: return AIR_SPD * 1.26 / maxf(s.get("airM", 1.0), 0.25)
+
 func try_air(spin := false) -> bool:
 	if not run or pause or ph != "ride" or s.air > 0.0 or s.airCd > 0.0 or s.wipe_t > 0.0 or s.x > C + AIR_ZONE: return false
-	var q := clampf((s.spd - 120.0) / (AIR_SPD - 120.0), 0.0, 1.0)
+	var req := air_360_spd() if spin else air_spd()
+	var lo := 125.0 if spin else 110.0
+	var q := clampf((s.spd - lo) / maxf(req - lo, 1.0), 0.0, 1.0)
 	s.air360 = spin
-	s.airD = 0.45 + 0.35 * q + clampf((s.spd - AIR_SPD) / 260.0, 0.0, 0.6) + (0.1 if spin else 0.0); s.air = s.airD; s.airCd = 1.0
-	s.airOk = randf() < (0.25 + 0.75 * q) * (0.8 if spin else 1.0)
+	s.airD = 0.45 + 0.35 * q + clampf((s.spd - air_spd()) / 260.0, 0.0, 0.6) + (0.12 if spin else 0.0); s.air = s.airD; s.airCd = 1.0
+	s.airOk = true if q >= 0.999 else (randf() < 0.22 + 0.78 * q)
+	events.append({"e": "air", "spin": spin, "q": q})
 	return true
 
 func _land() -> void:
 	if s.airOk:
 		tot.airs += 1; d.w.air += 1
-		man("aereo360" if s.air360 else "aereo", 0.6 + 0.4 * clampf((s.spd - 150.0) / 100.0, 0.0, 1.0))
+		events.append({"e": "land", "spin": s.air360})
+		man("aereo360" if s.air360 else "aereo", 0.6 + 0.4 * clampf((s.spd - air_spd() * 0.85) / 100.0, 0.0, 1.0))
 	else:
 		s.spd = maxf(100.0, s.spd * 0.55); gap -= 30.0; s.inv = maxf(s.inv, 2.4)
 		_penalty(0.8, "queda no aéreo"); start_wipe("barriga")
@@ -279,7 +449,9 @@ func strike() -> void:
 			o.ko = 1.6; tot.ko += 1; man("golpe", 1.5 if o.type == "orca" else 1.0)
 			events.append({"e": "ko", "id": o.id, "kind": o.type})
 			txt(o.x, o.y - 30, "PONTAPÉ!" if s.alt else "BASTONADA!", Color("#fff3c4"), true)
-	if got == 0: txt(s.x + 26, SY - 20, "falhou", Color(1, 1, 1, 0.8))
+	if got == 0:
+		txt(s.x + 26, SY - 20, "falhou", Color(1, 1, 1, 0.8))
+		events.append({"e": "whiff"})
 
 func _penalty(v: float, why: String) -> void:
 	pen += v; pen_log.append(why)
@@ -288,7 +460,9 @@ const WIPES := {"catapulta": ["Catapulta!", "voaste por cima da prancha"], "maqu
 	"barriga": ["Chapão de barriga!", "isso deve ter doído"]}
 
 func start_wipe(kind: String) -> void:
-	s.wipe_t = 1.9; s.wipe_d = 1.9; s.wipe_k = kind; s.air = 0.0; chain = 0; chain_t = 0.0
+	s.wipe_t = 1.9; s.wipe_d = 1.9; s.wipe_k = kind; s.air = 0.0; s.stall = 0.0; s.pocket_t = 0.0; s.floater = false
+	crest_t = 0.0; floater_armed = false; chain = 0; chain_t = 0.0
+	events.append({"e": "wipe", "k": kind})
 	var w: Array = WIPES[kind]; announce(w[0], w[1], 1.8, Color("#ffd1c4"))
 
 func wipe(why: String, kind := "") -> void:
@@ -305,17 +479,11 @@ func mk(type: String, o := {}) -> void:
 	var e := {"type": type, "y": -40.0, "r": OT[type].r, "vf": OT[type].vf, "t": 0.0, "ph": randf_range(0, 6), "near": false, "warn": 0.0, "vx": 0.0, "id": randi()}
 	for k in o: e[k] = o[k]
 	match type:
-		"rocha": if not e.has("x"): e.x = randf_range(T - 50.0, T + 25.0)
 		"tubarao": e.bx = e.get("x", randf_range(C + 30.0, T))
 		"surfista": e.bx = e.get("x", randf_range(C + 30.0, T - 20.0))
 		"orca":
 			if not e.has("x"): e.x = randf_range(C + 40.0, T - 20.0)
 			e.vx = randf_range(-25, 25); e.warn = 1.4; e.hp = 2
-		"seccao":
-			e.frac = randf_range(0.35, 0.55); e.x = C
-			if not tot.get("seen_sec", false):
-				tot.seen_sec = true
-				announce("Secção à frente!", "um bocado da onda rebenta antes e deixa espuma: passa por baixo, por cima junto à crista, ou atravessa com velocidade", 3.6, Color("#ffe9a8"))
 	if e.has("bx"): e.x = e.bx
 	ob.append(e)
 
@@ -332,7 +500,7 @@ func pick() -> String:
 	return p[0]
 
 const SIT := ["serie", "fila", "cardume", "orca"]
-const SIT_NAME := {"serie": "uma série maior", "fila": "fila de surfistas", "recife": "recife raso", "fecho": "duas secções a rebentar seguidas", "cardume": "dois tubarões em patrulha", "orca": "uma orca a caçar"}
+const SIT_NAME := {"serie": "uma série maior", "fila": "fila de surfistas", "cardume": "dois tubarões em patrulha", "orca": "uma orca a caçar"}
 
 func variation() -> String:
 	var ks := []
@@ -341,7 +509,6 @@ func variation() -> String:
 	match k:
 		"serie": size_t = 1.16; size_tm = 9.0
 		"fila": for i in 3: mk("surfista", {"y": -40.0 - i * 110.0})
-		"fecho": mk("seccao"); mk("seccao", {"y": -210.0})
 		"cardume": for i in 2: mk("tubarao", {"y": -40.0 - i * 120.0})
 		"orca": mk("orca")
 	return SIT_NAME[k]
@@ -354,7 +521,7 @@ func novelty() -> String:
 
 func perfect_tube() -> void:
 	perfect_t = 6.5
-	announce("Tubo perfeito a formar-se", "fica junto à parede da onda e deixa a espuma aproximar-se", 3.0, Color("#7ff0dd"))
+	announce("Tubo perfeito a formar-se", "encosta-te à parede da onda e desce antes de ela fechar", 3.0, Color("#7ff0dd"))
 	add_log("Estás em flow: preparei-te um tubo perfeito.")
 
 func director() -> void:
@@ -403,6 +570,15 @@ func end_wave() -> void:
 	var sc := judge_wave()
 	my_scores.append(sc); tot.best = maxf(tot.best, sc)
 	mission_add("nota", sc)
+	var prev_best := rec_best
+	var dirty := false
+	if sc > rec_best:
+		rec_best = sc; dirty = true
+	is_new_record = sc > prev_best and prev_best > 0.0
+	var htot := best_two(my_scores) + mission_bonus()
+	if htot > rec_heat:
+		rec_heat = htot; dirty = true
+	if dirty: _save_records()
 	for r in rivals: r.scores.append(clampf(snappedf(randfn(r.mu, 1.4), 0.01), 0.5, 9.8))
 	stage = "judges"
 	add_log("Onda %d da bateria: %.2f." % [heat_wave, sc])
@@ -418,7 +594,10 @@ func after_heat() -> void:
 	var final := rnd == ROUNDS.size() - 1
 	if (final and place == 1) or (not final and place <= 2):
 		if final:
-			won_tour = true; over = true; run = false; stage = "over"; return
+			won_tour = true; over = true; run = false; stage = "over"
+			rec_titles += 1
+			rec_spot_titles[spot] = int(rec_spot_titles.get(spot, 0)) + 1
+			_save_records(); return
 		rnd += 1
 		var pool := []
 		for u in UPG: if not taken.has(u.id): pool.append(u)
@@ -430,18 +609,23 @@ func after_heat() -> void:
 
 func choose(u: Dictionary) -> void:
 	match u.id:
-		"curta": s.agi *= 1.3; s.fr *= 1.4
+		"curta": s.agi *= 1.3; s.fr *= 1.4; s.airM *= 1.25
 		"long": s.cruise *= 1.2; s.agi *= 0.7
-		"quilhas": s.pump *= 1.4
+		"quilhas": s.pump *= 1.4; s.airM *= 0.85
 		"cera": s.tubeM *= 1.5; d.curl *= 1.08
 	taken.append(u.id); d.focus[u.f] = d.focus.get(u.f, 0.0) + 2.5
 	if not d.pool.has(u.f): d.pool.append(u.f)
 	add_log("Escolheste %s." % u.n); new_heat()
 
 # ------------------------------------------------------------------ update
-func _tube_exit() -> void:
-	if tube_time >= 0.8: man("tubo", tube_time)
+func _tube_exit(clean := true) -> void:
+	if clean and tube_time >= 0.8:
+		man("tubo", minf(tube_time, 4.2) * s.tubeM)
+		events.append({"e": "tube_out", "d": tube_time})
+	elif not clean and tube_time >= 0.5:
+		txt(s.x, SY - 56, "fechou em cima!", Color("#ffb38a"))
 	tube_time = 0.0
+	last_ext_x = s.x; turn_min_x = s.x; turn_max_x = s.x; crest_t = 0.0; floater_armed = false
 
 func update(dt: float) -> void:
 	if not run or pause: return
@@ -458,7 +642,8 @@ func update(dt: float) -> void:
 	if ph == "drop" and ph_t < 0.5: s.tx = s.x; s.vx = 0.0
 	elif ph == "drop" and ph_t < 0.6: s.tx = C + 200.0
 	if ph == "drop" and ph_t > 2.2 and lipk > 0.6:
-		ph = "ride"; ph_t = 0.0; announce("Missão: " + mission.txt, mission.how, 3.0, Color("#7ff0dd"))
+		ph = "ride"; ph_t = 0.0; vdir = 0; last_ext_x = s.x; turn_min_x = s.x; turn_max_x = s.x; turn_spd = s.spd
+		announce("Missão: " + mission.txt, mission_how(kb_hint), 3.0, Color("#7ff0dd"))
 	if ph == "ride": wt += dt
 	if d.state == "flow": d.flow_t += dt
 	size_tm -= dt
@@ -468,6 +653,10 @@ func update(dt: float) -> void:
 	# steering
 	if s.wipe_t > 0.0:
 		s.wipe_t -= dt; s.tx = s.x; s.vx *= 0.9
+		if s.wipe_t <= 0.0:
+			s.pop_t = 0.65; events.append({"e": "remount"})
+	elif s.get("pop_t", 0.0) > 0.0:
+		s.pop_t = maxf(0.0, s.pop_t - dt)
 	s.tx = clampf(s.tx, C + 10.0, T + 20.0)
 	var w: float = 6.5 + s.agi / 110.0
 	var acc: float = (s.tx - s.x) * w * w - 2.0 * 0.9 * w * s.vx
@@ -478,30 +667,74 @@ func update(dt: float) -> void:
 	var dx: float = s.x - px
 	if s.air <= 0.0: s.spd += dx * s.pump if dx > 0.0 else dx * 0.45
 	if s.x > T: s.spd -= (s.x - T) * 0.8 * dt
-	s.spd += (s.cruise - s.spd) * s.fr * dt
+	var curl_spd: float = (100.0 + 30.0 * d.int) * d.curl * (0.9 + 0.1 * size)
+	# pocket stall: holding a high line on the wall (or explicit braking) drags the inside hand to pull into the tube
+	var stall_delay := 0.95 if s.x <= C + 42.0 else 0.42
+	if ph == "ride" and not s.drive and s.air <= 0.0 and s.wipe_t <= 0.0 and s.x < C + 95.0 and absf(s.vx) < 85.0:
+		s.pocket_t = minf(1.8, s.pocket_t + dt)
+	else:
+		s.pocket_t = maxf(0.0, s.pocket_t - dt * 3.0)
+	var want_stall := 0.0
+	if ph == "ride" and s.air <= 0.0 and s.wipe_t <= 0.0:
+		want_stall = 1.0 if s.brake else (clampf((C + 95.0 - s.x) / 45.0, 0.0, 1.0) if s.pocket_t > stall_delay else 0.0)
+	s.stall += (want_stall - s.stall) * minf(1.0, dt * (4.0 if want_stall > s.stall else 7.0))
+	var braking: bool = s.brake; s.brake = false; s.drive = false
+	if s.stall > 0.05:
+		var stall_spd := maxf(65.0, (curl_spd - 16.0) if gap < 82.0 else (curl_spd - (105.0 if braking else 88.0)))
+		if stall_spd < s.spd: s.spd += (stall_spd - s.spd) * s.stall * (4.5 if braking else 3.6) * dt
+		else: s.spd += (s.cruise - s.spd) * s.fr * dt
+	else:
+		s.spd += (s.cruise - s.spd) * s.fr * dt
 	s.esc = maxf(0.0, s.esc - dt)
 	if s.esc > 0.0: s.spd = maxf(s.spd, s.cruise + 50.0)
-	s.spd = clampf(s.spd, 90.0, 340.0)
+	s.spd = clampf(s.spd, 65.0 if s.stall > 0.05 else 90.0, 340.0)
 	s.ang += (atan2(dx / maxf(dt, 0.001), s.spd) * 0.8 - s.ang) * minf(1.0, dt * 10.0)
 	s.inv = maxf(0.0, s.inv - dt); s.airCd -= dt; s.scd = maxf(0.0, s.scd - dt); s.sk = maxf(0.0, s.sk - dt)
 	if s.air > 0.0:
 		s.air -= dt
 		if s.air <= 0.0: s.spd *= 0.92; _land()
-	# manoeuvres from changes of direction on the face
+	# crest floater & apex-based manoeuvres from changes of direction on the face
 	if ph == "ride" and s.air <= 0.0 and s.wipe_t <= 0.0:
+		if tube:
+			crest_t = 0.0; floater_armed = false
+		elif s.x <= C + 42.0 and s.spd >= 115.0 and s.vx < 45.0 and not braking:
+			crest_t += dt
+			if crest_t >= 0.34: floater_armed = true
+		elif floater_armed and (s.x > C + 48.0 or s.vx > 55.0):
+			man("floater"); events.append({"e": "snap"})
+			floater_armed = false; crest_t = 0.0
+			last_ext_x = C + 20.0; turn_max_x = s.x; turn_spd = s.spd; vdir = 1
+		elif s.x > C + 50.0:
+			crest_t = 0.0; floater_armed = false
+		s.floater = floater_armed and not tube
+
+		if vdir == 1 and s.x > turn_max_x:
+			turn_max_x = s.x; turn_spd = maxf(turn_spd, s.spd)
+		elif vdir == -1 and s.x < turn_min_x:
+			turn_min_x = s.x; turn_spd = maxf(turn_spd, s.spd)
+		if absf(s.vx) < 80.0: turn_spd = maxf(turn_spd, s.spd)
 		var nd := vdir
-		if s.vx > 70.0: nd = 1
-		elif s.vx < -70.0: nd = -1
-		if nd != vdir and vdir != 0:
-			if vdir == 1 and nd == -1 and s.x > C + 150.0 and s.spd >= 140.0:
-				man("bottom")
-			elif vdir == -1 and nd == 1 and s.x <= C + 44.0 and s.spd >= 145.0:
-				man("batida"); s.spd = maxf(120.0, s.spd - 10.0); events.append({"e": "snap"})
-			elif vdir == -1 and nd == 1 and s.x > C + 44.0 and s.x < C + 140.0 and s.spd >= 165.0:
-				man("cutback"); gap = maxf(40.0, gap - 25.0); s.spd *= 0.92
-		vdir = nd
+		if s.vx > 55.0: nd = 1
+		elif s.vx < -55.0: nd = -1
+		if nd != vdir:
+			if vdir == 1 and nd == -1:
+				if turn_max_x > C + 145.0 and (turn_max_x - last_ext_x) >= 40.0 and maxf(s.spd, turn_spd) >= 138.0:
+					man("bottom")
+				last_ext_x = turn_max_x; turn_min_x = s.x; turn_spd = s.spd
+			elif vdir == -1 and nd == 1:
+				if not floater_armed and not tube and (last_ext_x - turn_min_x) >= 40.0:
+					var pk_spd := maxf(s.spd, turn_spd)
+					if turn_min_x <= C + 48.0 and pk_spd >= 142.0:
+						man("batida"); s.spd = maxf(120.0, s.spd - 10.0); events.append({"e": "snap"})
+					elif turn_min_x > C + 48.0 and turn_min_x < C + 142.0 and pk_spd >= 160.0:
+						man("cutback"); gap = maxf(40.0, gap - 25.0); s.spd *= 0.92
+				last_ext_x = turn_min_x; turn_max_x = s.x; turn_spd = s.spd
+			else:
+				turn_min_x = s.x; turn_max_x = s.x; turn_spd = s.spd
+			vdir = nd
+	else:
+		s.floater = false; crest_t = 0.0; floater_armed = false
 	# the curl chases you
-	var curl_spd: float = (100.0 + 30.0 * d.int) * d.curl * (0.9 + 0.1 * size)
 	if ph == "drop": gap = 220.0
 	elif perfect_t > 0.0: perfect_t -= dt; gap += (62.0 - gap) * minf(1.0, dt * 1.1)
 	else: gap = minf(260.0, gap + (s.spd - curl_spd) * dt)
@@ -511,10 +744,11 @@ func update(dt: float) -> void:
 	var in_tube: bool = gap < 85.0 and s.x < C + 110.0 and s.wipe_t <= 0.0
 	if in_tube and not tube:
 		d.w.near += 1; tot.near += 1; txt(s.x + 20, SY - 34, "no tubo!", Color("#7ff0dd"))
-	if tube and not in_tube: _tube_exit()
+		events.append({"e": "tube_in"})
+	if tube and not in_tube: _tube_exit(s.wipe_t <= 0.0)
 	tube = in_tube
 	if tube:
-		tube_time += dt * s.tubeM; tot.tube_t += dt; mission_add("tubo_s", dt); chain_t = maxf(chain_t, 1.0)
+		tube_time += dt; tot.tube_t += dt; mission_add("tubo_s", dt); chain_t = maxf(chain_t, 1.0)
 	# hazards
 	if ph == "ride": d.tick += dt
 	if d.tick >= 4.0: d.tick = 0.0; director()
@@ -539,23 +773,6 @@ func update(dt: float) -> void:
 			else:
 				if s.esc > 0.0: o.vx += (-1.0 if o.x < s.x else 1.0) * 60.0 * dt
 				o.x = clampf(o.x + o.vx * dt, C + 20.0, T + 20.0)
-		if o.type == "seccao":
-			var wr: float = C + (T - C) * o.frac
-			if absf(o.y - SY) < 20.0 and not o.get("done", false):
-				# by the time it reaches you the lip has fallen and left a band of whitewater on the face.
-				# Over it at the crest = floater; through the foam = big slowdown (a wipeout if too slow);
-				# below where it landed = clean pass
-				if s.x < C + 45.0 and s.wipe_t <= 0.0:
-					o.done = true; man("floater")
-				elif s.x < wr + 8.0:
-					o.done = true
-					if s.spd >= 140.0:
-						s.spd *= 0.6; txt(s.x, SY - 40, "atravessaste a espuma", Color("#cfefff"))
-					else:
-						o.hit = true; wipe("a espuma apanhou-te", "maquina")
-				elif s.x < wr + 30.0:
-					o.done = true; d.w.near += 1; tot.near += 1; man("pouco")
-			continue
 		if o.get("hit", false) or (o.type == "orca" and o.warn > 0.0) or s.air > 0.0 or s.wipe_t > 0.0: continue
 		var hb: float = HB.get(o.type, 0.0)
 		var dd := Vector2(o.x - s.x, (o.y - SY) * (o.r / hb if hb > 0.0 else 1.0)).length()
@@ -563,7 +780,7 @@ func update(dt: float) -> void:
 			if FISH.has(o.type) and s.esc > 0.0:
 				o.vx = (-1.0 if o.x < s.x else 1.0) * 120.0; o.bx = o.x + (-60.0 if o.x < s.x else 60.0)
 			else:
-				o.hit = true; wipe("tubarão!" if o.type == "tubarao" else ("orca!" if o.type == "orca" else ("choque!" if o.type == "surfista" else "rocha!")), "catapulta")
+				o.hit = true; wipe("tubarão!" if o.type == "tubarao" else ("orca!" if o.type == "orca" else "choque!"), "catapulta")
 		elif dd < o.r + 30.0 and not o.near:
 			o.near = true; d.w.near += 1; tot.near += 1; man("pouco")
 	ob = ob.filter(func(o): return o.y < LH + 50.0 and not (o.has("ko") and o.ko <= 0.0))
@@ -571,6 +788,7 @@ func update(dt: float) -> void:
 		p.t += dt; p.y += s.spd * dt * 0.4
 		if Vector2(p.x - s.x, p.y - SY).length() < 34.0:
 			p.dead = true; s.esc = 6.0; s.spd += 60.0; gap += 40.0; txt(s.x, SY - 40, "golfinhos!", Color("#bdf6ff"))
+			events.append({"e": "pod"})
 	pods = pods.filter(func(p): return p.y < LH + 60.0 and not p.get("dead", false))
 	if ph == "ride" and wt >= WAVE - 2.5 and wt - dt < WAVE - 2.5: say("A onda vai fechar", "aguenta até ao fim", 2.0)
 	if ph == "ride" and wt >= WAVE and s.wipe_t <= 0.0: ob.clear(); end_wave()
@@ -584,9 +802,26 @@ func _forma(dt: float) -> void:
 		announce("A onda passou por baixo de ti", "começa a remar quando ela levanta (zona verde)", 3.0, Color("#ffd1c4"))
 		hk = 0.3; lipk = 0.0; ph_t = 0.0; catch_v = 0.0
 
+## contextual first-round coach tip that adapts to device and disappears once learned
+func coach_hint(kb: bool) -> String:
+	if rnd > 0 or heat_wave > 2 or ph != "ride" or s.wipe_t > 0.0 or ann.get("t", 0.0) > 0.05:
+		return ""
+	if tot.ko == 0:
+		for o in ob:
+			if FISH.has(o.type) and not o.has("ko") and o.y > 40.0 and o.y < SY - 15.0:
+				return "Perigo à frente! Desvia-te ou carrega Espaço perto dele para pontapear" if kb else "Perigo à frente! Desvia-te ou toca rápido / botão Golpe para pontapear"
+	if int(tot.man.get("bottom", 0)) == 0:
+		return "Desce a onda (↓ ou S) para ganhar velocidade e vira no fundo" if kb else "Arrasta para baixo para ganhar velocidade e vira para cima no fundo"
+	if int(tot.man.get("batida", 0)) + int(tot.man.get("floater", 0)) + int(tot.airs) == 0:
+		return "Sobe à crista (↑/W): vira logo (batida), plana (floater) ou E/R (aéreo)" if kb else "Sobe à crista: puxa já para baixo (batida) ou larga com velocidade (aéreo)"
+	if tot.tube_t < 0.5 and wt > 7.0:
+		return "Tubo: segura ← ou A (ou fica alto na parede) e desce antes de fechar" if kb else "Tubo: mantém-te alto na parede (ou puxa para trás) e desce antes de fechar"
+	return ""
+
 ## live estimate shown while riding
 func estimate() -> float: return raw_score() if not wave_log.is_empty() or wt > 2.0 else 0.0
 
 ## world position helpers
-static func X(x: float) -> float: return (x - C) * U
+static func ux() -> float: return U * (Wave.XW / 12.0)
+static func X(x: float) -> float: return (x - C) * ux()
 static func Z(y: float) -> float: return (SY - y) * ZF if y <= SY else -(y - SY) * ZB

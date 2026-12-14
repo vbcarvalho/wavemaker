@@ -1,5 +1,5 @@
 class_name Creatures
-## Procedural meshes for sharks, orcas, dolphins and rocks (bodies of revolution with fins).
+## Procedural meshes for sharks, orcas and dolphins (bodies of revolution with fins).
 
 const SHK := 5.4
 const ORC := 8.4
@@ -95,17 +95,6 @@ static func dolphin() -> Node3D:
 	var tail := Node3D.new(); tail.position = Vector3(0, 0, -DOL * 0.48); g.add_child(tail)
 	tail.add_child(fin([[0, 0], [-0.3, 0.3], [-0.42, 0.45], [-0.25, 0.02], [-0.25, -0.02], [-0.42, -0.45], [-0.3, -0.3]], 0.035, gc, true))
 	g.set_meta("tail", tail); g.set_meta("kind", "d"); return g
-
-static func rock(r: float) -> Node3D:
-	var g := Node3D.new()
-	for k in 2:
-		var m := MeshInstance3D.new(); var s := SphereMesh.new(); s.radius = 1; s.height = 2; s.radial_segments = 7; s.rings = 4; m.mesh = s
-		var mat := StandardMaterial3D.new(); mat.albedo_color = Color(0.24, 0.23, 0.2) if k == 0 else Color(0.35, 0.32, 0.29); mat.roughness = 0.9
-		m.material_override = mat
-		m.scale = Vector3(r * 1.2, r * 0.75, r) if k == 0 else Vector3(r * 0.6, r * 0.55, r * 0.7)
-		if k == 1: m.position = Vector3(r * 0.6, r * 0.1, -r * 0.4)
-		g.add_child(m)
-	return g
 
 static func swim(g: Node3D, t: float, ph: float, amp: float) -> void:
 	if not g.has_meta("tail"): return

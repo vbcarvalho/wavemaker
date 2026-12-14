@@ -15,6 +15,10 @@ uniform vec3 sun = vec3(-0.55, 0.42, 0.72);
 uniform vec3 sky_top : source_color = vec3(0.30, 0.56, 0.82);
 uniform vec3 sky_hor : source_color = vec3(0.80, 0.89, 0.93);
 uniform vec3 fog_col : source_color = vec3(0.66, 0.81, 0.88);
+uniform vec3 deep_col : source_color = vec3(0.01, 0.17, 0.32);
+uniform vec3 mid_col : source_color = vec3(0.02, 0.40, 0.56);
+uniform vec3 top_col : source_color = vec3(0.08, 0.66, 0.72);
+uniform vec3 glow_col : source_color = vec3(0.22, 0.88, 0.80);
 
 varying vec3 wp;
 varying vec3 attr; // x lipness, y foam, z tube shade
@@ -32,7 +36,7 @@ vec3 prof(float u, float Z){
 	if (part == 1) { float X = -14.0 * u; return vec3(X, H * exp(-pow(-X / 4.2, 2.0)), Z); }
 	if (u <= 0.72) { float t = u / 0.72; float X = 70.0 * pow(1.0 - t, 3.0); return vec3(X, hgt(X, A), Z); }
 	float w = thr(Z) * (1.0 - 0.45 * brk(Z));
-	float Lr = 0.4 + 6.6 * w;
+	float Lr = 0.4 + 6.6 * (HW / 11.0) * w;
 	float ty = H - 0.4 - (H - 0.4 - (hgt(Lr, A) + 0.1)) * w;
 	vec2 a = vec2(0.0, H), b = vec2(Lr * 0.55, H + 1.1 * w + 0.2), c = vec2(Lr * 1.12, H - (H - ty) * 0.2), d = vec2(Lr, ty);
 	if (u <= 0.88) return vec3(bez(a, b, c, d, (u - 0.72) / 0.16), Z);
@@ -56,7 +60,7 @@ void vertex(){
 		VERTEX = p; NORMAL = n;
 		wp = p;
 		// foam and shading attributes
-		float D = Z - zf, w = thr(Z), b = brk(Z), A = amp(Z), Lr = 0.4 + 6.6 * w * (1.0 - 0.45 * b);
+		float D = Z - zf, w = thr(Z), b = brk(Z), A = amp(Z), Lr = 0.4 + 6.6 * (HW / 11.0) * w * (1.0 - 0.45 * b);
 		float fo = b * 0.95, lip = 0.0, sh = 0.0;
 		if (u <= 0.72) {
 			float X = p.x;
@@ -92,11 +96,10 @@ void fragment(){
 	float ndv = max(dot(n, v), 0.0), F = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
 	vec3 refl = skyc(reflect(-v, n));
 	float hr = clamp(wp.y / max(HW * hk, 3.0), 0.0, 1.3);
-	vec3 deep = vec3(0.01, 0.17, 0.32), mid = vec3(0.02, 0.40, 0.56), top = vec3(0.08, 0.66, 0.72);
-	vec3 base = mix(deep, mid, smoothstep(0.02, 0.35, hr)); base = mix(base, top, smoothstep(0.35, 1.0, hr));
+	vec3 base = mix(deep_col, mid_col, smoothstep(0.02, 0.35, hr)); base = mix(base, top_col, smoothstep(0.35, 1.0, hr));
 	vec3 sn = normalize(sun);
 	float thin = max(attr.x, smoothstep(0.5, 1.0, hr) * 0.55), back = pow(clamp(dot(-v, sn) * 0.5 + 0.5, 0.0, 1.0), 2.0);
-	vec3 col = base + vec3(0.22, 0.88, 0.80) * thin * (0.35 + 1.1 * back);
+	vec3 col = base + glow_col * thin * (0.35 + 1.1 * back);
 	col *= 1.0 - 0.45 * ins;
 	col *= 1.0 - 0.55 * attr.z;
 	col = mix(col, refl, F * 0.8);

@@ -12,46 +12,58 @@ var base := Vector3.ZERO
 var fwd := Vector3.FORWARD
 var side := Vector3.RIGHT
 var up := Vector3.UP
+var drag_hand := Vector3.ZERO
+var wall_touch := 0.0
 
 static var _cyl: CylinderMesh
 static var _cyl_up: CylinderMesh     # thicker at the top end (thighs, shins)
 static var _cyl_dn: CylinderMesh     # thicker at the bottom end (arms)
 static var _sph: SphereMesh
+static var _board_mesh: ArrayMesh
 static var _mats := {}
 
-static func mat(c: Color) -> StandardMaterial3D:
-	var k := c.to_html()
+static func mat(c: Color, rough := 0.55) -> StandardMaterial3D:
+	var k := "%s:%.2f" % [c.to_html(), rough]
 	if not _mats.has(k):
-		var m := StandardMaterial3D.new(); m.albedo_color = c; m.roughness = 0.6
+		var m := StandardMaterial3D.new(); m.albedo_color = c; m.roughness = rough; m.cull_mode = BaseMaterial3D.CULL_DISABLED
 		_mats[k] = m
 	return _mats[k]
 
 func _init(cols := {}, use_human := true, female := false, long_hair := false) -> void:
 	for k in cols: colors[k] = cols[k]
-	if _cyl == null:
-		_cyl = CylinderMesh.new(); _cyl.top_radius = 1; _cyl.bottom_radius = 1; _cyl.height = 1; _cyl.radial_segments = 10; _cyl.rings = 1
-		_sph = SphereMesh.new(); _sph.radius = 1; _sph.height = 2; _sph.radial_segments = 14; _sph.rings = 8
-		_cyl_up = CylinderMesh.new(); _cyl_up.top_radius = 1.0; _cyl_up.bottom_radius = 0.7; _cyl_up.height = 1; _cyl_up.radial_segments = 10; _cyl_up.rings = 1
-		_cyl_dn = CylinderMesh.new(); _cyl_dn.top_radius = 0.72; _cyl_dn.bottom_radius = 1.0; _cyl_dn.height = 1; _cyl_dn.radial_segments = 10; _cyl_dn.rings = 1
-	board = MeshInstance3D.new(); board.mesh = Surfer.board_mesh(colors.board, colors.rail); add_child(board)
-	for k in ["thB", "thF"]: _add(k, _cyl_up, colors.shorts)
-	for k in ["shB", "shF"]: _add(k, _cyl_up, colors.skin)
-	for k in ["faB", "faF"]: _add(k, _cyl_dn, colors.skin)
-	_add("neck", _cyl, colors.skin)
-	for k in ["uaB", "uaF"]: _add(k, _cyl_dn, colors.top)
-	_add("torso", _sph, colors.top)
-	for k in ["chest", "sB", "sF"]: _add(k, _sph, colors.top)
-	for k in ["pelvis", "kB", "kF"]: _add(k, _sph, colors.shorts)
-	for k in ["eB", "eF", "hB", "hF", "head", "ftB", "ftF"]: _add(k, _sph, colors.skin)
-	_add("hair", _sph, colors.hair)
+	if _board_mesh == null: _board_mesh = Surfer.build_board_mesh()
+	board = MeshInstance3D.new(); board.mesh = _board_mesh; add_child(board)
 	if use_human and ResourceLoader.exists(Human.SCENE):
 		human = Human.new(Human.SCENE_F if female else Human.SCENE, long_hair); add_child(human)
-		for p in parts.values(): (p as MeshInstance3D).visible = false
+	else:
+		if _cyl == null:
+			_cyl = CylinderMesh.new(); _cyl.top_radius = 1; _cyl.bottom_radius = 1; _cyl.height = 1; _cyl.radial_segments = 10; _cyl.rings = 1
+			_sph = SphereMesh.new(); _sph.radius = 1; _sph.height = 2; _sph.radial_segments = 14; _sph.rings = 8
+			_cyl_up = CylinderMesh.new(); _cyl_up.top_radius = 1.0; _cyl_up.bottom_radius = 0.7; _cyl_up.height = 1; _cyl_up.radial_segments = 10; _cyl_up.rings = 1
+			_cyl_dn = CylinderMesh.new(); _cyl_dn.top_radius = 0.72; _cyl_dn.bottom_radius = 1.0; _cyl_dn.height = 1; _cyl_dn.radial_segments = 10; _cyl_dn.rings = 1
+		for k in ["thB", "thF"]: _add(k, _cyl_up, colors.shorts)
+		for k in ["shB", "shF"]: _add(k, _cyl_up, colors.skin)
+		for k in ["faB", "faF"]: _add(k, _cyl_dn, colors.skin)
+		_add("neck", _cyl, colors.skin)
+		for k in ["uaB", "uaF"]: _add(k, _cyl_dn, colors.top)
+		_add("torso", _sph, colors.top)
+		for k in ["chest", "sB", "sF"]: _add(k, _sph, colors.top)
+		for k in ["pelvis", "kB", "kF"]: _add(k, _sph, colors.shorts)
+		for k in ["eB", "eF", "hB", "hF", "head", "ftB", "ftF"]: _add(k, _sph, colors.skin)
+		_add("hair", _sph, colors.hair)
+	set_palette(colors)
+
+func set_palette(cols: Dictionary) -> void:
+	for k in cols: colors[k] = cols[k]
+	board.set_surface_override_material(0, Surfer.mat(colors.board, 0.42))
+	board.set_surface_override_material(1, Surfer.mat(colors.rail, 0.48))
+	if human:
+		human.set_style(colors.top, colors.hair)
 
 func _add(k: String, m: Mesh, c: Color) -> void:
 	var mi := MeshInstance3D.new(); mi.mesh = m; mi.material_override = Surfer.mat(c); add_child(mi); parts[k] = mi
 
-static func board_mesh(top: Color, rail: Color) -> ArrayMesh:
+static func build_board_mesh() -> ArrayMesh:
 	var N := 20; var LB := 2.3; var BL := -1.05; var pts := PackedVector2Array()
 	var hw := func(l: float) -> float:
 		var q := clampf((l - BL) / LB, 0.0, 1.0)
@@ -61,27 +73,27 @@ static func board_mesh(top: Color, rail: Color) -> ArrayMesh:
 	for i in range(N, -1, -1):
 		var l := BL + LB * i / N; pts.append(Vector2(-hw.call(l), l))
 	var tri := Geometry2D.triangulate_polygon(pts)
-	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var th := 0.07
-	for s in [1, -1]:
-		st.set_color(top if s == 1 else rail.darkened(0.2))
-		for i in range(0, tri.size(), 3):
-			var ids := [tri[i], tri[i + 1], tri[i + 2]] if s == 1 else [tri[i], tri[i + 2], tri[i + 1]]
-			for id in ids:
-				var p: Vector2 = pts[id]; st.set_normal(Vector3(0, s, 0)); st.add_vertex(Vector3(p.x, th if s == 1 else 0.0, p.y))
-	st.set_color(rail)
+	var m := ArrayMesh.new()
+	# Surface 0: board deck
+	var st0 := SurfaceTool.new(); st0.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(0, tri.size(), 3):
+		for id in [tri[i], tri[i + 1], tri[i + 2]]:
+			var p: Vector2 = pts[id]; st0.set_normal(Vector3.UP); st0.add_vertex(Vector3(p.x, th, p.y))
+	st0.commit(m)
+	# Surface 1: bottom, rails and center stringer
+	var st1 := SurfaceTool.new(); st1.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(0, tri.size(), 3):
+		for id in [tri[i], tri[i + 2], tri[i + 1]]:
+			var p: Vector2 = pts[id]; st1.set_normal(Vector3.DOWN); st1.add_vertex(Vector3(p.x, 0.0, p.y))
 	for i in pts.size():
 		var a := pts[i]; var b := pts[(i + 1) % pts.size()]
 		var n := Vector3(b.y - a.y, 0, -(b.x - a.x)).normalized()
 		for v in [Vector3(a.x, 0, a.y), Vector3(b.x, 0, b.y), Vector3(b.x, th, b.y), Vector3(a.x, 0, a.y), Vector3(b.x, th, b.y), Vector3(a.x, th, a.y)]:
-			st.set_normal(n); st.add_vertex(v)
-	# stringer
-	st.set_color(rail)
+			st1.set_normal(n); st1.add_vertex(v)
 	for v in [Vector3(-0.012, th + 0.003, BL + 0.1), Vector3(0.012, th + 0.003, BL + 0.1), Vector3(0.012, th + 0.003, BL + LB - 0.08), Vector3(-0.012, th + 0.003, BL + 0.1), Vector3(0.012, th + 0.003, BL + LB - 0.08), Vector3(-0.012, th + 0.003, BL + LB - 0.08)]:
-		st.set_normal(Vector3.UP); st.add_vertex(v)
-	var m := st.commit()
-	var bm := StandardMaterial3D.new(); bm.vertex_color_use_as_albedo = true; bm.roughness = 0.45; bm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.surface_set_material(0, bm)
+		st1.set_normal(Vector3.UP); st1.add_vertex(v)
+	st1.commit(m)
 	return m
 
 func _limb(k: String, a: Vector3, b: Vector3, r: float) -> void:
@@ -137,12 +149,15 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 		else:
 			# a swinging slap with the front arm
 			J.Ef = J.Ef.lerp(at.call(J.Sf, 0.2, 0.25, 0.45), kick); J.Wf = J.Wf.lerp(at.call(J.Sf, 0.35, 0.1, 0.95), kick)
-	if tube:
-		J.Eb = at.call(J.Sb, -0.08, -0.22, 0.05) - n * 0.3 * G; J.Wb = at.call(J.Sb, -0.2, -0.55, 0.05) - n * 0.75 * G
-	else:
-		# back hand: relaxed behind when gliding, raised for balance in turns
-		J.Wb = at.call(J.Sb, -0.42 * wg - 0.3 * wd - 0.5 * wu + nr.x, -0.42 * wg + 0.22 * wd + 0.38 * wu + nr.y, 0.32 * wg + 0.5 * wd + 0.2 * wu + nr.z)
-		J.Eb = J.Sb.lerp(J.Wb, 0.5) + ch * 0.1 * G - upv * 0.08 * G
+	# back hand: relaxed behind when gliding, raised for balance in turns, or dragging the wall when stalling / inside the tube
+	var free_wb: Vector3 = at.call(J.Sb, -0.42 * wg - 0.3 * wd - 0.5 * wu + nr.x, -0.42 * wg + 0.22 * wd + 0.38 * wu + nr.y, 0.32 * wg + 0.5 * wd + 0.2 * wu + nr.z)
+	var free_eb: Vector3 = J.Sb.lerp(free_wb, 0.5) + ch * 0.1 * G - upv * 0.08 * G
+	var wall_eb: Vector3 = at.call(J.Sb, -0.08, -0.22, 0.05) - n * 0.3 * G
+	var wall_wb: Vector3 = at.call(J.Sb, -0.2, -0.55, 0.05) - n * 0.75 * G
+	wall_touch = clampf(maxf(1.0 if tube else 0.0, float(mv.get("stall", 0.0))), 0.0, 1.0)
+	J.Eb = free_eb.lerp(wall_eb, wall_touch)
+	J.Wb = free_wb.lerp(wall_wb, wall_touch)
+	drag_hand = J.Wb
 	if pad > 0.0:
 		var lie := func(a: float, b: float, cc: float) -> Vector3: return B2 + f * a * G + nb * b * G + sd * cc * G
 		# a real crawl stroke: the hand enters far ahead outside the rail, pulls deep along the rail
@@ -173,6 +188,9 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 			K.Wb = K.Wb.lerp(lie.call(0.5, 0.06, 0.2), push); K.Wf = K.Wf.lerp(lie.call(0.5, 0.06, -0.2), push)
 			K.Eb = K.Sb.lerp(K.Wb, 0.5) + sd * 0.1 * G; K.Ef = K.Sf.lerp(K.Wf, 0.5) - sd * 0.1 * G
 		for k in J: J[k] = J[k].lerp(K[k], pad)
+	if human:
+		human.apply(J, f, upv, ch, G, pad, nb, tt, lift)
+		return
 	var R := 0.075 * G
 	_limb("shB", J.Fb, J.Kb, R * 0.95); _limb("shF", J.Ff, J.Kf, R * 0.95); _limb("thB", J.Kb, J.Hb, R * 1.25); _limb("thF", J.Kf, J.Hf, R * 1.25)
 	_ball("kB", J.Kb, Vector3.ONE * R * 1.2); _ball("kF", J.Kf, Vector3.ONE * R * 1.2); _ball("pelvis", J.Hm, Vector3(0.19, 0.13, 0.19) * G)
@@ -185,9 +203,6 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 	_limb("uaB", J.Sb, J.Eb, R * 0.85); _limb("uaF", J.Sf, J.Ef, R * 0.85); _limb("faB", J.Eb, J.Wb, R * 0.75); _limb("faF", J.Ef, J.Wf, R * 0.75)
 	_ball("eB", J.Eb, Vector3.ONE * R * 0.8); _ball("eF", J.Ef, Vector3.ONE * R * 0.8); _ball("hB", J.Wb, Vector3.ONE * R * 0.95); _ball("hF", J.Wf, Vector3.ONE * R * 0.95)
 	_limb("neck", J.Sm, J.Nk, R * 0.8); _ball("head", J.Hd, Vector3.ONE * 0.12 * G); _ball("hair", J.Hd + (J.Hd - J.Sm).normalized() * 0.03 * G - f * 0.03 * G, Vector3.ONE * 0.115 * G)
-	if human:
-		human.apply(J, f, upv, ch, G, pad, nb, tt, lift)
-		return
 	for k in ["ftB", "ftF"]:
 		var F: Vector3 = J.Fb if k == "ftB" else J.Ff
 		(parts[k] as MeshInstance3D).transform = Transform3D(Basis(f, nb, sd) * Basis.from_scale(Vector3(0.05, 0.035, 0.14) * G), F)

@@ -15,17 +15,18 @@ https://vbcarvalho.github.io/wavemaker/ (built automatically on every push to `m
 
 ## How it plays
 
-A tour at Pipeline: **Ronda 1 → Ronda 2 → Meias-finais → Final**. Each heat has 3 waves against two rivals; your two best scores count, like pro surfing. Finish in the top two to advance, win the final to be champion. Each heat also has a **mission** picked by the director from what you do least (+1.0 on the heat total).
+Two iconic tour stops — **Pipeline (Hawaii)** and **Nazaré (Praia do Norte, Portugal)** — each running **Ronda 1 → Ronda 2 → Meias-finais → Final**. Customise your surfer (name, male/female model, hair, jersey and surfboard) live in 3D before paddling out. Each heat has 3 waves against two rivals; your two best scores count, like pro surfing. Finish in the top two to advance, win the final to be champion. Each heat also has a **mission** picked by the director from what you do least (+1.0 on the heat total).
 
 Each wave is judged by five judges (highest and lowest dropped) from the manoeuvres you did: variety, difficulty and chaining raise the score; repeating the same move pays less; falls and interference cost points.
 
 ## Controls
 
 - **Paddle**: while the wave forms, tap quickly when the marker reaches the green zone (Space on a keyboard).
-- **Ride**: drag down the face to gain speed, up to climb.
-- **Bottom turn**: turn up hard at the bottom. **Cutback**: turn back down mid-face at speed. **Batida**: turn down right at the lip. **Floater**: ride over a closing section near the crest. **Tube**: stay by the wall when the foam is close.
-- **Aerial**: let go near the crest (E). Flick sideways as you let go for a **360** (R).
-- **Strike** (quick tap or the button): kick sharks and orcas, or shove other surfers out of your way. The judges and the locals notice.
+- **Ride**: drag down the face to gain speed, up to climb (`↑`/`↓` or `W`/`S`; `→`/`D` projects down the line).
+- **Bottom turn**: turn up at the bottom. **Cutback**: turn back down mid-face at speed. **Batida**: snap down right at the lip. **Floater**: plane along the crest for a beat, then drop back down. **Tube**: hold high on the wall (or press `←`/`A` / pull back) to drag your hand, stall into the barrel, and drop down before it closes.
+- **Aerial**: climb with speed and let go near the crest (`E` or `Shift`), or flick sideways as you let go for a **360** (`R` or `Ctrl`).
+- **Strike** (quick tap, button, or `Space`): kick sharks and orcas, or shove other surfers out of your way. The judges and the locals notice.
+- **Pause & Audio**: `P` or `Esc` (or top HUD button) pauses the wave; `M` (or top HUD button) toggles mute.
 
 ## The director's camera
 
@@ -41,8 +42,10 @@ The director also directs the camera: side shot while riding, close for the take
 - `scripts/game.gd`: the rules: tour and heats, judging, manoeuvres, missions, phases, steering, the chasing foam, hazards, the director, reputation
 - `scripts/hud.gd`: score, goal, combo, announcements, paddling panel, strike button, hazard arrows
 - `scripts/creatures.gd`: sharks, orcas and dolphins
-- `scripts/human.gd`: real human models posed every frame with inverse kinematics
-- `assets/surfer`, `assets/surfer_f`: Quaternius Universal Base Characters (CC0), textures scaled to 1024 px
+- `scripts/human.gd`: real human models posed every frame with inverse kinematics, hair and competition jerseys
+- `scripts/sound.gd`: procedural ocean, chasing-foam spatial audio, barrel low-pass filter and arcade SFX
+- `scripts/scenery.gd`: Pipeline (Ehukai bay, Koolau ridges, coconut palms) and Nazaré (Promontório do Sítio, Forte de São Miguel Arcanjo & Red Lighthouse)
+- `assets/surfer`, `assets/surfer_f`: Quaternius Universal Base Characters (CC0), WebP + mipmaps optimized for WebGL
 
 ## The director
 
@@ -58,4 +61,4 @@ Playable tour: heats, judges, manoeuvres, missions, director with camera shots a
 xvfb-run -a godot --path . --rendering-driver opengl3 --resolution 360x640 -- --shot=/tmp/shot.png --frames=300 --auto=mix
 ```
 
-`--auto` plays by itself (`mix`, `down`, `crest`, `tube`, `air`, `golpe`, `push`, `judge`, `wipe`, `hazards`); `--when=` picks the moment (`golpe:0.5`, `replay:60`, `judges:0`…); `--cam=N` picks a camera preset.
+`--auto` plays by itself (`mix`, `down`, `crest`, `floater`, `tube`, `air`, `golpe`, `push`, `judge`, `wipe`, `hazards`); `--when=` picks the moment (`golpe:0.5`, `replay:60`, `judges:0`…); `--cam=N` picks a camera preset.
