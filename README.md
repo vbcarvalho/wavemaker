@@ -2,11 +2,12 @@
 
 A surf game where the wave adapts to the player. A director (the *wavemaker*) watches how you ride and shapes each wave so you stay in flow: never bored, never overwhelmed.
 
-Built with **Godot 4.3** (GL Compatibility renderer, so it runs on desktop, iPad and the web).
+Built with **Godot 4.3** (GL Compatibility renderer, so it runs on desktop, Android, iPad and the web — native `1280×720` Sensor Landscape with automatic portrait fallback on mobile web).
 
-## Play in the browser
+## Play in the browser or on Android
 
-https://vbcarvalho.github.io/wavemaker/ (built automatically on every push to `main`, see `.github/workflows/web.yml`).
+- **Web**: https://vbcarvalho.github.io/wavemaker/ (built automatically on every push to `main`, see `.github/workflows/web.yml`).
+- **Android APK**: https://github.com/vbcarvalho/wavemaker/releases/download/android-latest/wavemaker.apk (signed `arm64-v8a` + `armeabi-v7a` Sensor Landscape APK built automatically on every push to `main`, see `.github/workflows/android.yml`).
 
 ## Open it
 
@@ -24,8 +25,8 @@ Each wave is judged by five judges (highest and lowest dropped) from the manoeuv
 - **Paddle**: while the wave forms, tap quickly when the marker reaches the green zone (Space on a keyboard).
 - **Ride**: drag down the face to gain speed, up to climb (`↑`/`↓` or `W`/`S`; `→`/`D` projects down the line).
 - **Bottom turn**: turn up at the bottom. **Cutback**: turn back down mid-face at speed. **Batida**: snap down right at the lip. **Floater**: plane along the crest for a beat, then drop back down. **Tube**: hold high on the wall (or press `←`/`A` / pull back) to drag your hand, stall into the barrel, and drop down before it closes.
-- **Aerial**: climb with speed and let go near the crest (`E` or `Shift`), or flick sideways as you let go for a **360** (`R` or `Ctrl`).
-- **Strike** (quick tap, button, or `Space`): kick sharks and orcas, or shove other surfers out of your way. The judges and the locals notice.
+- **Aerial**: climb with speed and tap **Aéreo** (or drag across **Aéreo** for a **360**!), or let go near the crest / flick sideways (`E` or `Shift` for Aerial, `R` or `Ctrl` for 360 on a keyboard).
+- **Strike** (**Golpe** button, quick tap, or `Space`): kick sharks and orcas, or shove other surfers out of your way. Multi-touch lets your left thumb keep steering while your right thumb triggers **Aéreo** or **Golpe**, with tactile haptic pulses on mobile.
 - **Pause & Audio**: `P` or `Esc` (or top HUD button) pauses the wave; `M` (or top HUD button) toggles mute.
 
 ## The director's camera

@@ -357,9 +357,9 @@ const MISSIONS := [
 		"how": "Encosta-te à parte alta da parede para travar e entrar no tubo, e desce antes que feche.",
 		"how_kb": "Segura ←/A (ou fica alto na parede) para travar e entrar no tubo, e desce (↓/S) antes que feche."},
 	{"id": "aereo", "k": "aereo_any", "n": 2, "txt": "Faz %d aéreos", "why": "Ainda fazes poucos aéreos.",
-		"how": "Desce para ganhar velocidade, sobe à crista e larga o dedo.", "how_kb": "Desce para ganhar velocidade, sobe à crista (↑/W) e carrega em E."},
+		"how": "Desce para ganhar velocidade, sobe à crista e toca em Aéreo (ou larga o dedo).", "how_kb": "Desce para ganhar velocidade, sobe à crista (↑/W) e carrega em E."},
 	{"id": "aereo360", "k": "aereo360", "n": 1, "txt": "Faz %d aéreo 360", "why": "Já sabes voar. Agora roda.",
-		"how": "Com balanço máximo, sobe à crista e desliza para o lado ao largar.", "how_kb": "Com balanço máximo, sobe à crista (↑/W) e carrega em R."},
+		"how": "Com balanço máximo, sobe à crista e arrasta no botão Aéreo (ou desliza ao largar).", "how_kb": "Com balanço máximo, sobe à crista (↑/W) e carrega em R."},
 	{"id": "chain", "k": "chain", "n": 4, "txt": "Encadeia %d manobras seguidas", "why": "As tuas manobras estão soltas. Os juízes querem fluidez.",
 		"how": "Faz a manobra seguinte menos de 3 s depois da anterior.", "how_kb": "Faz a manobra seguinte menos de 3 s depois da anterior."},
 	{"id": "nota", "k": "nota", "n": 7, "txt": "Consegue uma onda de %d pontos ou mais", "why": "Hora de uma onda completa.",
@@ -813,7 +813,7 @@ func coach_hint(kb: bool) -> String:
 	if int(tot.man.get("bottom", 0)) == 0:
 		return "Desce a onda (↓ ou S) para ganhar velocidade e vira no fundo" if kb else "Arrasta para baixo para ganhar velocidade e vira para cima no fundo"
 	if int(tot.man.get("batida", 0)) + int(tot.man.get("floater", 0)) + int(tot.airs) == 0:
-		return "Sobe à crista (↑/W): vira logo (batida), plana (floater) ou E/R (aéreo)" if kb else "Sobe à crista: puxa já para baixo (batida) ou larga com velocidade (aéreo)"
+		return "Sobe à crista (↑/W): vira logo (batida), plana (floater) ou E/R (aéreo)" if kb else "Sobe à crista: puxa já para baixo (batida) ou toca em Aéreo com velocidade"
 	if tot.tube_t < 0.5 and wt > 7.0:
 		return "Tubo: segura ← ou A (ou fica alto na parede) e desce antes de fechar" if kb else "Tubo: mantém-te alto na parede (ou puxa para trás) e desce antes de fechar"
 	return ""
