@@ -9,8 +9,8 @@ uniform float lipk = 1.0;      // 0..1 how much the lip throws
 uniform float brkk = 1.0;      // 0..1 how much has broken behind the curl
 uniform float zf = -4.0;       // Z of the curl / foam front
 uniform int part = 0;          // 0 face+lip, 1 back of the wave, 2 flat ocean
-uniform float scroll = 0.0;    // water moving past the surfer
-uniform float tim = 0.0;
+uniform highp float scroll = 0.0;    // water moving past the surfer
+uniform highp float tim = 0.0;
 uniform vec3 sun = vec3(-0.55, 0.42, 0.72);
 uniform vec3 sky_top : source_color = vec3(0.30, 0.56, 0.82);
 uniform vec3 sky_hor : source_color = vec3(0.80, 0.89, 0.93);
@@ -20,7 +20,7 @@ uniform vec3 mid_col : source_color = vec3(0.02, 0.40, 0.56);
 uniform vec3 top_col : source_color = vec3(0.08, 0.66, 0.72);
 uniform vec3 glow_col : source_color = vec3(0.22, 0.88, 0.80);
 
-varying vec3 wp;
+varying highp vec3 wp;
 varying vec3 attr; // x lipness, y foam, z tube shade
 
 float hgt(float X, float A){ return X >= XW ? 0.0 : HW * A * pow(1.0 - max(X, 0.0) / XW, 4.5); }
@@ -77,21 +77,32 @@ void vertex(){
 	}
 }
 
-float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
-	return mix(mix(h2(i), h2(i + vec2(1,0)), f.x), mix(h2(i + vec2(0,1)), h2(i + vec2(1,1)), f.x), f.y); }
-float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++){ s += a * vn(p); p *= 2.03; a *= 0.5; } return s; }
+highp float h2(highp vec2 p){
+	highp vec2 m = mod(p, 289.0);
+	return fract(sin(dot(m, vec2(127.1, 311.7))) * 43758.5453);
+}
+highp float vn(highp vec2 p){
+	highp vec2 i = floor(p), f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+highp float fbm(highp vec2 p){
+	highp float s = 0.0, a = 0.5;
+	for (int i = 0; i < 4; i++){ s += a * vn(p); p *= 2.03; a *= 0.5; }
+	return s;
+}
 vec3 skyc(vec3 d){ float t = clamp(d.y, 0.0, 1.0); return mix(sky_hor, sky_top, pow(t, 0.55)); }
 
 void fragment(){
-	vec3 cam = (INV_VIEW_MATRIX * vec4(0,0,0,1)).xyz;
-	vec3 n = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	highp vec3 cam = (INV_VIEW_MATRIX * vec4(0,0,0,1)).xyz;
+	highp vec3 n = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	if (part == 2) n = vec3(0,1,0);
-	vec3 v = normalize(cam - wp);
+	highp vec3 v = normalize(cam - wp);
 	float ins = 0.0; if (dot(n, v) < 0.0) { n = -n; ins = 1.0; }
-	float dist = length(cam - wp), det = 1.0 - smoothstep(35.0, 140.0, dist);
-	vec2 q = vec2(wp.x * 1.1 + wp.y * 0.6, (wp.z + scroll) * 0.42);
-	float e = 0.12, b0 = fbm(q), bx = fbm(q + vec2(e, 0)), bz = fbm(q + vec2(0, e));
+	highp float dist = length(cam - wp);
+	float det = 1.0 - smoothstep(35.0, 140.0, dist);
+	highp vec2 q = vec2(wp.x * 1.1 + wp.y * 0.6, (wp.z + scroll) * 0.42);
+	highp float e = 0.12, b0 = fbm(q), bx = fbm(q + vec2(e, 0.0)), bz = fbm(q + vec2(0.0, e));
 	float rough = mix(0.55, 1.3, smoothstep(2.0, 0.2, wp.y)); n = normalize(n + vec3(b0 - bx, 0.0, b0 - bz) * rough * det);
 	float ndv = max(dot(n, v), 0.0), F = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
 	vec3 refl = skyc(reflect(-v, n));
@@ -103,13 +114,13 @@ void fragment(){
 	col *= 1.0 - 0.45 * ins;
 	col *= 1.0 - 0.55 * attr.z;
 	col = mix(col, refl, F * 0.8);
-	vec3 hv = normalize(sn + v); col += vec3(1.0, 0.96, 0.88) * pow(max(dot(n, hv), 0.0), 160.0) * 1.4 * det;
+	highp vec3 hv = normalize(sn + v); col += vec3(1.0, 0.96, 0.88) * pow(max(dot(n, hv), 0.0), 160.0) * 1.4 * det;
 	float str = smoothstep(0.66, 0.74, vn(vec2(wp.x * 5.0, (wp.z + scroll) * 0.22))) * det * (1.0 - step(0.5, attr.y));
 	col += vec3(0.07, 0.1, 0.1) * str;
-	float lane = wp.x * 2.6 + fbm(vec2(wp.x * 0.7, (wp.z + scroll) * 0.08)) * 3.5 + wp.y * 0.4;
+	highp float lane = wp.x * 2.6 + fbm(vec2(wp.x * 0.7, (wp.z + scroll) * 0.08)) * 3.5 + wp.y * 0.4;
 	float lines = smoothstep(0.86, 0.97, sin(lane * 3.14159)) * smoothstep(0.08, 0.45, hr) * (1.0 - smoothstep(0.85, 1.05, hr)) * det;
 	col = mix(col, vec3(0.86, 0.95, 0.96), lines * 0.28 * (1.0 - attr.z) * (1.0 - smoothstep(0.2, 0.5, attr.x)));
-	float fnz = fbm(vec2(wp.x * 2.1 + tim * 0.25, (wp.z + scroll) * 1.3 + wp.y * 1.4 - tim * 0.7));
+	highp float fnz = fbm(vec2(wp.x * 2.1 + tim * 0.25, (wp.z + scroll) * 1.3 + wp.y * 1.4 - tim * 0.7));
 	float fm = smoothstep(0.42, 0.6, attr.y + (fnz - 0.5) * 0.75);
 	vec3 fc = vec3(0.92, 0.96, 0.98) * (0.78 + 0.22 * max(dot(n, sn), 0.0) + 0.12 * fnz);
 	col = mix(col, fc, fm);
