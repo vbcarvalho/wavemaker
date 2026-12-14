@@ -116,6 +116,7 @@ func _ready() -> void:
 		if a.begins_with("--auto="): autoplay = a.substr(7)
 		if a.begins_with("--spot="): g.set_spot(a.substr(7))
 		if a.begins_with("--cam="): cam_mode = a.substr(6)
+		if a.begins_with("--style="): g.profile.style = int(a.substr(8)); _rebuild_player_surfer()
 		if a.begins_with("--when="): shot_when = a.substr(7)
 		if a.begins_with("--wipe="): wipe_kind = a.substr(7)
 		if a.begins_with("--closeup="):
@@ -154,6 +155,8 @@ func _apply_spot() -> void:
 		var sm := m as ShaderMaterial
 		sm.set_shader_parameter("HW", Wave.HW)
 		sm.set_shader_parameter("XW", Wave.XW)
+		sm.set_shader_parameter("exp_p", Wave.exp_p)
+		sm.set_shader_parameter("zdir", Wave.dir)
 		sm.set_shader_parameter("sky_top", pal.sky_top)
 		sm.set_shader_parameter("sky_hor", pal.sky_hor)
 		sm.set_shader_parameter("fog_col", pal.fog_col)
@@ -576,10 +579,10 @@ func _trigger_air(spin: bool) -> void:
 func _touch_axes(X0: float) -> Dictionary:
 	if shot == "pov":
 		var vh := maxf(get_viewport().get_visible_rect().size.y, 420.0)
-		return {"u": Vector2(-0.24, 0.97).normalized(), "bd": Vector2(-1.0, 0.0), "ppu": vh / (Wave.XW * 0.92)}
+		return {"u": Vector2(-0.24 * Wave.dir, 0.97).normalized(), "bd": Vector2(Wave.dir, 0.0), "ppu": vh / (Wave.XW * 0.92)}
 	var a := cam.unproject_position(Wave.point(X0 - 0.3)); var b := cam.unproject_position(Wave.point(X0 + 0.9))
 	var d := b - a; var L := maxf(d.length(), 1.0)
-	var z0 := cam.unproject_position(Wave.point(X0, 0.0)); var zb := cam.unproject_position(Wave.point(X0, -2.0))
+	var z0 := cam.unproject_position(Wave.point(X0, 0.0)); var zb := cam.unproject_position(Wave.point(X0, -2.0 * Wave.dir))
 	var bd := zb - z0; var bL := maxf(bd.length(), 1.0)
 	return {"u": d / L, "bd": bd / bL, "ppu": L / 1.2}
 
@@ -765,10 +768,10 @@ func _replay_step(dt: float) -> void:
 
 # ---------------------------------------------------------------- drawing
 func _render(dt: float) -> void:
-	Wave.hk = V.hk; Wave.lipk = V.lipk; Wave.brkk = V.brkk; Wave.zf = -V.gap * 0.02
+	Wave.hk = V.hk; Wave.lipk = V.lipk; Wave.brkk = V.brkk; Wave.zf = -V.gap * 0.02 * Wave.dir
 	var s: Dictionary = V.s
-	if V.ph != "forma": scroll += s.spd * dt * Game.ZF
-	else: scroll += 2.0 * dt
+	if V.ph != "forma": scroll += s.spd * dt * Game.ZF * Wave.dir
+	else: scroll += 2.0 * dt * Wave.dir
 	if scenery: scenery.update_scroll(scroll, t)
 	for m in water_mats:
 		m.set_shader_parameter("tim", t); m.set_shader_parameter("zf", Wave.zf); m.set_shader_parameter("scroll", scroll)
@@ -826,6 +829,8 @@ func _render(dt: float) -> void:
 	var sideways := -1.0 if s.vx > 0.0 else 1.0
 	if V.ph != "forma" and air <= 0.0 and not wiping and surfer.wall_touch > 0.35:
 		foam.hand_spray(surfer.drag_hand, surfer.up * 1.2 - surfer.fwd * 1.8, 2 if surfer.wall_touch > 0.7 else 1)
+	if fp_now and V.ph == "ride":
+		foam.pov_chasing_spray(t, surfer.base, surfer.fwd, surfer.up, float(V.gap))
 	foam.rail_spray(dt, emit, surfer.base - surfer.fwd * 1.0 * Surfer.G + surfer.side * sideways * 0.3 * Surfer.G,
 		surfer.side * sideways * (1.5 + turn * 9.0) + surfer.up * (1.5 + turn * 8.0), spray_col)
 	foam.finish()
@@ -843,6 +848,7 @@ func _splash_once(id, kp: float, at_k: float, p: Vector3, n: int) -> void:
 func _hazards() -> void:
 	var seen := {}
 	var oseen := {}
+	var dr := Wave.dir
 	for o in V.ob:
 		var X := Game.X(o.x); var Z := Game.Z(o.y)
 		var kp: float = clampf(1.0 - o.ko / 1.6, 0.0, 1.0) if o.ko >= 0.0 else 0.0   # 0..1 through the knock-out
@@ -853,12 +859,12 @@ func _hazards() -> void:
 				if kp > 0.0:
 					# kicked: launched out of the water, spinning, then a splash
 					var up := 4.2 * sin(PI * minf(kp * 1.3, 1.0))
-					Creatures.on_surface(n, X + kp * 3.0, Z + kp * 1.5, -0.25 + up - maxf(0.0, kp - 0.77) * 6.0, yaw + kp * 5.0, kp * TAU * 1.5, kp * 4.0)
-					_splash_once(o.id, kp, 0.77, Wave.point(X + 2.3, Z + 1.2), 60)
+					Creatures.on_surface(n, X + kp * 3.0, Z + kp * 1.5 * dr, -0.25 + up - maxf(0.0, kp - 0.77) * 6.0, yaw + kp * 5.0, kp * TAU * 1.5, kp * 4.0)
+					_splash_once(o.id, kp, 0.77, Wave.point(X + 2.3, Z + 1.2 * dr), 60)
 				else:
 					Creatures.on_surface(n, X, Z, -0.25, yaw); Creatures.swim(n, t, o.ph, 1.0)
 					for i in 6:
-						var p := fposmod(t * 1.6 + i / 6.0, 1.0); foam.add(Vector3(X + sin(yaw) * 0.3, Wave.h(X, Z) + 0.06, Z + 0.35 - p * 1.8), 0.3 + p * 0.6, 0.55 * (1.0 - p))
+						var p := fposmod(t * 1.6 + i / 6.0, 1.0); foam.add(Vector3(X + sin(yaw) * 0.3, Wave.h(X, Z) + 0.06, Z + (0.35 - p * 1.8) * dr), 0.3 + p * 0.6, 0.55 * (1.0 - p))
 			"orca":
 				var n := _node(o.id, func() -> Node3D:
 					var k := Creatures.orca()
@@ -882,7 +888,7 @@ func _hazards() -> void:
 					Creatures.on_surface(n, X, Z, -0.7 + 0.42 * sf, o.vx * 0.01, 0.0, cos(o.t * 1.5 + o.ph) * 0.12 * sf)
 					if sf > 0.9:
 						for i in 8:
-							var p := fposmod(t * 2.0 + i / 8.0, 1.0); foam.add(Vector3(X + 0.2, Wave.h(X, Z) + 0.6 + p * 2.2, Z + 2.2), 0.4 + p * 0.9, 0.6 * (1.0 - p))
+							var p := fposmod(t * 2.0 + i / 8.0, 1.0); foam.add(Vector3(X + 0.2, Wave.h(X, Z) + 0.6 + p * 2.2, Z + 2.2 * dr), 0.4 + p * 0.9, 0.6 * (1.0 - p))
 			"surfista":
 				oseen[o.id] = true
 				if not others.has(o.id):
@@ -907,7 +913,7 @@ func _hazards() -> void:
 		for i in 2:
 			var key := "esc%d" % i; seen[key] = true
 			var n := _node(key, Creatures.dolphin); var ph := t * 3.2 + i * 2.1; var sg := 1.0 if i else -1.0
-			Creatures.on_surface(n, maxf(0.3, Game.X(V.s.x) + sg * 2.3), -1.2 if i else 1.0, sin(ph) * 0.9 - 0.3, 0.0, 0.0, cos(ph) * 0.55); Creatures.swim(n, t, i, 1.0)
+			Creatures.on_surface(n, maxf(0.3, Game.X(V.s.x) + sg * 2.3), (-1.2 if i else 1.0) * dr, sin(ph) * 0.9 - 0.3, 0.0, 0.0, cos(ph) * 0.55); Creatures.swim(n, t, i, 1.0)
 	for k in pool.keys():
 		if not seen.has(k): pool[k].queue_free(); pool.erase(k)
 
@@ -945,11 +951,12 @@ func _camera(X0: float, dt: float, pad := 0.0, s := {}) -> void:
 			touch.p = touch.last; touch.sx = g.s.x; touch.u = ax.u; touch.bd = ax.bd; touch.ppu = ax.ppu
 	shot_t += dt
 	if shot == "pov" and not customizing and closeup == Vector3.ZERO:
+		var dr := Wave.dir
 		var n := Wave.normal(X0, 0.0); var hp := Wave.slope(X0, 0.0)
 		var va := float(s.get("ang", 0.0)) * 0.8 - 0.15
 		if V.ph == "forma": va = PI * 0.5
 		elif V.ph == "drop": va = lerp_angle(PI * 0.5, float(s.get("ang", 0.0)) * 0.8 - 0.15, smoothstep(0.3, 1.2, float(V.get("ph_t", 0.0))))
-		var rf := Vector3(sin(va), hp * sin(va), cos(va)).normalized()
+		var rf := Vector3(sin(va), hp * sin(va), cos(va) * dr).normalized()
 		var air_t := float(s.get("air", 0.0))
 		if air_t > 0.0 and bool(s.get("air360", false)):
 			var rsd := n.cross(rf).normalized()
@@ -959,6 +966,11 @@ func _camera(X0: float, dt: float, pad := 0.0, s := {}) -> void:
 		var h_eye := lerpf(0.96, 0.50, pad) * Surfer.G
 		var f_off := lerpf(-0.08, 0.18, pad) * Surfer.G
 		var p_want := surfer.base + p_up * h_eye + rf * f_off
+		# Physical hydro-turbulence camera rumble as the roaring whitewater closes in behind you
+		var gp := float(V.get("gap", 240.0))
+		if V.ph == "ride" and gp < 68.0:
+			var shk := pow(clampf((68.0 - gp) / 48.0, 0.0, 1.0), 1.5) * 0.055
+			p_want += p_up * sin(t * 49.0) * shk + p_up.cross(rf) * cos(t * 63.0) * shk * 0.8
 		var pitch_dn := lerpf(0.24, 0.12, pad) + (0.08 if air_t > 0.0 else 0.0)
 		var want_dir := (rf - p_up * pitch_dn).normalized()
 		if prev_shot != "pov" or pov_dir == Vector3.ZERO:
@@ -971,6 +983,7 @@ func _camera(X0: float, dt: float, pad := 0.0, s := {}) -> void:
 		cam.look_at_from_position(cam_pos, cam_look, pov_up_s)
 		return
 	cam.fov = lerpf(cam.fov, 60.0, minf(1.0, dt * 10.0) if prev_shot != "pov" else 1.0)
+	var dr3 := Wave.dir
 	var target: Array = SHOTS[shot]
 	var rate := 2.2
 	if shot == "aereo": rate = 3.5
@@ -978,13 +991,13 @@ func _camera(X0: float, dt: float, pad := 0.0, s := {}) -> void:
 	for i in 5: cam_p[i] = lerpf(cam_p[i], target[i], minf(1.0, dt * rate))
 	var sp := Wave.point(X0)
 	var cp := cam_p
-	var ws := lerpf(1.0, Wave.HW / 11.0, 0.45) if shot in ["lateral", "drone", "wipe"] else 1.0
+	var ws := lerpf(1.0, Wave.HW / 11.0, 0.56) if shot in ["lateral", "drone", "wipe", "close"] else 1.0
 	if shot == "replay":
 		# slow orbit around the surfer for replays
 		var a := -0.9 + shot_t * 0.3
 		cp = [9.0 + 1.5 * cos(a), 3.0, 8.0 * sin(a), -0.5, 0.0]
-	var want := Vector3(sp.x + cp[0] * ws, sp.y * 0.5 + cp[1] * ws, cp[2] * ws)
-	var look := Vector3(sp.x + cp[3], sp.y * 0.6 + 0.6, cp[4])
+	var want := Vector3(sp.x + cp[0] * ws, sp.y * 0.5 + cp[1] * ws, cp[2] * ws * dr3)
+	var look := Vector3(sp.x + cp[3], sp.y * 0.6 + 0.6, cp[4] * dr3)
 	if customizing:
 		var ca := t * 0.45
 		if _is_landscape():
@@ -1002,7 +1015,7 @@ func _camera(X0: float, dt: float, pad := 0.0, s := {}) -> void:
 		# frame the surfer and what was hit, with room above for it to fly
 		var mid := sp.lerp(golpe_at, 0.5) + Vector3(0, 1.8, 0)
 		var sep := sp.distance_to(golpe_at)
-		look = mid; want = mid + Vector3(8.0 + sep, 2.0, 6.0 + sep * 0.5)
+		look = mid; want = mid + Vector3(8.0 + sep, 2.0, (6.0 + sep * 0.5) * dr3)
 	if closeup != Vector3.ZERO:
 		want = surfer.base + closeup; look = surfer.base + Vector3(0, 0.55 if closeup_look_y == 0.0 else closeup_look_y, 0); cam_pos = want; cam_look = look
 	if cam_pos == Vector3.ZERO or prev_shot == "pov":

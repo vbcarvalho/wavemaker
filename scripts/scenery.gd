@@ -38,7 +38,7 @@ func _ready() -> void:
 	_build_outer_headland(pipe_grp, haze_mat, Color("#3a5f68"), Color("#274954"), 38.0)
 	_build_palms(pipe_grp, haze_mat)
 
-	naz_grp = Node3D.new(); naz_grp.visible = false; add_child(naz_grp)
+	naz_grp = Node3D.new(); naz_grp.visible = false; naz_grp.scale = Vector3(1.0, 1.0, -1.0); add_child(naz_grp)
 	_build_nazare_promontory(naz_grp, haze_mat)
 	_build_nazare_fort(naz_grp, haze_mat)
 	_build_outer_headland(naz_grp, haze_mat, Color("#3f4c56"), Color("#2c3842"), 24.0)
@@ -324,10 +324,11 @@ func _build_buoys() -> void:
 		add_child(root); buoys.append(root)
 
 func update_scroll(scroll_z: float, t: float) -> void:
+	var dr := Wave.dir
 	for i in buoys.size():
 		var cfg: Dictionary = buoy_cfg[i]
 		var x: float = cfg.x
-		var z := fposmod(float(cfg.z0) - scroll_z * 0.85 + 65.0, 130.0) - 55.0
+		var z := (fposmod(float(cfg.z0) - absf(scroll_z) * 0.85 + 65.0, 130.0) - 55.0) * dr
 		var y := Wave.h(maxf(0.0, x), z) if x >= 0.0 else (Wave.HW * Wave.amp(z) * exp(-pow(-x / 4.2, 2.0)))
 		var b: Node3D = buoys[i]
 		b.position = Vector3(x, y + sin(t * 2.4 + i * 1.9) * 0.08, z)

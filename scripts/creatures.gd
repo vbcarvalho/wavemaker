@@ -105,7 +105,7 @@ static func swim(g: Node3D, t: float, ph: float, amp: float) -> void:
 ## put g on the wave surface at (X, Z), offset dy along the surface normal
 static func on_surface(g: Node3D, X: float, Z: float, dy: float, yaw: float, roll := 0.0, pitch := 0.0) -> void:
 	var n := Wave.normal(X, Z); var hp := Wave.slope(X, Z)
-	var f := Vector3(sin(yaw), hp * sin(yaw), cos(yaw)).normalized()
+	var f := Vector3(sin(yaw), hp * sin(yaw), cos(yaw) * Wave.dir).normalized()
 	var s := n.cross(f).normalized(); f = s.cross(n).normalized()
 	var b := Basis(s, n, f)
 	if pitch != 0.0: b = b * Basis(Vector3.RIGHT, -pitch)

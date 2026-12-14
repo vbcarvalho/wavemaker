@@ -16,7 +16,7 @@ Built with **Godot 4.3** (GL Compatibility renderer, so it runs on desktop, Andr
 
 ## How it plays
 
-Two iconic tour stops — **Pipeline (Hawaii)** and **Nazaré (Praia do Norte, Portugal)** — each running **Ronda 1 → Ronda 2 → Meias-finais → Final**. Customise your surfer (name, male/female model, hair, jersey and surfboard) live in 3D before paddling out. Each heat has 3 waves against two rivals; your two best scores count, like pro surfing. Finish in the top two to advance, win the final to be champion. Each heat also has a **mission** picked by the director from what you do least (+1.0 on the heat total).
+Two iconic tour stops — **Pipeline (Hawaii)**, a fast hollow reef break surfed across to the left on screen, and **Nazaré (Praia do Norte, Portugal)**, a towering `22 m` big-wave ramp surfed to the right toward the Promontório do Sítio & Red Lighthouse with a peak take-off and a long, high-speed diagonal descent (**Drop gigante**) — each running **Ronda 1 → Ronda 2 → Meias-finais → Final**. Customise your surfer (name, male/female model, sculpted 3D hair, jersey and surfboard) live in 3D before paddling out. Each heat has 3 waves against two rivals; your two best scores count, like pro surfing. Finish in the top two to advance, win the final to be champion. Each heat also has a **mission** picked by the director from what you do least (+1.0 on the heat total).
 
 Each wave is judged by five judges (highest and lowest dropped) from the manoeuvres you did: variety, difficulty and chaining raise the score; repeating the same move pays less; falls and interference cost points.
 
@@ -31,7 +31,7 @@ Each wave is judged by five judges (highest and lowest dropped) from the manoeuv
 
 ## The director's camera
 
-The director also directs the camera: side shot while riding, close for the take-off, external barrel entry followed by a **1st-person GoPro POV** deep inside the green room (showing your surfboard nose skimming underneath the curling lip), low for aerials, slow motion on kicks and pushes, now and then a drone shot — plus an anytime **POV** toggle to surf entire waves in first person. After each wave it replays your best manoeuvre.
+The director also directs the camera: side shot while riding, close for the take-off, external barrel entry followed by a **1st-person GoPro POV** deep inside the green room (showing your surfboard nose skimming underneath the curling lip), low for aerials, slow motion on kicks and pushes, now and then a drone shot — plus an anytime **POV** toggle to surf entire waves in first person, complete with a live **Wave-Proximity Radar**, peripheral 3D whitewater mist overtaking your shoulders, and hydro-turbulence shake as the chasing foam closes in. After each wave it replays your best manoeuvre.
 
 ## Where things are
 

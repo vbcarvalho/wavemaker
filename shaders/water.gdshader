@@ -4,6 +4,8 @@ render_mode unshaded, cull_disabled;
 // Wave shape (kept in sync with Wave.gd, which the game logic uses)
 uniform float HW = 11.0;        // full wave height
 uniform float XW = 12.0;       // face width, crest (X=0) to trough
+uniform float exp_p = 4.5;     // face steepness exponent (4.5 hollow reef, ~2.65 giant Nazaré ramp)
+uniform float zdir = 1.0;      // +1 or -1 travel direction along Z
 uniform float hk = 1.0;        // 0..1 how formed the wave is
 uniform float lipk = 1.0;      // 0..1 how much the lip throws
 uniform float brkk = 1.0;      // 0..1 how much has broken behind the curl
@@ -23,10 +25,10 @@ uniform vec3 glow_col : source_color = vec3(0.22, 0.88, 0.80);
 varying highp vec3 wp;
 varying vec3 attr; // x lipness, y foam, z tube shade
 
-float hgt(float X, float A){ return X >= XW ? 0.0 : HW * A * pow(1.0 - max(X, 0.0) / XW, 4.5); }
-float thr(float Z){ float D = Z - zf; return (D < 0.0 ? 1.0 : pow(clamp(1.0 - D / 6.5, 0.0, 1.0), 1.4)) * lipk; }
-float brk(float Z){ return clamp((zf - Z) / 3.0, 0.0, 1.0) * brkk; }
-float amp(float Z){ float D = Z - zf; return (D > 30.0 ? max(0.28, 1.0 - (D - 30.0) / 42.0) : 1.0) * (1.0 - 0.42 * brk(Z)) * hk
+float hgt(float X, float A){ return X >= XW ? 0.0 : HW * A * pow(1.0 - max(X, 0.0) / XW, exp_p); }
+float thr(float Z){ float D = (Z - zf) * zdir; return (D < 0.0 ? 1.0 : pow(clamp(1.0 - D / 6.5, 0.0, 1.0), 1.4)) * lipk; }
+float brk(float Z){ float D = (Z - zf) * zdir; return clamp(-D / 3.0, 0.0, 1.0) * brkk; }
+float amp(float Z){ float D = (Z - zf) * zdir; return (D > 30.0 ? max(0.28, 1.0 - (D - 30.0) / 42.0) : 1.0) * (1.0 - 0.42 * brk(Z)) * hk
 	* clamp((Z + 150.0) / 40.0, 0.02, 1.0) * clamp((150.0 - Z) / 40.0, 0.02, 1.0); }
 vec2 bez(vec2 a, vec2 b, vec2 c, vec2 d, float t){ float v = 1.0 - t; return v*v*v*a + 3.0*v*v*t*b + 3.0*v*t*t*c + t*t*t*d; }
 
@@ -60,7 +62,7 @@ void vertex(){
 		VERTEX = p; NORMAL = n;
 		wp = p;
 		// foam and shading attributes
-		float D = Z - zf, w = thr(Z), b = brk(Z), A = amp(Z), Lr = 0.4 + 6.6 * (HW / 11.0) * w * (1.0 - 0.45 * b);
+		float D = (Z - zf) * zdir, w = thr(Z), b = brk(Z), A = amp(Z), Lr = 0.4 + 6.6 * (HW / 11.0) * w * (1.0 - 0.45 * b);
 		float fo = b * 0.95, lip = 0.0, sh = 0.0;
 		if (u <= 0.72) {
 			float X = p.x;

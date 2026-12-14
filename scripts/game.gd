@@ -19,21 +19,22 @@ const AIR_ZONE := 70.0
 const AIR_SPD := 175.0
 const HEAT_WAVES := 3
 const ROUNDS := ["Ronda 1", "Ronda 2", "Meias-finais", "Final"]
+static var base_face := 232.0
 
 const SPOTS := {
 	"pipeline": {
 		"id": "pipeline", "name": "Pipeline", "sub": "Oahu, Havai · Tubos ocos no recife",
-		"champ": "CAMPEÃO DE PIPELINE!", "hw": 11.0, "xw": 12.0, "wave_s": 22.0,
-		"cruise": 140.0, "pump": 0.90, "curl": 1.0, "mu0": 3.8,
+		"champ": "CAMPEÃO DE PIPELINE!", "hw": 11.0, "xw": 12.0, "exp": 4.5, "dir": 1.0, "face": 232.0,
+		"wave_s": 22.0, "cruise": 140.0, "pump": 0.90, "curl": 1.0, "grav": 0.0, "climb_k": 1.0, "max_spd": 340.0, "mu0": 3.8,
 		"rivals": ["Kai", "Leilani", "Noa", "Mia", "Joel", "Malia", "Koa"],
 		"intro": "Pipeline. Vou ver como surfas antes de apertar.",
 	},
 	"nazare": {
-		"id": "nazare", "name": "Nazaré", "sub": "Praia do Norte, Portugal · Muralhas do Canhão",
-		"champ": "CAMPEÃO DA NAZARÉ!", "hw": 17.5, "xw": 17.5, "wave_s": 26.0,
-		"cruise": 152.0, "pump": 1.04, "curl": 1.08, "mu0": 4.15,
+		"id": "nazare", "name": "Nazaré", "sub": "Praia do Norte, Portugal · Direita Gigante do Canhão",
+		"champ": "CAMPEÃO DA NAZARÉ!", "hw": 22.0, "xw": 24.0, "exp": 2.65, "dir": -1.0, "face": 430.0,
+		"wave_s": 28.0, "cruise": 164.0, "pump": 0.80, "curl": 1.12, "grav": 118.0, "climb_k": 0.62, "max_spd": 395.0, "mu0": 4.15,
 		"rivals": ["Vasco", "Teresa", "Nicolau", "Maya", "Lucas", "Justine", "Afonso"],
-		"intro": "Praia do Norte, Nazaré. O Canhão acordou — ganha balanço nas muralhas gigantes!",
+		"intro": "Praia do Norte, Nazaré. O Canhão acordou — aguenta a grande descida para a direita!",
 	},
 }
 const SPOT_ORDER := ["pipeline", "nazare"]
@@ -68,7 +69,7 @@ const HAIRS := [
 
 ## manoeuvres: name shown, base value for the judges
 const MAN := {"bottom": ["Bottom turn", 0.9], "cutback": ["Cutback", 1.3], "batida": ["Batida", 1.6], "floater": ["Floater", 1.8],
-	"tubo": ["Tubo", 1.2], "aereo": ["Aéreo", 2.6], "aereo360": ["Aéreo 360", 4.0], "golpe": ["Golpe", 0.8], "pouco": ["Por pouco", 0.3]}
+	"drop": ["Drop gigante", 2.2], "tubo": ["Tubo", 1.2], "aereo": ["Aéreo", 2.6], "aereo360": ["Aéreo 360", 4.0], "golpe": ["Golpe", 0.8], "pouco": ["Por pouco", 0.3]}
 
 # tour / heat
 var rnd := 0              # index in ROUNDS
@@ -127,6 +128,7 @@ var turn_spd := 150.0
 var last_ext_x := 137.0
 var crest_t := 0.0
 var floater_armed := false
+var drop_armed := false
 var kb_hint := false
 var spot := "pipeline"
 var cam_pref := "auto"
@@ -152,6 +154,9 @@ func set_spot(id: String) -> void:
 	var cfg := spot_cfg()
 	Wave.HW = float(cfg.hw)
 	Wave.XW = float(cfg.xw)
+	Wave.exp_p = float(cfg.get("exp", 4.5))
+	Wave.dir = float(cfg.get("dir", 1.0))
+	Game.base_face = float(cfg.get("face", 232.0))
 	new_game()
 
 func player_name() -> String:
@@ -209,6 +214,8 @@ func _save_records() -> void:
 func new_game() -> void:
 	var cfg := spot_cfg()
 	Wave.HW = float(cfg.hw); Wave.XW = float(cfg.xw)
+	Wave.exp_p = float(cfg.get("exp", 4.5)); Wave.dir = float(cfg.get("dir", 1.0))
+	Game.base_face = float(cfg.get("face", 232.0))
 	WAVE = float(cfg.wave_s)
 	rnd = 0; rep = 0; t = 0.0; size = 1.0; size_t = 1.0; size_tm = 0.0; tube = false
 	var cr := float(cfg.cruise)
@@ -245,7 +252,10 @@ func start_wave() -> void:
 	s.inv = 1.5; s.spd = 150.0; spawn_t = 2.0; pause = false; stage = ""; offer = []
 	start_forming()
 
-func trx() -> float: return minf(340.0, C + 232.0 * size)
+func trx() -> float: return minf(C + Game.base_face * 1.22, C + Game.base_face * size)
+
+func curl_rate() -> float:
+	return (100.0 + 30.0 * float(d.get("int", 0.6))) * float(d.get("curl", 1.0)) * (0.9 + 0.1 * size)
 
 func add_log(m: String) -> void:
 	log.push_front(m)
@@ -264,9 +274,11 @@ func say(m: String, sub := "", dur := 2.6, c := Color.WHITE) -> void:
 # ------------------------------------------------------------------ wave life
 func start_forming() -> void:
 	hk = 0.3; lipk = 0.0; brkk = 0.0; ph = "forma"; ph_t = 0.0; catch_v = 0.0
-	s.x = C + 75.0; s.tx = s.x; s.vx = 0.0; s.spd = 150.0; s.air = 0.0; s.wipe_t = 0.0; s.pop_t = 0.0
+	var big_w := Game.base_face > 300.0
+	s.x = C + (26.0 if big_w else 75.0); s.tx = s.x; s.vx = 0.0; s.spd = 150.0; s.air = 0.0; s.wipe_t = 0.0; s.pop_t = 0.0
 	s.stall = 0.0; s.pocket_t = 0.0; s.brake = false; s.drive = false; s.floater = false; gap = 240.0
 	vdir = 0; turn_min_x = s.x; turn_max_x = s.x; turn_spd = s.spd; last_ext_x = s.x; crest_t = 0.0; floater_armed = false
+	drop_armed = big_w
 	ob.clear(); pods.clear()
 
 func paddle() -> void:
@@ -357,7 +369,7 @@ const MISSIONS := [
 		"how": "Desce até ao fundo da onda e vira logo para cima com velocidade.", "how_kb": "Desce até ao fundo (↓/S) e vira para cima (↑/W) com velocidade."},
 	{"id": "cutback", "k": "cutback", "n": 2, "txt": "Faz %d cutbacks", "why": "Foges sempre da espuma. Volta ao sítio onde a onda tem força.",
 		"how": "A meio da face, com velocidade, inverte e volta a descer.", "how_kb": "A meio da face, com velocidade, inverte (↑→↓ / W→S) para voltar à força da onda."},
-	{"id": "tubo", "k": "tubo_s", "n": 4, "txt": "Fica %d s dentro do tubo nesta bateria", "why": "Quase não entras no tubo.",
+	{"id": "tubo", "k": "tubo_s", "n": 4, "txt": "Fica %d s dentro do tubo", "why": "Quase não entras no tubo.",
 		"how": "Encosta-te à parte alta da parede para travar e entrar no tubo, e desce antes que feche.",
 		"how_kb": "Segura ←/A (ou fica alto na parede) para travar e entrar no tubo, e desce (↓/S) antes que feche."},
 	{"id": "aereo", "k": "aereo_any", "n": 2, "txt": "Faz %d aéreos", "why": "Ainda fazes poucos aéreos.",
@@ -643,10 +655,14 @@ func update(dt: float) -> void:
 	chain_t = maxf(0.0, chain_t - dt)
 	ph_t += dt
 	hk = minf(1.0, hk + dt * 0.6); lipk = minf(1.0, lipk + dt * 0.45); brkk = minf(1.0, brkk + dt * 0.35)
-	if ph == "drop" and ph_t < 0.5: s.tx = s.x; s.vx = 0.0
-	elif ph == "drop" and ph_t < 0.6: s.tx = C + 200.0
-	if ph == "drop" and ph_t > 2.2 and lipk > 0.6:
-		ph = "ride"; ph_t = 0.0; vdir = 0; last_ext_x = s.x; turn_min_x = s.x; turn_max_x = s.x; turn_spd = s.spd
+	var big_w := Game.base_face > 300.0
+	var drop_dur := 1.05 if big_w else 2.2
+	if ph == "drop" and ph_t < 0.45: s.tx = s.x; s.vx = 0.0
+	elif ph == "drop" and ph_t < 0.58: s.tx = C + (Game.base_face * 0.80 if big_w else 200.0)
+	if ph == "drop" and ph_t > drop_dur and lipk > (0.42 if big_w else 0.6):
+		ph = "ride"; ph_t = 0.0; vdir = 1 if big_w else 0
+		last_ext_x = C + 22.0 if big_w else float(s.x)
+		turn_min_x = s.x; turn_max_x = s.x; turn_spd = s.spd
 		announce("Missão: " + mission.txt, mission_how(kb_hint), 3.0, Color("#7ff0dd"))
 	if ph == "ride": wt += dt
 	if d.state == "flow": d.flow_t += dt
@@ -654,22 +670,31 @@ func update(dt: float) -> void:
 	if size_tm <= 0.0: size_t = 1.0
 	size += (size_t - size) * dt * 0.8
 	var T := trx()
-	# steering
+	var cfg := spot_cfg()
+	var grav := float(cfg.get("grav", 0.0))
+	var climb_k := float(cfg.get("climb_k", 1.0))
+	var max_spd := float(cfg.get("max_spd", 340.0))
+	# steering (on Nazaré's giant wall, mountain gravity pulls you into long high-speed diagonal descents)
 	if s.wipe_t > 0.0:
+		drop_armed = false
 		s.wipe_t -= dt; s.tx = s.x; s.vx *= 0.9
 		if s.wipe_t <= 0.0:
 			s.pop_t = 0.65; events.append({"e": "remount"})
 	elif s.get("pop_t", 0.0) > 0.0:
 		s.pop_t = maxf(0.0, s.pop_t - dt)
+	elif ph == "ride" and grav > 0.0 and s.air <= 0.0 and not tube:
+		var slope_f := clampf(1.0 - (float(s.x) - C) / (Game.base_face * 0.92), 0.0, 1.0)
+		if float(s.tx) >= float(s.x) - 18.0:
+			s.tx = minf(T + 10.0, float(s.tx) + grav * (0.36 + 0.64 * slope_f) * dt)
 	s.tx = clampf(s.tx, C + 10.0, T + 20.0)
 	var w: float = 6.5 + s.agi / 110.0
 	var acc: float = (s.tx - s.x) * w * w - 2.0 * 0.9 * w * s.vx
-	s.vx = clampf(s.vx + acc * dt, -s.agi * 1.25, s.agi * 1.25)
+	s.vx = clampf(s.vx + acc * dt, -s.agi * 1.25 * climb_k, s.agi * 1.25)
 	var px: float = s.x
 	s.x += s.vx * dt; s.accs += (acc - s.accs) * minf(1.0, dt * 7.0)
 	if s.x < C + 10.0: s.x = C + 10.0; s.vx = maxf(0.0, s.vx)
 	var dx: float = s.x - px
-	if s.air <= 0.0: s.spd += dx * s.pump if dx > 0.0 else dx * 0.45
+	if s.air <= 0.0: s.spd += dx * s.pump if dx > 0.0 else dx * (0.52 if big_w else 0.45)
 	if s.x > T: s.spd -= (s.x - T) * 0.8 * dt
 	var curl_spd: float = (100.0 + 30.0 * d.int) * d.curl * (0.9 + 0.1 * size)
 	# pocket stall: holding a high line on the wall (or explicit braking) drags the inside hand to pull into the tube
@@ -691,14 +716,18 @@ func update(dt: float) -> void:
 		s.spd += (s.cruise - s.spd) * s.fr * dt
 	s.esc = maxf(0.0, s.esc - dt)
 	if s.esc > 0.0: s.spd = maxf(s.spd, s.cruise + 50.0)
-	s.spd = clampf(s.spd, 65.0 if s.stall > 0.05 else 90.0, 340.0)
+	s.spd = clampf(s.spd, 65.0 if s.stall > 0.05 else 90.0, max_spd)
 	s.ang += (atan2(dx / maxf(dt, 0.001), s.spd) * 0.8 - s.ang) * minf(1.0, dt * 10.0)
 	s.inv = maxf(0.0, s.inv - dt); s.airCd -= dt; s.scd = maxf(0.0, s.scd - dt); s.sk = maxf(0.0, s.sk - dt)
 	if s.air > 0.0:
 		s.air -= dt
 		if s.air <= 0.0: s.spd *= 0.92; _land()
-	# crest floater & apex-based manoeuvres from changes of direction on the face
+	# crest floater, giant Nazaré peak-to-base drop & apex-based manoeuvres
 	if ph == "ride" and s.air <= 0.0 and s.wipe_t <= 0.0:
+		if big_w:
+			if float(s.x) <= C + 68.0: drop_armed = true
+			elif drop_armed and float(s.x) >= C + Game.base_face * 0.70 and float(s.spd) >= 195.0:
+				drop_armed = false; man("drop")
 		if tube:
 			crest_t = 0.0; floater_armed = false
 		elif s.x <= C + 42.0 and s.spd >= 115.0 and s.vx < 45.0 and not braking:
@@ -720,9 +749,10 @@ func update(dt: float) -> void:
 		var nd := vdir
 		if s.vx > 55.0: nd = 1
 		elif s.vx < -55.0: nd = -1
+		var bot_x := C + Game.base_face * 0.62
 		if nd != vdir:
 			if vdir == 1 and nd == -1:
-				if turn_max_x > C + 145.0 and (turn_max_x - last_ext_x) >= 40.0 and maxf(s.spd, turn_spd) >= 138.0:
+				if turn_max_x > bot_x and (turn_max_x - last_ext_x) >= 40.0 and maxf(s.spd, turn_spd) >= 138.0:
 					man("bottom")
 				last_ext_x = turn_max_x; turn_min_x = s.x; turn_spd = s.spd
 			elif vdir == -1 and nd == 1:
@@ -730,7 +760,7 @@ func update(dt: float) -> void:
 					var pk_spd := maxf(s.spd, turn_spd)
 					if turn_min_x <= C + 48.0 and pk_spd >= 142.0:
 						man("batida"); s.spd = maxf(120.0, s.spd - 10.0); events.append({"e": "snap"})
-					elif turn_min_x > C + 48.0 and turn_min_x < C + 142.0 and pk_spd >= 160.0:
+					elif turn_min_x > C + 48.0 and turn_min_x < bot_x and pk_spd >= 160.0:
 						man("cutback"); gap = maxf(40.0, gap - 25.0); s.spd *= 0.92
 				last_ext_x = turn_min_x; turn_max_x = s.x; turn_spd = s.spd
 			else:
@@ -801,7 +831,8 @@ func _forma(dt: float) -> void:
 	ph_t += dt
 	hk = minf(1.0, hk + dt * 0.12); lipk = maxf(0.0, (hk - 0.75) * 1.2); brkk = 0.0
 	catch_v = maxf(0.0, catch_v - dt * 0.22); stroke = maxf(0.0, stroke - dt)
-	s.x = C + 80.0 - 18.0 * hk; s.tx = s.x; s.vx = 0.0; gap = 240.0
+	var big_w := Game.base_face > 300.0
+	s.x = C + ((32.0 - 12.0 * hk) if big_w else (80.0 - 18.0 * hk)); s.tx = s.x; s.vx = 0.0; gap = 240.0
 	if hk >= 1.0 and ph_t > 2.0:
 		announce("A onda passou por baixo de ti", "começa a remar quando ela levanta (zona verde)", 3.0, Color("#ffd1c4"))
 		hk = 0.3; lipk = 0.0; ph_t = 0.0; catch_v = 0.0
@@ -826,6 +857,6 @@ func coach_hint(kb: bool) -> String:
 func estimate() -> float: return raw_score() if not wave_log.is_empty() or wt > 2.0 else 0.0
 
 ## world position helpers
-static func ux() -> float: return U * (Wave.XW / 12.0)
+static func ux() -> float: return (Wave.XW * 0.715) / maxf(base_face, 100.0)
 static func X(x: float) -> float: return (x - C) * ux()
-static func Z(y: float) -> float: return (SY - y) * ZF if y <= SY else -(y - SY) * ZB
+static func Z(y: float) -> float: return ((SY - y) * ZF if y <= SY else -(y - SY) * ZB) * Wave.dir

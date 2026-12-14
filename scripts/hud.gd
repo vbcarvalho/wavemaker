@@ -119,26 +119,23 @@ func _draw() -> void:
 		_txt(Vector2(0, H - (64 if land else 92)), main.replay_name.to_upper(), 34 if land else 42, GOLD, HORIZONTAL_ALIGNMENT_CENTER, W, font_disp)
 		_txt(Vector2(0, H - (26 if land else 44)), "Espaço ou clique para saltar" if kb else "toca para saltar", 18 if land else 20, INK, HORIZONTAL_ALIGNMENT_CENTER, W)
 		return
-	# POV peripheral foam / barrel pinch indicator (since chasing whitewater is behind your back in 1st-person)
-	if main.shot == "pov" and g.ph == "ride" and g.gap < 90.0:
-		var prox := clampf(1.0 - (g.gap - 20.0) / 70.0, 0.0, 1.0)
-		var danger: bool = g.gap < 42.0
-		var pulse := 0.65 + 0.35 * sin(g.t * 14.0) if danger else 1.0
-		var vcol := Color(1.0, 0.42, 0.29, 0.34 * prox * pulse) if danger else Color(0.50, 0.94, 0.87, 0.22 * prox)
-		var ew := 18.0 + 26.0 * prox
+	# POV peripheral foam / barrel pinch vignette
+	if main.shot == "pov" and g.ph == "ride" and g.gap < 105.0:
+		var prox := clampf(1.0 - (g.gap - 20.0) / 85.0, 0.0, 1.0)
+		var danger: bool = g.gap < 45.0
+		var pulse := 0.62 + 0.38 * sin(g.t * 15.0) if danger else 1.0
+		var vcol := Color(1.0, 0.38, 0.24, 0.46 * prox * pulse) if danger else Color(0.55, 0.96, 0.89, 0.28 * prox)
+		var ew := 20.0 + 34.0 * prox
 		draw_rect(Rect2(0, 0, ew, H), vcol)
 		draw_rect(Rect2(W - ew, 0, ew, H), vcol)
-		if g.tube:
-			draw_rect(Rect2(0, 66.0 if land else 78.0, W, 10.0 + 14.0 * prox), vcol)
-		if danger and not g.tube:
-			_txt(Vector2(0, H * 0.22), "espuma atrás — ganha velocidade!", 24 if land else 26, Color("#ffb38a"), HORIZONTAL_ALIGNMENT_CENTER, W, font_bold)
+		draw_rect(Rect2(0, 66.0 if land else 78.0, W, (14.0 if g.tube else 8.0) + 18.0 * prox), vcol)
 	# hazard warnings: things ahead that are not on screen yet
 	for o in g.ob:
 		if o.has("ko") or o.y >= Game.SY - 30.0: continue
 		var p: Vector2 = main.screen(o.x, o.y)
 		var off: bool = main.behind_cam(o.x, o.y) or p.x < 20 or p.x > W - 20 or p.y > H - 20
 		if not off: continue
-		var near := clampf(1.0 - (Game.Z(o.y) - 8.0) / 20.0, 0.2, 1.0)
+		var near := clampf(1.0 - (absf(Game.Z(o.y)) - 8.0) / 20.0, 0.2, 1.0)
 		var y := clampf(p.y, 130.0 if land else 200.0, H - (170.0 if land else 260.0))
 		var x := 26.0 if p.x < W * 0.5 else W - 26.0
 		var col: Color = {"tubarao": Color("#c9d6df"), "orca": Color("#111111"), "surfista": Color("#ff9a6b")}[o.type]
@@ -162,19 +159,57 @@ func _draw() -> void:
 	_draw_top_pills(kb, false)
 	_txt(Vector2(rx - 4 - 210, 36 if land else 42), "%.2f" % g.estimate(), 35 if land else 40, GOLD if g.estimate() >= 7.0 else Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 210, font_disp)
 	_txt(Vector2(rx - 4 - 210, 57 if land else 66), "nota desta onda", 14 if land else 16, INK, HORIZONTAL_ALIGNMENT_RIGHT, 210)
-	# goal line (compact top-left ticker in Landscape so the sky above the crest stays wide open)
+	# goal line (compact top-left ticker in Landscape so center fits the POV wave radar cleanly)
 	if not g.mission.is_empty() and g.ph != "forma":
 		var gl: Dictionary = g.mission
 		var mx := lx if land else cx
-		var mw := minf(480.0, W * 0.42) if land else cw
+		var mw := minf(404.0, W * 0.33) if land else cw
 		var my := 74.0 if land else 86.0
 		var mh := 42.0 if land else 48.0
-		var msz := 18 if land else 21
+		var msz := 17 if land else 21
 		draw_style_box(card_sb, Rect2(mx, my, mw, mh))
 		draw_rect(Rect2(mx + 8, my + mh - 6, (mw - 16) * minf(1.0, gl.p / gl.N), 4), GOLD if gl.done else TEAL)
 		_txt(Vector2(mx + 14, my + (27 if land else 32)), ("Cumprida: " if gl.done else "Missão: ") + gl.txt, msz, GOLD if gl.done else INK, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_bold)
 		if not gl.done:
-			_txt(Vector2(mx + mw - 14 - 104, my + (27 if land else 32)), ("%.1f" % gl.p if gl.k == "tubo_s" else str(int(gl.p))) + "/" + str(gl.N), msz, TEAL, HORIZONTAL_ALIGNMENT_RIGHT, 104, font_bold)
+			_txt(Vector2(mx + mw - 14 - 96, my + (27 if land else 32)), ("%.1f" % gl.p if gl.k == "tubo_s" else str(int(gl.p))) + "/" + str(gl.N), msz, TEAL, HORIZONTAL_ALIGNMENT_RIGHT, 96, font_bold)
+	# POV Wave-Proximity Radar: shows advancing whitewater behind your back, tube pocket zone, and relative speed
+	if main.shot == "pov" and g.ph == "ride":
+		var rw := 348.0 if land else minf(cw, 368.0)
+		var rx0 := (W - rw) * 0.5
+		var ry0 := 74.0 if land else 142.0
+		var rh := 44.0
+		var rel_spd := float(s.spd) - g.curl_rate()
+		var danger_r: bool = g.gap < 44.0
+		var gaining: bool = rel_spd < -6.0 and g.gap < 175.0
+		draw_style_box(pill_sb if (danger_r or gaining or g.tube) else card_sb, Rect2(rx0, ry0, rw, rh))
+		var rlbl := "ESPUMA: DISTÂNCIA SEGURA"
+		var rcol := INK
+		if danger_r:
+			rlbl = "ESPUMA EM CIMA — DESCE / ACELERA!"
+			rcol = Color("#ff7b5c") if int(g.t * 10.0) % 2 == 0 else GOLD
+		elif g.tube:
+			rlbl = "NO TUBO (%.1f s) · vigia o fecho" % g.tube_time
+			rcol = TEAL
+		elif gaining:
+			rlbl = "▶▶ A ONDA ESTÁ A ALCANÇAR-TE!"
+			rcol = GOLD
+		elif g.gap < 105.0:
+			rlbl = "ESPACO CURTO — ZONA DO TUBO"
+			rcol = TEAL
+		_txt(Vector2(rx0, ry0 + 18), rlbl, 13, rcol, HORIZONTAL_ALIGNMENT_CENTER, rw, font_bold)
+		var tx0 := rx0 + 16.0; var tw := rw - 32.0; var ty0 := ry0 + 27.0
+		draw_rect(Rect2(tx0, ty0, tw, 9.0), Color(1, 1, 1, 0.16))
+		# Tube pocket zone on the right ~36% of the track (gap 20..85 out of 20..200)
+		var tube_u0 := 1.0 - (85.0 - 20.0) / 180.0
+		draw_rect(Rect2(tx0 + tw * tube_u0, ty0 - 1.0, tw * (1.0 - tube_u0) - 8.0, 11.0), Color(0.50, 0.94, 0.87, 0.25))
+		# Advancing whitewater bar from left toward the surfer marker on the right
+		var foam_u := clampf(1.0 - (g.gap - 20.0) / 180.0, 0.05, 0.98)
+		var fw_px := (tw - 8.0) * foam_u
+		var fcol := Color("#ff6b4a") if danger_r else (TEAL if g.tube else (GOLD if gaining else Color(0.82, 0.96, 0.98, 0.88)))
+		draw_rect(Rect2(tx0, ty0, fw_px, 9.0), fcol)
+		draw_rect(Rect2(tx0 + maxf(0.0, fw_px - 4.0), ty0 - 2.0, 5.0, 13.0), Color.WHITE)
+		# Surfer marker at the right end
+		draw_rect(Rect2(tx0 + tw - 7.0, ty0 - 3.0, 7.0, 15.0), Color("#ff6b4a"))
 	# combo
 	if g.chain >= 1 and g.chain_t > 0.0:
 		var crx := rx - 8.0; var cy0 := 112.0 if land else 190.0

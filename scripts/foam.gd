@@ -50,7 +50,7 @@ static func hh(i: float) -> float:
 	return x - floor(x)
 
 static func lip_at(z: float) -> Dictionary:
-	var d := z - Wave.zf
+	var d := (z - Wave.zf) * Wave.dir
 	var w := (1.0 if d < 0.0 else pow(clampf(1.0 - d / 6.5, 0.0, 1.0), 1.4)) * Wave.lipk
 	var b := Wave.brk(z); var A := Wave.amp(z); var H := Wave.HW * A
 	var wl := w * (1.0 - 0.45 * b); var Lr := 0.4 + 6.6 * (Wave.HW / 11.0) * wl
@@ -59,10 +59,10 @@ static func lip_at(z: float) -> Dictionary:
 
 ## procedural whitewater every frame (deterministic, no state)
 func wave_foam(t: float) -> void:
-	var zf := Wave.zf
+	var zf := Wave.zf; var dr := Wave.dir
 	var hs := Wave.HW / 11.0
 	for i in 320:
-		var zi := zf - 3.2 + 4.6 * hh(i)
+		var zi := zf + (-3.2 + 4.6 * hh(i)) * dr
 		var L := lip_at(zi)
 		if L.w < 0.6: continue
 		var p := fposmod(t * 0.75 + hh(i + 7), 1.0)
@@ -70,16 +70,16 @@ func wave_foam(t: float) -> void:
 	var nw := int(420 * Wave.brkk)
 	var xspan := maxf(11.0, Wave.XW - 1.0)
 	for i in nw:
-		var d := pow(hh(i + 101), 1.3) * 48.0; var zi := zf - 0.6 - d; var X := 0.4 + xspan * hh(i + 202)
+		var d := pow(hh(i + 101), 1.3) * 48.0; var zi := zf - (0.6 + d) * dr; var X := 0.4 + xspan * hh(i + 202)
 		add(Vector3(X + sin(t * 1.6 + i) * 0.25, Wave.h(X, zi) + 0.35 + 1.9 * hs * hh(i + 303) * (1.0 - X / Wave.XW) * (1.0 - d / 60.0) + 0.25 * sin(t * 2.2 + i * 1.7), zi), (1.8 + 2.2 * hh(i + 404)) * lerpf(1.0, hs, 0.5), 0.55 + 0.2 * hh(i + 505))
 	for i in 200:
-		var zi := zf + 0.3 + 9.0 * hh(i + 606); var L := lip_at(zi)
+		var zi := zf + (0.3 + 9.0 * hh(i + 606)) * dr; var L := lip_at(zi)
 		if L.w < 0.25: continue
 		var u := 0.82 + 0.18 * hh(i + 707); var q := _bez(L, u)
 		add(Vector3(q.x + (hh(i + 808) - 0.5) * 0.4, q.y + (hh(i + 909) - 0.3) * 0.4, zi), 0.4 + 0.6 * hh(i), 0.55 * L.w)
 	for i in 520:
-		var zi := zf - 6.0 + 52.0 * hh(i + 1001); var L := lip_at(zi); var p := fposmod(t * 0.4 + hh(i + 1102), 1.0)
-		var near := clampf(1.0 - (zi - zf) / 30.0, 0.25, 1.0)
+		var zi := zf + (-6.0 + 52.0 * hh(i + 1001)) * dr; var L := lip_at(zi); var p := fposmod(t * 0.4 + hh(i + 1102), 1.0)
+		var near := clampf(1.0 - ((zi - zf) * dr) / 30.0, 0.25, 1.0)
 		add(Vector3(-0.2 - p * 7.0 + (hh(i + 1203) - 0.5) * 2.0, L.H + 0.2 + p * 2.2 * near, zi + (hh(i + 1304) - 0.5) * 1.2), 0.7 + 2.0 * p, 0.2 * (1.0 - p) * near)
 
 func _bez(L: Dictionary, u: float) -> Vector2:
@@ -89,8 +89,9 @@ func _bez(L: Dictionary, u: float) -> Vector2:
 	return v * v * v * a + 3.0 * v * v * u * b + 3.0 * v * u * u * c + u * u * u * d
 
 func rail_spray(dt: float, emit: int, from: Vector3, vel: Vector3, tint := Color.WHITE) -> void:
+	var dr := Wave.dir
 	for i in emit:
-		spray.append({"p": from, "v": vel * randf_range(0.5, 1.2) + Vector3(randf_range(-1, 1), randf_range(0, 2), randf_range(-1.5, 0)), "l": randf_range(0.5, 0.9), "c": tint})
+		spray.append({"p": from, "v": vel * randf_range(0.5, 1.2) + Vector3(randf_range(-1, 1), randf_range(0, 2), randf_range(-1.5, 0) * dr), "l": randf_range(0.5, 0.9), "c": tint})
 	var keep := []
 	for s in spray:
 		s.l -= dt
@@ -107,6 +108,27 @@ func burst(at: Vector3, count: int) -> void:
 
 ## fine spray thrown back off a hand dragging in the wave wall
 func hand_spray(at: Vector3, vel: Vector3, count := 2) -> void:
+	var dr := Wave.dir
 	for i in count:
 		spray.append({"p": at + Vector3(randf_range(-0.08, 0.08), randf_range(-0.08, 0.08), randf_range(-0.1, 0.1)),
-			"v": vel + Vector3(randf_range(-0.6, 0.6), randf_range(0.8, 2.4), randf_range(-2.2, -0.6)), "l": randf_range(0.3, 0.55)})
+			"v": vel + Vector3(randf_range(-0.6, 0.6), randf_range(0.8, 2.4), randf_range(-2.2, -0.6) * dr), "l": randf_range(0.3, 0.55)})
+
+## 3D peripheral whitewater & overhead mist overtaking the GoPro POV lens as the foam closes in behind you.
+func pov_chasing_spray(t: float, base_p: Vector3, fwd_v: Vector3, up_v: Vector3, gap: float) -> void:
+	if gap >= 115.0: return
+	var prox := clampf(1.0 - (gap - 20.0) / 95.0, 0.0, 1.0)
+	var wall_in := Vector3(-1.0, 0.25, 0.0).normalized()
+	var n_boil := int(10.0 + 34.0 * prox * prox)
+	for i in n_boil:
+		var p := fposmod(t * (1.8 + 1.4 * prox) + hh(i + 1501), 1.0)
+		var fwd_d := lerpf(0.7, 4.2 - 1.4 * prox, hh(i + 1602)) + p * 1.4
+		var side_d := lerpf(0.55, 2.4, hh(i + 1703)) * (1.25 - 0.55 * prox)
+		var wp := base_p + fwd_v * fwd_d + wall_in * side_d + up_v * (0.15 + hh(i + 1804) * (1.6 * prox))
+		wp.y = maxf(wp.y, Wave.h(maxf(0.0, wp.x), wp.z) + 0.15)
+		add(wp, (0.45 + 1.15 * prox) * (0.6 + 0.6 * p), (0.28 + 0.52 * prox) * (1.0 - p * 0.7))
+	if prox > 0.35:
+		var n_over := int(16.0 * (prox - 0.35) / 0.65)
+		for i in n_over:
+			var p := fposmod(t * 2.6 + hh(i + 1905), 1.0)
+			var op := base_p + fwd_v * (1.1 + p * 3.2) + up_v * lerpf(1.25, 2.3, hh(i + 2006)) + Vector3(lerpf(-0.9, 1.2, hh(i + 2107)), -p * 0.8, 0.0)
+			add(op, 0.32 + 0.65 * prox, 0.42 * prox * (1.0 - p))

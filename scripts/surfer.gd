@@ -114,7 +114,7 @@ func _ball(k: String, p: Vector3, r: Vector3) -> void:
 func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float, tube: bool, lean: float, tt: float, pad: float, cam_pos: Vector3, head := NAN, push := 0.0, kick := 0.0, alt := 0, mv := {}) -> void:
 	var n := Wave.normal(X0, Z0); var hp := Wave.slope(X0, Z0)
 	var va := ang * 0.8 - 0.15 if is_nan(head) else head
-	var f := Vector3(sin(va), hp * sin(va), cos(va)).normalized()
+	var f := Vector3(sin(va), hp * sin(va), cos(va) * Wave.dir).normalized()
 	var sd := n.cross(f).normalized()
 	if spin != 0.0:
 		f = (f * cos(spin) + sd * sin(spin)).normalized(); sd = n.cross(f).normalized()
