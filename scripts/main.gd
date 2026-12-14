@@ -348,10 +348,11 @@ func _show_start() -> void:
 	_text(vb, str(cfg.sub), 20 if land else 23, Color("#7ff0dd"))
 	_text(vb, "4 rondas · 3 ondas por bateria · contam as 2 melhores notas", 17 if land else 19, Color("#cfe6e4"))
 	if g.rec_best > 0.0:
-		var tp := int(g.rec_spot_titles.get("pipeline", 0)); var tn := int(g.rec_spot_titles.get("nazare", 0))
-		var ttl := ""
-		if tp > 0 or tn > 0: ttl = " · Títulos: Pipeline %d, Nazaré %d" % [tp, tn]
-		elif g.rec_titles > 0: ttl = " · %d× Campeão" % g.rec_titles
+		var tparts := []
+		for sid in Game.SPOT_ORDER:
+			var cnt := int(g.rec_spot_titles.get(sid, 0))
+			if cnt > 0: tparts.append("%s %d" % [Game.SPOTS[sid].name, cnt])
+		var ttl := (" · Títulos: " + ", ".join(tparts)) if not tparts.is_empty() else ((" · %d× Campeão" % g.rec_titles) if g.rec_titles > 0 else "")
 		_text(vb, "Recorde: onda %.2f · bateria %.2f%s" % [g.rec_best, g.rec_heat, ttl], 16 if land else 18, Color("#ffe9a8"))
 	_button(vb, "Entrar na água — %s" % cfg.name, func(): _close_menu(); started = true, true, false, 64.0 if land else 84.0, 25 if land else 28)
 	var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 10); vb.add_child(row)
@@ -545,22 +546,28 @@ func _show_over() -> void:
 	_text(vb, "Estiveste %d%% do tempo em flow." % roundi(g.d.flow_t / maxf(g.t, 1.0) * 100.0), 18 if land else 21, Color("#cfe6e4"))
 	if g.rec_best > 0.0:
 		_text(vb, "Recorde histórico: onda %.2f · %d× Campeão" % [g.rec_best, g.rec_titles], 17 if land else 19, Color("#ffe9a8"))
-	var other_id := "nazare" if g.spot == "pipeline" else "pipeline"
-	var other_nm: String = Game.SPOTS[other_id].name
+	var cur_idx := maxi(0, Game.SPOT_ORDER.find(g.spot))
+	var others := []
+	for k in range(1, Game.SPOT_ORDER.size()):
+		others.append(Game.SPOT_ORDER[(cur_idx + k) % Game.SPOT_ORDER.size()])
 	_button(vb, "Jogar outra vez em %s" % g.spot_cfg().name, func(): _close_menu(); g.new_game(); rec.clear(); best = {}, true, false, 60.0 if land else 78.0, 24 if land else 26)
 	if land:
 		var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 10); vb.add_child(row)
-		var b_oth := _button(row, "Rumar a %s!" % other_nm, func():
-			_close_menu(); g.set_spot(other_id); g.save_state(); _apply_spot(); rec.clear(); best = {}; V = _snap(), false, false, 52.0, 20)
-		b_oth.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		for oid: String in others:
+			var onm: String = Game.SPOTS[oid].name
+			var b_oth := _button(row, "Rumar a %s!" % onm, func():
+				_close_menu(); g.set_spot(oid); g.save_state(); _apply_spot(); rec.clear(); best = {}; V = _snap(), false, false, 52.0, 19)
+			b_oth.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var b_mnu := _button(row, "Menu inicial", func():
-			_close_menu(); started = false; g.new_game(); rec.clear(); best = {}; V = _snap(); _show_start(), false, false, 52.0, 20)
+			_close_menu(); started = false; g.new_game(); rec.clear(); best = {}; V = _snap(); _show_start(), false, false, 52.0, 19)
 		b_mnu.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	else:
-		_button(vb, "Rumar a %s!" % other_nm, func():
-			_close_menu(); g.set_spot(other_id); g.save_state(); _apply_spot(); rec.clear(); best = {}; V = _snap(), false, false, 66.0, 23)
+		for oid: String in others:
+			var onm: String = Game.SPOTS[oid].name
+			_button(vb, "Rumar a %s!" % onm, func():
+				_close_menu(); g.set_spot(oid); g.save_state(); _apply_spot(); rec.clear(); best = {}; V = _snap(), false, false, 62.0, 22)
 		_button(vb, "Menu inicial", func():
-			_close_menu(); started = false; g.new_game(); rec.clear(); best = {}; V = _snap(); _show_start(), false, false, 58.0, 21)
+			_close_menu(); started = false; g.new_game(); rec.clear(); best = {}; V = _snap(); _show_start(), false, false, 56.0, 21)
 
 # ---------------------------------------------------------------- input
 func _haptic(ms: int) -> void:

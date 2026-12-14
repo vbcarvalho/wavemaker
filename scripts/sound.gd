@@ -285,7 +285,9 @@ func update_mix(dt: float, V: Dictionary, active: bool, in_menu: bool, silent_te
 	if wiping:
 		want_cut = 340.0; want_res = 0.45
 	elif in_tube:
-		want_cut = 540.0 + clampf((gap - 25.0) * 3.0, 0.0, 180.0); want_res = 0.78
+		var hollow := Wave.exp_p > 4.8
+		want_cut = (485.0 if hollow else 540.0) + clampf((gap - 25.0) * 3.0, 0.0, 180.0)
+		want_res = 0.85 if hollow else 0.78
 	elif in_menu:
 		want_cut = 2200.0; want_res = 0.45
 	cutoff = lerpf(cutoff, want_cut, minf(1.0, dt * 8.5))

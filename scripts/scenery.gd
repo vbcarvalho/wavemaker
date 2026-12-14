@@ -2,7 +2,8 @@ class_name Scenery
 extends Node3D
 ## Low-poly coastlines for each tour stop:
 ## - Pipeline: Ehukai golden bay, pleated volcanic Koolau ridges, coconut palms.
-## - Nazaré: Praia do Norte, sheer Promontório do Sítio cliff, Forte de São Miguel Arcanjo & Red Lighthouse.
+## - Supertubos: Praia do Medão Grande dunes & wooden boardwalks, Molhe Leste jetty & Peniche, Ilha das Berlengas.
+## - Nazaré: Praia do Norte dunes (North) & sheer Promontório do Sítio cliff, rocks, Forte & Red Lighthouse (South).
 
 const SUN_DIR := Vector3(-0.55, 0.36, 0.72)
 
@@ -11,6 +12,11 @@ const PALETTES := {
 		"sky_top": Color(0.30, 0.56, 0.82), "sky_hor": Color(0.80, 0.89, 0.93), "fog_col": Color(0.66, 0.81, 0.88),
 		"deep_col": Color(0.01, 0.17, 0.32), "mid_col": Color(0.02, 0.40, 0.56), "top_col": Color(0.08, 0.66, 0.72),
 		"glow_col": Color(0.22, 0.88, 0.80),
+	},
+	"supertubos": {
+		"sky_top": Color(0.24, 0.51, 0.79), "sky_hor": Color(0.84, 0.89, 0.90), "fog_col": Color(0.71, 0.81, 0.83),
+		"deep_col": Color(0.01, 0.14, 0.22), "mid_col": Color(0.03, 0.36, 0.42), "top_col": Color(0.13, 0.59, 0.56),
+		"glow_col": Color(0.38, 0.88, 0.72),
 	},
 	"nazare": {
 		"sky_top": Color(0.23, 0.34, 0.46), "sky_hor": Color(0.75, 0.78, 0.80), "fog_col": Color(0.65, 0.71, 0.75),
@@ -21,8 +27,10 @@ const PALETTES := {
 
 var haze_mat: ShaderMaterial
 var pipe_grp: Node3D
+var sup_grp: Node3D
 var naz_grp: Node3D
 var beacon: MeshInstance3D
+var sup_beacon: MeshInstance3D
 var buoys: Array[Node3D] = []
 var buoy_cfg := [
 	{"x": -20.5, "z0": 18.0, "c": Color("#ff6b4a")},
@@ -38,17 +46,23 @@ func _ready() -> void:
 	_build_outer_headland(pipe_grp, haze_mat, Color("#3a5f68"), Color("#274954"), 38.0)
 	_build_palms(pipe_grp, haze_mat)
 
-	naz_grp = Node3D.new(); naz_grp.visible = false; naz_grp.scale = Vector3(1.0, 1.0, -1.0); add_child(naz_grp)
+	sup_grp = Node3D.new(); sup_grp.visible = false; add_child(sup_grp)
+	_build_supertubos_dunes(sup_grp, haze_mat)
+	_build_supertubos_molhe(sup_grp, haze_mat)
+	_build_berlengas(sup_grp, haze_mat)
+
+	naz_grp = Node3D.new(); naz_grp.visible = false; add_child(naz_grp)
 	_build_nazare_promontory(naz_grp, haze_mat)
 	_build_nazare_fort(naz_grp, haze_mat)
-	_build_outer_headland(naz_grp, haze_mat, Color("#3f4c56"), Color("#2c3842"), 24.0)
+	_build_nazare_north_dunes(naz_grp, haze_mat)
+	_build_outer_headland(naz_grp, haze_mat, Color("#3f4c56"), Color("#2c3842"), 22.0)
 
 	_build_buoys()
 
 func set_spot(spot_id: String) -> Dictionary:
-	var is_naz := spot_id == "nazare"
-	if pipe_grp: pipe_grp.visible = not is_naz
-	if naz_grp: naz_grp.visible = is_naz
+	if pipe_grp: pipe_grp.visible = spot_id == "pipeline"
+	if sup_grp: sup_grp.visible = spot_id == "supertubos"
+	if naz_grp: naz_grp.visible = spot_id == "nazare"
 	var pal: Dictionary = PALETTES.get(spot_id, PALETTES.pipeline)
 	if haze_mat: haze_mat.set_shader_parameter("fog_col", pal.fog_col)
 	return pal
@@ -200,43 +214,41 @@ func _build_palms(parent: Node3D, mat: ShaderMaterial) -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
 
-## Nazaré: dramatic sheer limestone/basalt Promontório do Sítio jutting into the Atlantic + Praia do Norte sand.
+## Nazaré (South / +Z, Left on screen): Promontório do Sítio & basalt sea rocks behind the peak (surfer rides -> away from them).
 func _build_nazare_promontory(parent: Node3D, mat: ShaderMaterial) -> void:
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var NX := 28
-	# Rows from sea cliff base inland (+Z): [z_off, cliff_h, beach_h]
 	var rows := [
 		[0.0, -0.8, -0.8],
-		[14.0, 22.0, 2.8],
-		[30.0, 42.0, 6.2],
+		[14.0, 22.0, 3.0],
+		[30.0, 42.0, 6.8],
 		[68.0, 56.0, 18.0],
 		[140.0, 64.0, 32.0],
 		[210.0, 14.0, 8.0],
 	]
 	var pt := func(ri: int, xi: int) -> Array:
 		var u := float(xi) / float(NX)
-		# x runs from the rocky promontory tip (-85) inland across Praia do Norte (+310)
-		var x := lerpf(-88.0, 310.0, u)
-		# Promontory juts forward to Z=202 around u=0.12 (x ≈ -40), receding along Praia do Norte
-		var jut := exp(-pow((u - 0.13) / 0.18, 2.0))
+		# x runs from the seaward rocky promontory tip (-192, visible in lateral FOV!) inland (+260)
+		var x := lerpf(-192.0, 260.0, u)
+		# Promontory juts forward to Z=+126 around u=0.11 (x ≈ -142), receding inland along Sítio
+		var jut := exp(-pow((u - 0.11) / 0.17, 2.0))
 		var r_cfg: Array = rows[ri]
-		var z := 255.0 - 54.0 * jut + float(r_cfg[0]) * (0.65 + 0.35 * (1.0 - jut * 0.4))
-		# Transition from sheer cliff on the promontory (u < 0.42) to Praia do Norte sand dunes (u > 0.52)
-		var cliff_k := 1.0 - smoothstep(0.36, 0.58, u)
-		var tip_taper := smoothstep(0.0, 0.08, u) * (1.0 - 0.6 * smoothstep(0.90, 1.0, u))
+		var z := 210.0 - 84.0 * jut + float(r_cfg[0]) * (0.65 + 0.35 * (1.0 - jut * 0.4))
+		var cliff_k := 1.0 - smoothstep(0.38, 0.62, u)
+		var tip_taper := smoothstep(0.0, 0.07, u) * (1.0 - 0.6 * smoothstep(0.90, 1.0, u))
 		var h := lerpf(float(r_cfg[2]), float(r_cfg[1]), cliff_k)
 		var crag := _ridge_noise(u * 4.5, 2.1 + ri) * (5.5 * cliff_k + 2.0)
 		var y := (h + crag) * tip_taper
 		if ri == 0: y = -0.8
 		var col: Color
 		if cliff_k > 0.45:
-			if ri <= 1: col = Color("#2f343b") # wet dark Atlantic basalt at wave base
-			elif ri <= 2: col = Color("#8c7355") # weathered Portuguese ochre limestone cliff face
+			if ri <= 1: col = Color("#2b3138")
+			elif ri <= 2: col = Color("#8c7355")
 			elif ri == 3: col = Color("#a18867")
-			else: col = Color("#2d4734") # Sítio pine ridge plateau
+			else: col = Color("#2d4734")
 		else:
-			if ri <= 2: col = Color("#d8c39e") # pale Praia do Norte sand
-			else: col = Color("#3b5740") # Pinhal de Leiria dunes
+			if ri <= 2: col = Color("#d8c39e")
+			else: col = Color("#3b5740")
 		return [Vector3(x, y, z), col]
 
 	for ri in rows.size() - 1:
@@ -244,24 +256,34 @@ func _build_nazare_promontory(parent: Node3D, mat: ShaderMaterial) -> void:
 			var p0: Array = pt.call(ri, xi); var p1: Array = pt.call(ri + 1, xi)
 			var p2: Array = pt.call(ri + 1, xi + 1); var p3: Array = pt.call(ri, xi + 1)
 			_quad(st, p0[0], p1[0], p2[0], p3[0], p0[1], p1[1], p2[1], p3[1])
+
+	# Jagged dark basalt sea stacks / rocks at the foot of the Promontório
+	var rock_dk := Color("#23282e")
+	var rock_top := Color("#3c434a")
+	for rk in [
+		[Vector3(-172.0, 4.5, 114.0), Vector3(14.0, 11.0, 12.0)],
+		[Vector3(-152.0, 6.2, 108.0), Vector3(18.0, 14.5, 15.0)],
+		[Vector3(-130.0, 3.8, 116.0), Vector3(13.0, 9.5, 11.0)],
+		[Vector3(-186.0, 2.6, 124.0), Vector3(10.0, 7.0, 9.5)],
+	]:
+		_box(st, rk[0], rk[1], rock_top, rock_dk)
+
 	var mi := MeshInstance3D.new(); mi.mesh = st.commit(); mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
 
-## Forte de São Miguel Arcanjo & crimson Farol da Nazaré perched on the Promontório tip.
+## Forte de São Miguel Arcanjo & crimson Farol da Nazaré perched on the South Promontório tip.
 func _build_nazare_fort(parent: Node3D, mat: ShaderMaterial) -> void:
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var P := Vector3(-36.0, 39.5, 226.0)
+	var P := Vector3(-142.0, 39.5, 150.0)
 	var stone := Color("#bba689")
 	var stone_dk := Color("#8f7c63")
 	var white := Color("#eef2f5")
 	var red := Color("#d62828")
 	var red_dk := Color("#9e1919")
 
-	# Bastion fortress walls (tapered stone plinth overlooking the sea)
 	_box(st, P + Vector3(0, 3.0, 0), Vector3(16.0, 9.5, 18.0), stone, stone_dk)
 	_box(st, P + Vector3(0, 8.2, -5.0), Vector3(11.0, 3.2, 9.0), stone.lightened(0.06), stone)
-	# White lighthouse pedestal & crimson-red Farol da Nazaré tower + dome
 	var T0 := P + Vector3(0, 9.6, -6.5)
 	_tube_seg(st, T0, T0 + Vector3(0, 3.2, 0), 2.5, 2.2, white)
 	_tube_seg(st, T0 + Vector3(0, 3.2, 0), T0 + Vector3(0, 9.4, 0), 2.1, 1.75, red)
@@ -269,15 +291,14 @@ func _build_nazare_fort(parent: Node3D, mat: ShaderMaterial) -> void:
 	_tube_seg(st, T0 + Vector3(0, 10.0, 0), T0 + Vector3(0, 12.2, 0), 1.55, 1.55, red)
 	_tube_seg(st, T0 + Vector3(0, 12.2, 0), T0 + Vector3(0, 13.8, 0), 1.6, 0.15, red_dk)
 
-	# Maritime pines along the Sítio ridge behind the fort
 	var pine_c := Color("#23422c")
 	var trunk_c := Color("#543d2b")
 	for i in 12:
-		var px := -22.0 + float(i) * 14.0 + (Foam.hh(i * 5.1) - 0.5) * 5.0
-		var u := clampf((px + 88.0) / 398.0, 0.0, 1.0)
-		var jut := exp(-pow((u - 0.13) / 0.18, 2.0))
-		var cliff_k := 1.0 - smoothstep(0.36, 0.58, u)
-		var pz := 255.0 - 54.0 * jut + 76.0 * (0.65 + 0.35 * (1.0 - jut * 0.4)) + Foam.hh(i * 8.3) * 14.0
+		var px := -122.0 + float(i) * 16.0 + (Foam.hh(i * 5.1) - 0.5) * 5.0
+		var u := clampf((px + 192.0) / 452.0, 0.0, 1.0)
+		var jut := exp(-pow((u - 0.11) / 0.17, 2.0))
+		var cliff_k := 1.0 - smoothstep(0.38, 0.62, u)
+		var pz := 210.0 - 84.0 * jut + 76.0 * (0.65 + 0.35 * (1.0 - jut * 0.4)) + Foam.hh(i * 8.3) * 14.0
 		var py := lerpf(16.0, 52.0, cliff_k) - 2.5
 		var b := Vector3(px, py, pz)
 		_tube_seg(st, b, b + Vector3(0, 5.5, 0), 0.35, 0.22, trunk_c)
@@ -287,11 +308,170 @@ func _build_nazare_fort(parent: Node3D, mat: ShaderMaterial) -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
 
-	# Warm glowing lighthouse lantern beacon
-	var bq := QuadMesh.new(); bq.size = Vector2(14.0, 14.0)
+	beacon = _make_beacon(T0 + Vector3(0, 11.2, 0), Vector3(1.0, 0.86, 0.45), 14.0)
+	parent.add_child(beacon)
+
+## Nazaré (North / -Z, ahead in POV): sweeping golden beach & Pinhal de Leiria dunes along Praia do Norte.
+func _build_nazare_north_dunes(parent: Node3D, mat: ShaderMaterial) -> void:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var NX := 20
+	var rows := [
+		[0.0, -0.8, Color("#cbb48c")],
+		[22.0, 4.5, Color("#dfd0ae")],
+		[56.0, 13.5, Color("#bfa980")],
+		[110.0, 26.0, Color("#33503a")],
+		[185.0, 9.0, Color("#263e2e")],
+	]
+	var pt := func(ri: int, xi: int) -> Array:
+		var u := float(xi) / float(NX)
+		var x := lerpf(-65.0, 275.0, u)
+		var r_cfg: Array = rows[ri]
+		var taper := smoothstep(0.0, 0.14, u) * (1.0 - 0.5 * smoothstep(0.88, 1.0, u))
+		var z := -205.0 - float(r_cfg[0]) - sin(u * 2.6) * 28.0
+		var y := (float(r_cfg[1]) + _ridge_noise(u * 4.0, 3.7 + ri) * 3.2) * taper
+		if ri == 0: y = -0.8
+		return [Vector3(x, y, z), r_cfg[2]]
+	for ri in rows.size() - 1:
+		for xi in NX:
+			var p0: Array = pt.call(ri, xi); var p1: Array = pt.call(ri + 1, xi)
+			var p2: Array = pt.call(ri + 1, xi + 1); var p3: Array = pt.call(ri, xi + 1)
+			_quad(st, p0[0], p1[0], p2[0], p3[0], p0[1], p1[1], p2[1], p3[1])
+	var mi := MeshInstance3D.new(); mi.mesh = st.commit(); mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+
+## Supertubos (Peniche): Praia do Medão Grande golden sandbar dunes, marram grass & raised wooden boardwalks (passadiços).
+func _build_supertubos_dunes(parent: Node3D, mat: ShaderMaterial) -> void:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var NX := 24
+	var rows := [
+		[0.0, -0.8, Color("#d8be8e")],
+		[18.0, 3.6, Color("#ecd6a8")],
+		[44.0, 10.5, Color("#dfc492")],
+		[82.0, 15.5, Color("#5f7a4b")],
+		[145.0, 21.0, Color("#49633e")],
+		[210.0, 7.0, Color("#3a5036")],
+	]
+	var pt := func(ri: int, xi: int) -> Array:
+		var u := float(xi) / float(NX)
+		var x := lerpf(-125.0, 265.0, u)
+		var r_cfg: Array = rows[ri]
+		var bay_curve := cos((u - 0.25) * 2.2) * 34.0
+		var z := -185.0 - float(r_cfg[0]) + bay_curve
+		var taper := smoothstep(0.0, 0.10, u) * (1.0 - 0.45 * smoothstep(0.88, 1.0, u))
+		var y := (float(r_cfg[1]) + _ridge_noise(u * 5.2, 1.4 + ri) * 2.8) * taper
+		if ri == 0: y = -0.8
+		return [Vector3(x, y, z), r_cfg[2]]
+	for ri in rows.size() - 1:
+		for xi in NX:
+			var p0: Array = pt.call(ri, xi); var p1: Array = pt.call(ri + 1, xi)
+			var p2: Array = pt.call(ri + 1, xi + 1); var p3: Array = pt.call(ri, xi + 1)
+			_quad(st, p0[0], p1[0], p2[0], p3[0], p0[1], p1[1], p2[1], p3[1])
+
+	# Iconic raised wooden boardwalk (passadiço de madeira) along the Medão Grande dune crest + 3 distant wind turbines
+	var wood_top := Color("#b68d5c")
+	var wood_sd := Color("#87633b")
+	for i in 14:
+		var u0 := 0.18 + float(i) * 0.045
+		var x0 := lerpf(-125.0, 265.0, u0)
+		var z0 := -226.0 + cos((u0 - 0.25) * 2.2) * 34.0
+		var y0 := 11.4 + _ridge_noise(u0 * 5.2, 3.4) * 2.2
+		_box(st, Vector3(x0, y0 + 1.4, z0), Vector3(11.5, 0.45, 2.4), wood_top, wood_sd)
+		_box(st, Vector3(x0 - 4.2, y0 + 0.5, z0), Vector3(0.5, 2.2, 0.5), wood_sd, wood_sd)
+		_box(st, Vector3(x0 + 4.2, y0 + 0.5, z0), Vector3(0.5, 2.2, 0.5), wood_sd, wood_sd)
+
+	var wt_c := Color("#eef4f6")
+	for wi in 3:
+		var wb := Vector3(45.0 + float(wi) * 68.0, 18.0, -310.0 - float(wi) * 14.0)
+		_tube_seg(st, wb, wb + Vector3(0, 26.0, 0), 0.75, 0.38, wt_c)
+		var hub := wb + Vector3(0, 26.0, 0)
+		for bi in 3:
+			var ba := float(bi) * TAU / 3.0 + float(wi) * 0.6
+			_tube_seg(st, hub, hub + Vector3(cos(ba) * 10.5, sin(ba) * 10.5, 0.6), 0.36, 0.08, wt_c)
+
+	var mi := MeshInstance3D.new(); mi.mesh = st.commit(); mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+
+## Supertubos: Molhe Leste granite breakwater jetty + green/white harbour beacon + Peniche peninsula silhouette.
+func _build_supertubos_molhe(parent: Node3D, mat: ShaderMaterial) -> void:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var gran_top := Color("#5b636b")
+	var gran_sd := Color("#394047")
+	var white := Color("#f0f5f7")
+	var green := Color("#199a5b")
+	var terra := Color("#c96b4b")
+
+	# Long armoured stone breakwater (Molhe Leste) jutting out from the beach (+X=105) to sea (X=-38, Z=-162)
+	var NSEG := 11
+	for i in NSEG:
+		var t0 := float(i) / float(NSEG)
+		var p_c := Vector3(lerpf(105.0, -36.0, t0), 2.2, lerpf(-196.0, -162.0, t0))
+		_box(st, p_c, Vector3(15.5, 5.4, 8.8), gran_top, gran_sd)
+	# Seaward roundhead plinth & green/white harbour beacon tower (Farolim do Molhe Leste)
+	var tip := Vector3(-42.0, 4.8, -160.0)
+	_box(st, tip - Vector3(0, 1.5, 0), Vector3(11.0, 6.4, 11.0), gran_top.lightened(0.06), gran_sd)
+	_tube_seg(st, tip, tip + Vector3(0, 4.4, 0), 1.7, 1.45, white)
+	_tube_seg(st, tip + Vector3(0, 4.4, 0), tip + Vector3(0, 8.6, 0), 1.45, 1.25, green)
+	_box(st, tip + Vector3(0, 8.9, 0), Vector3(3.2, 0.6, 3.2), white, gran_top)
+	_tube_seg(st, tip + Vector3(0, 9.2, 0), tip + Vector3(0, 11.0, 0), 1.05, 0.25, green.darkened(0.15))
+
+	# Peniche peninsula rocky headland & Fortaleza walls + whitewashed coastal town blocks behind Molhe Leste
+	_box(st, Vector3(36.0, 7.5, -252.0), Vector3(96.0, 16.0, 46.0), Color("#7a6b58"), Color("#564a3d"))
+	_box(st, Vector3(-26.0, 6.0, -244.0), Vector3(58.0, 13.0, 36.0), Color("#6a5c4c"), Color("#483e34"))
+	for hi in 8:
+		var hc := Vector3(-8.0 + float(hi) * 15.5, 16.5 + (hi % 2) * 1.1, -246.0 - float(hi % 3) * 8.0)
+		_box(st, hc, Vector3(10.5, 5.5, 8.5), white, white.darkened(0.12))
+		_box(st, hc + Vector3(0, 3.3, 0), Vector3(11.2, 1.4, 9.2), terra, terra.darkened(0.15))
+
+	var mi := MeshInstance3D.new(); mi.mesh = st.commit(); mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+
+	sup_beacon = _make_beacon(tip + Vector3(0, 9.5, 0), Vector3(0.32, 1.0, 0.62), 12.0)
+	parent.add_child(sup_beacon)
+
+## Supertubos: Ilha das Berlengas (Berlenga Grande + Farol Duque de Bragança + Estelas) on the Atlantic horizon (-X).
+func _build_berlengas(parent: Node3D, mat: ShaderMaterial) -> void:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var c_rock := Color("#6e5348")
+	var c_top := Color("#5c6349")
+	var NZ := 18
+	var rings := [
+		[0.0, -0.8, 0.0, c_rock],
+		[18.0, 14.0, 3.5, c_rock.lightened(0.06)],
+		[44.0, 24.0, 5.0, c_top],
+		[78.0, 4.0, 1.5, c_rock.darkened(0.1)],
+	]
+	var pt := func(ri: int, zi: int) -> Array:
+		var u := float(zi) / float(NZ)
+		# Twin mesa silhouette of Berlenga Grande + Farilhões/Estelas
+		var isl := exp(-pow((u - 0.36) / 0.20, 2.0)) + 0.48 * exp(-pow((u - 0.78) / 0.11, 2.0))
+		var r_cfg: Array = rings[ri]
+		var z := lerpf(-20.0, 195.0, u)
+		var x := -360.0 - float(r_cfg[0])
+		var y := (float(r_cfg[1]) + float(r_cfg[2]) * _ridge_noise(u * 4.2, 2.6 + ri)) * clampf(isl, 0.0, 1.0)
+		if ri == 0: y = -0.8
+		return [Vector3(x, y, z), r_cfg[3]]
+	for ri in rings.size() - 1:
+		for zi in NZ:
+			var p0: Array = pt.call(ri, zi); var p1: Array = pt.call(ri + 1, zi)
+			var p2: Array = pt.call(ri + 1, zi + 1); var p3: Array = pt.call(ri, zi + 1)
+			_quad(st, p0[0], p1[0], p2[0], p3[0], p0[1], p1[1], p2[1], p3[1])
+	# Farol Duque de Bragança white tower on Berlenga Grande summit
+	var fb := Vector3(-402.0, 23.0, 58.0)
+	_tube_seg(st, fb, fb + Vector3(0, 8.5, 0), 1.6, 1.1, Color("#f2f6f7"))
+	_tube_seg(st, fb + Vector3(0, 8.5, 0), fb + Vector3(0, 10.2, 0), 1.2, 0.2, Color("#d62828"))
+	var mi := MeshInstance3D.new(); mi.mesh = st.commit(); mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+
+static func _make_beacon(pos: Vector3, col: Vector3, sz: float) -> MeshInstance3D:
+	var bq := QuadMesh.new(); bq.size = Vector2(sz, sz)
 	var bsh := Shader.new()
 	bsh.code = """shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
+uniform vec3 bcol = vec3(1.0, 0.86, 0.45);
 void vertex(){
 	vec3 c = MODEL_MATRIX[3].xyz;
 	vec3 r = INV_VIEW_MATRIX[0].xyz, u = INV_VIEW_MATRIX[1].xyz;
@@ -302,14 +482,14 @@ void fragment(){
 	float r = length(UV - vec2(0.5)) * 2.0;
 	float a = pow(max(1.0 - r, 0.0), 2.8);
 	if (a < 0.01) discard;
-	ALBEDO = vec3(1.0, 0.86, 0.45) * (1.2 * a);
+	ALBEDO = bcol * (1.25 * a);
 	ALPHA = a;
 }"""
-	var bm := ShaderMaterial.new(); bm.shader = bsh
-	beacon = MeshInstance3D.new(); beacon.mesh = bq; beacon.material_override = bm
-	beacon.position = T0 + Vector3(0, 11.2, 0)
-	beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(beacon)
+	var bm := ShaderMaterial.new(); bm.shader = bsh; bm.set_shader_parameter("bcol", col)
+	var b := MeshInstance3D.new(); b.mesh = bq; b.material_override = bm
+	b.position = pos
+	b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return b
 
 func _build_buoys() -> void:
 	var cyl := CylinderMesh.new(); cyl.top_radius = 0.24; cyl.bottom_radius = 0.34; cyl.height = 0.75; cyl.radial_segments = 8
@@ -336,6 +516,9 @@ func update_scroll(scroll_z: float, t: float) -> void:
 	if beacon and naz_grp and naz_grp.visible:
 		var pulse := 0.75 + 0.45 * maxf(0.0, sin(t * 2.2))
 		beacon.scale = Vector3.ONE * pulse
+	if sup_beacon and sup_grp and sup_grp.visible:
+		var spulse := 0.72 + 0.48 * maxf(0.0, sin(t * 2.7))
+		sup_beacon.scale = Vector3.ONE * spulse
 
 static func _box(st: SurfaceTool, c: Vector3, sz: Vector3, top_c: Color, side_c: Color) -> void:
 	var h := sz * 0.5

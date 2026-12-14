@@ -25,19 +25,26 @@ const SPOTS := {
 	"pipeline": {
 		"id": "pipeline", "name": "Pipeline", "sub": "Oahu, Havai · Tubos ocos no recife",
 		"champ": "CAMPEÃO DE PIPELINE!", "hw": 11.0, "xw": 12.0, "exp": 4.5, "dir": 1.0, "face": 232.0,
-		"wave_s": 22.0, "cruise": 140.0, "pump": 0.90, "curl": 1.0, "grav": 0.0, "climb_k": 1.0, "max_spd": 340.0, "mu0": 3.8,
+		"wave_s": 22.0, "cruise": 140.0, "pump": 0.90, "curl": 1.0, "grav": 0.0, "climb_k": 1.0, "max_spd": 340.0, "tube_m": 1.0, "mu0": 3.8,
 		"rivals": ["Kai", "Leilani", "Noa", "Mia", "Joel", "Malia", "Koa"],
 		"intro": "Pipeline. Vou ver como surfas antes de apertar.",
 	},
+	"supertubos": {
+		"id": "supertubos", "name": "Supertubos", "sub": "Peniche, Portugal · Tubos pesados no banco de areia",
+		"champ": "CAMPEÃO DE SUPERTUBOS!", "hw": 11.8, "xw": 11.4, "exp": 5.15, "dir": -1.0, "face": 226.0,
+		"wave_s": 24.0, "cruise": 148.0, "pump": 0.96, "curl": 1.16, "grav": 18.0, "climb_k": 0.96, "max_spd": 358.0, "tube_m": 1.15, "mu0": 3.95,
+		"rivals": ["Frederico", "Yolanda", "Francisca", "Tiago", "Matilde", "Guilherme", "Camila"],
+		"intro": "Supertubos, Peniche. Tubos quadrados a correr para o Molhe Leste — encaixa fundo no tubo!",
+	},
 	"nazare": {
-		"id": "nazare", "name": "Nazaré", "sub": "Praia do Norte, Portugal · Direita Gigante do Canhão",
+		"id": "nazare", "name": "Nazaré", "sub": "Praia do Norte, Portugal · Ondas Gigantes do Canhão",
 		"champ": "CAMPEÃO DA NAZARÉ!", "hw": 22.0, "xw": 24.0, "exp": 2.65, "dir": -1.0, "face": 430.0,
-		"wave_s": 28.0, "cruise": 164.0, "pump": 0.80, "curl": 1.12, "grav": 118.0, "climb_k": 0.62, "max_spd": 395.0, "mu0": 4.15,
+		"wave_s": 28.0, "cruise": 164.0, "pump": 0.80, "curl": 1.12, "grav": 118.0, "climb_k": 0.62, "max_spd": 395.0, "tube_m": 1.0, "mu0": 4.15,
 		"rivals": ["Vasco", "Teresa", "Nicolau", "Maya", "Lucas", "Justine", "Afonso"],
-		"intro": "Praia do Norte, Nazaré. O Canhão acordou — aguenta a grande descida para a direita!",
+		"intro": "Praia do Norte, Nazaré. O Canhão acordou — desce a muralha a fugir ao Promontório!",
 	},
 }
-const SPOT_ORDER := ["pipeline", "nazare"]
+const SPOT_ORDER := ["pipeline", "supertubos", "nazare"]
 
 const STYLES := [
 	{"n": "Masculino · cabelo comprido", "fem": false, "long": true},
@@ -137,7 +144,7 @@ var save_records := true
 var rec_best := 0.0
 var rec_heat := 0.0
 var rec_titles := 0
-var rec_spot_titles := {"pipeline": 0, "nazare": 0}
+var rec_spot_titles := {"pipeline": 0, "supertubos": 0, "nazare": 0}
 var is_new_record := false
 
 const SAVE_PATH := "user://wavemaker.cfg"
@@ -179,6 +186,7 @@ func _load_records() -> void:
 		rec_heat = float(cf.get_value("records", "best_heat", 0.0))
 		rec_titles = int(cf.get_value("records", "titles", 0))
 		rec_spot_titles.pipeline = int(cf.get_value("records", "titles_pipeline", 0))
+		rec_spot_titles.supertubos = int(cf.get_value("records", "titles_supertubos", 0))
 		rec_spot_titles.nazare = int(cf.get_value("records", "titles_nazare", 0))
 		spot = str(cf.get_value("player", "spot", "pipeline"))
 		if not SPOTS.has(spot): spot = "pipeline"
@@ -200,6 +208,7 @@ func _save_records() -> void:
 	cf.set_value("records", "best_heat", rec_heat)
 	cf.set_value("records", "titles", rec_titles)
 	cf.set_value("records", "titles_pipeline", int(rec_spot_titles.get("pipeline", 0)))
+	cf.set_value("records", "titles_supertubos", int(rec_spot_titles.get("supertubos", 0)))
 	cf.set_value("records", "titles_nazare", int(rec_spot_titles.get("nazare", 0)))
 	cf.set_value("player", "spot", spot)
 	cf.set_value("player", "cam", cam_pref)
@@ -220,7 +229,7 @@ func new_game() -> void:
 	rnd = 0; rep = 0; t = 0.0; size = 1.0; size_t = 1.0; size_tm = 0.0; tube = false
 	var cr := float(cfg.cruise)
 	s = {"x": 102.0, "tx": 102.0, "vx": 0.0, "accs": 0.0, "spd": cr + 10.0, "cruise": cr, "fr": 0.35, "agi": 430.0, "pump": float(cfg.pump),
-		"inv": 0.0, "air": 0.0, "airD": 0.8, "airCd": 0.0, "airM": 1.0, "airOk": true, "air360": false, "tubeM": 1.0,
+		"inv": 0.0, "air": 0.0, "airD": 0.8, "airCd": 0.0, "airM": 1.0, "airOk": true, "air360": false, "tubeM": float(cfg.get("tube_m", 1.0)),
 		"ang": 0.0, "esc": 0.0, "scd": 0.0, "sk": 0.0, "alt": 0, "wipe_t": 0.0, "wipe_d": 1.9, "wipe_k": "", "pop_t": 0.0,
 		"stall": 0.0, "pocket_t": 0.0, "brake": false, "drive": false, "floater": false}
 	texts = []; log = []; taken = []
