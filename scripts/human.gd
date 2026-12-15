@@ -14,7 +14,9 @@ var rest := {}       # bone index -> global rest (skeleton space)
 var restl := {}      # bone index -> local rest
 var female := false
 var is_pony := false
+var first_person := false
 var hair_tail: Node3D
+var head_nodes: Array[Node3D] = []
 var hair_mat: StandardMaterial3D
 var hair_tip_mat: StandardMaterial3D
 var tie_mat: StandardMaterial3D
@@ -33,6 +35,7 @@ uniform sampler2D tex_rgh : filter_linear_mipmap;
 uniform vec3 swim_col : source_color = vec3(1.0, 0.35, 0.24);
 uniform vec3 trim_col : source_color = vec3(0.96, 0.98, 0.98);
 uniform float is_fem = 0.0;
+uniform float fp_hide = 0.0;
 varying highp vec2 bxy;
 varying float bz;
 
@@ -42,6 +45,7 @@ void vertex() {
 }
 
 void fragment() {
+	if (fp_hide > 0.5 && bxy.y > 1.14 && abs(bxy.x) < 0.165) discard;
 	vec4 alb = texture(tex_alb, UV);
 	float rgh = texture(tex_rgh, UV).g;
 	float neutral_dark = (1.0 - smoothstep(0.02, 0.08, alb.r - alb.b)) * (1.0 - smoothstep(0.28, 0.43, alb.r));
@@ -133,6 +137,9 @@ func _init(path := SCENE, long_hair := false) -> void:
 		var m3 := mi as MeshInstance3D
 		if m3.name == "Eyebrows" or m3.name == "Face":
 			m3.material_override = hair_mat
+			head_nodes.append(m3)
+		elif m3.name in ["Eyes", "Face.001"]:
+			head_nodes.append(m3)
 		elif m3.name in ["SuperHero_Male", "Superhero_Female"] and m3.mesh is ArrayMesh:
 			var orig_m := m3.get_active_material(0)
 			if orig_m is BaseMaterial3D:
@@ -148,6 +155,14 @@ func _init(path := SCENE, long_hair := false) -> void:
 				m3.material_override = swim_mat
 	if long_hair: _add_long_hair()
 	else: _add_short_hair()
+
+func set_first_person(fp: bool) -> void:
+	if first_person == fp: return
+	first_person = fp
+	for hn in head_nodes:
+		if hn != null: hn.visible = not fp
+	if swim_mat:
+		swim_mat.set_shader_parameter("fp_hide", 1.0 if fp else 0.0)
 
 func set_style(swim_col: Color, hair_col: Color) -> void:
 	var trim := Color("#102530") if swim_col.get_luminance() > 0.62 else Color("#f4faf9")
@@ -261,7 +276,7 @@ func _build_scalp(st: SurfaceTool, part_x := -0.024, vol := 1.025) -> void:
 ## Long wavy sun-bleached surfer hair: parted scalp, face-framing side curtains, and full wrap-around wavy mane.
 func _add_long_hair() -> void:
 	is_pony = false
-	var att := BoneAttachment3D.new(); att.bone_name = "Head"; sk.add_child(att)
+	var att := BoneAttachment3D.new(); att.bone_name = "Head"; sk.add_child(att); head_nodes.append(att)
 	var st_head := SurfaceTool.new(); st_head.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_build_scalp(st_head, -0.022, 1.028)
 	# Airy parted curtain bangs & temple locks leaving center forehead & eyebrows open while framing the face
@@ -307,7 +322,7 @@ func _add_long_hair() -> void:
 
 ## Textured tousled short surfer cut (male) or swept-back wavy surfer ponytail (female).
 func _add_short_hair() -> void:
-	var att := BoneAttachment3D.new(); att.bone_name = "Head"; sk.add_child(att)
+	var att := BoneAttachment3D.new(); att.bone_name = "Head"; sk.add_child(att); head_nodes.append(att)
 	var st_head := SurfaceTool.new(); st_head.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_build_scalp(st_head, -0.024 if not female else -0.012, 1.026)
 	if female:

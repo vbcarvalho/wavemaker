@@ -14,6 +14,8 @@ var side := Vector3.RIGHT
 var up := Vector3.UP
 var drag_hand := Vector3.ZERO
 var wall_touch := 0.0
+var pad_hands: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+var pad_in_water: Array[bool] = [false, false]
 
 static var _cyl: CylinderMesh
 static var _cyl_up: CylinderMesh     # thicker at the top end (thighs, shins)
@@ -62,9 +64,11 @@ func set_palette(cols: Dictionary) -> void:
 
 func set_first_person(fp: bool) -> void:
 	if human:
-		human.visible = not fp
+		human.set_first_person(fp)
 	else:
-		for p in parts.values(): (p as MeshInstance3D).visible = not fp
+		for k: String in parts:
+			var hide_p: bool = fp and (k in ["head", "hair", "neck"])
+			(parts[k] as MeshInstance3D).visible = not hide_p
 
 func _add(k: String, m: Mesh, c: Color) -> void:
 	var mi := MeshInstance3D.new(); mi.mesh = m; mi.material_override = Surfer.mat(c); add_child(mi); parts[k] = mi
@@ -124,7 +128,10 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 	base = B; fwd = f; side = sd; up = nb
 	board.transform = Transform3D(Basis(sd, nb, f) * Basis.from_scale(Vector3.ONE * G), B)
 	var upv := (nb * 0.6 + Vector3.UP).normalized(); var ch := upv.cross(f).normalized()
-	if ch.dot(cam_pos - B) < 0.0: ch = -ch
+	if (cam_pos - B).length_squared() < 9.0:
+		if ch.x > 0.0: ch = -ch
+	elif ch.dot(cam_pos - B) < 0.0:
+		ch = -ch
 	var at := func(o: Vector3, a: float, b: float, c: float) -> Vector3: return o + f * a * G + upv * b * G + ch * c * G
 	# body language: compression in hard turns, weight shifts, arms that follow the line and balance
 	var comp: float = mv.get("comp", 0.0); var carve: float = mv.get("carve", 0.0)
@@ -164,35 +171,42 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 	J.Eb = free_eb.lerp(wall_eb, wall_touch)
 	J.Wb = free_wb.lerp(wall_wb, wall_touch)
 	drag_hand = J.Wb
+	pad_in_water[0] = false; pad_in_water[1] = false
 	if pad > 0.0:
 		var lie := func(a: float, b: float, cc: float) -> Vector3: return B2 + f * a * G + nb * b * G + sd * cc * G
-		# a real crawl stroke: the hand enters far ahead outside the rail, pulls deep along the rail
-		# to the hip (the long part), then exits and recovers over the water with the elbow high
-		var ph := fposmod(tt * 0.95, 1.0)
+		# a real crawl stroke: the hand enters far ahead beside the nose rail, pulls deep along the rail
+		# to the hip, then exits and recovers forward over the water in full view of the GoPro POV lens
+		var ph := fposmod(float(mv.get("pad_ph", tt * 0.95)), 1.0)
+		var ph2 := fposmod(ph + 0.5, 1.0)
 		var stroke := func(u: float, sg: float) -> Array:
 			var w: Vector3; var e: Vector3
-			if u < 0.62:
-				var k := u / 0.62
-				w = lie.call(lerpf(1.0, -0.05, k), -0.18 - 0.3 * sin(k * PI), sg * (0.44 + 0.04 * sin(k * PI)))
-				e = lie.call(lerpf(0.86, 0.32, k), 0.08 - 0.08 * sin(k * PI), sg * 0.4)
+			if u < 0.58:
+				var k := u / 0.58
+				w = lie.call(lerpf(1.26, 0.04, k), -0.06 - 0.26 * sin(k * PI), sg * (0.28 + 0.08 * sin(k * PI)))
+				e = lie.call(lerpf(0.96, 0.34, k), 0.16 - 0.08 * sin(k * PI), sg * 0.35)
 			else:
-				var k := (u - 0.62) / 0.38
-				w = lie.call(lerpf(-0.05, 1.0, k), -0.12 + 0.42 * sin(k * PI), sg * (0.42 - 0.06 * sin(k * PI)))
-				e = lie.call(lerpf(0.3, 0.8, k), 0.3 + 0.2 * sin(k * PI), sg * 0.42)
+				var k := (u - 0.58) / 0.42
+				var ks := smoothstep(0.0, 1.0, k)
+				w = lie.call(lerpf(0.04, 1.26, ks), -0.04 + 0.36 * sin(k * PI), sg * (0.36 - 0.08 * ks))
+				e = lie.call(lerpf(0.32, 0.96, ks), 0.28 + 0.20 * sin(k * PI), sg * 0.37)
 			return [w, e]
-		var rb: Array = stroke.call(ph, 1.0); var rf: Array = stroke.call(fposmod(ph + 0.5, 1.0), -1.0)
-		var roll := 0.05 * sin(ph * TAU)
-		var K := {"Hd": lie.call(0.98, 0.6, 0), "Nk": lie.call(0.82, 0.42, 0), "Sm": lie.call(0.64, 0.34, 0), "Sb": lie.call(0.62, 0.32 - roll, 0.2), "Sf": lie.call(0.62, 0.32 + roll, -0.2),
-			"Hm": lie.call(-0.12, 0.17, 0), "Hb": lie.call(-0.12, 0.17, 0.12), "Hf": lie.call(-0.12, 0.17, -0.12), "Kb": lie.call(-0.62, 0.16, 0.09), "Kf": lie.call(-0.62, 0.16, -0.09),
-			"Fb": lie.call(-1.25, 0.2, 0.07), "Ff": lie.call(-1.25, 0.2, -0.07),
+		var rb: Array = stroke.call(ph, 1.0); var rf: Array = stroke.call(ph2, -1.0)
+		pad_hands[0] = rb[0]; pad_hands[1] = rf[0]
+		pad_in_water[0] = push < 0.25 and ph > 0.04 and ph < 0.50
+		pad_in_water[1] = push < 0.25 and ph2 > 0.04 and ph2 < 0.50
+		var roll := 0.055 * sin(ph * TAU)
+		var reach_sw := 0.07 * cos(ph * TAU)
+		var K := {"Hd": lie.call(0.96, 0.56, 0), "Nk": lie.call(0.82, 0.41, 0), "Sm": lie.call(0.66, 0.32, 0), "Sb": lie.call(0.65 + reach_sw, 0.31 - roll, 0.20), "Sf": lie.call(0.65 - reach_sw, 0.31 + roll, -0.20),
+			"Hm": lie.call(-0.08, 0.16, 0), "Hb": lie.call(-0.08, 0.16, 0.12), "Hf": lie.call(-0.08, 0.16, -0.12), "Kb": lie.call(-0.58, 0.15, 0.09), "Kf": lie.call(-0.58, 0.15, -0.09),
+			"Fb": lie.call(-1.18, 0.19, 0.07), "Ff": lie.call(-1.18, 0.19, -0.07),
 			"Wb": rb[0], "Wf": rf[0], "Eb": rb[1], "Ef": rf[1]}
 		if push > 0.0:
-			# push-up: chest lifted on straight arms, hands flat on the board under the shoulders
-			var lift_v := nb * 0.42 * G * push
+			# push-up: chest lifted on straight arms, hands flat on the board rails in front of chest
+			var lift_v := nb * 0.44 * G * push
 			for k in ["Sm", "Sb", "Sf", "Nk", "Hd"]: K[k] = K[k] + lift_v
 			K.Hd = K.Hd + nb * 0.04 * G * push
-			K.Wb = K.Wb.lerp(lie.call(0.5, 0.06, 0.2), push); K.Wf = K.Wf.lerp(lie.call(0.5, 0.06, -0.2), push)
-			K.Eb = K.Sb.lerp(K.Wb, 0.5) + sd * 0.1 * G; K.Ef = K.Sf.lerp(K.Wf, 0.5) - sd * 0.1 * G
+			K.Wb = K.Wb.lerp(lie.call(0.68, 0.06, 0.21), push); K.Wf = K.Wf.lerp(lie.call(0.68, 0.06, -0.21), push)
+			K.Eb = K.Sb.lerp(K.Wb, 0.5) + sd * 0.12 * G; K.Ef = K.Sf.lerp(K.Wf, 0.5) - sd * 0.12 * G
 		for k in J: J[k] = J[k].lerp(K[k], pad)
 	if human:
 		human.apply(J, f, upv, ch, G, pad, nb, tt, lift)

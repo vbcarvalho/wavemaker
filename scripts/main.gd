@@ -74,6 +74,7 @@ var ko_prev := {}
 var wipe_prev := 0.0
 var comp_s := 0.0
 var carve_s := 0.0
+var pad_ph := 0.0
 
 # replay
 var rec := []            # snapshots of the current wave
@@ -809,10 +810,15 @@ func _render(dt: float) -> void:
 	var spin := 0.0
 	if s.air > 0.0: spin = (1.0 - s.air / s.airD) * TAU * (2.0 if s.air360 else 1.0)
 	var flt_lift := 0.16 if (s.get("floater", false) and air <= 0.0) else 0.0
-	var ref_cam := cam.global_position if cam_pos != Vector3.ZERO else Vector3(X0 + 18.0, 6.0, 5.0)
+	var strk_k := clampf(float(V.get("stroke", 0.0)) / 0.35, 0.0, 1.0)
+	if pad > 0.0:
+		pad_ph += dt * (0.68 + 1.55 * strk_k + 0.48 * float(V.get("catch_v", 0.0)))
+	var fp_want := (shot == "pov" or cam_mode == "pov") and not customizing and not wiping
+	var ref_cam := Vector3.ZERO if fp_want else (cam.global_position if cam_pos != Vector3.ZERO else Vector3(X0 + 18.0, 6.0, 5.0))
+	if fp_want: ref_cam = Wave.point(X0)
 	surfer.pose(X0, 0.0, s.ang, air * 2.2 + flt_lift, spin, 1.0 if V.tube else (0.25 if air > 0.0 else 0.42 + turn), V.tube,
-		clampf(s.ang * 1.2 + s.accs / 7000.0, -1, 1), t, pad, ref_cam, head, push, kick, s.alt, {"comp": comp_s, "carve": carve_s, "stall": s.get("stall", 0.0)})
-	_camera(X0, dt, pad, s)
+		clampf(s.ang * 1.2 + s.accs / 7000.0, -1, 1), t, pad, ref_cam, head, push, kick, s.alt, {"comp": comp_s, "carve": carve_s, "stall": s.get("stall", 0.0), "pad_ph": pad_ph})
+	_camera(X0, dt, pad, s, push, strk_k)
 	var fp_now := shot == "pov" and not customizing and not wiping
 	surfer.set_first_person(fp_now)
 	surfer.visible = fp_now or wiping or popping or autoplay != "" or not (s.inv > 0.0 and int(t * 10.0) % 2 == 1 and V.ph == "ride")
@@ -832,7 +838,14 @@ func _render(dt: float) -> void:
 	var emit := 0
 	var wk: int = int(s.get("wake", 0))
 	var spray_col := Color(1.0, 0.90, 0.56) if wk == 2 else (Color(0.68, 0.99, 0.93) if wk == 1 else Color.WHITE)
-	if V.ph != "forma" and air <= 0.0 and not wiping:
+	if V.ph == "forma" and not wiping:
+		var sp_cnt := 2 if strk_k > 0.15 else 1
+		for hi in 2:
+			if surfer.pad_in_water[hi]:
+				var hp_w := surfer.pad_hands[hi]
+				foam.hand_spray(Vector3(hp_w.x, Wave.h(maxf(0.0, hp_w.x), hp_w.z) + 0.06, hp_w.z), -surfer.fwd * (2.2 + 2.4 * strk_k) + Vector3.UP * (0.9 + 0.8 * strk_k), sp_cnt)
+		foam.rail_spray(dt, 0, surfer.base, Vector3.ZERO)
+	elif V.ph != "forma" and air <= 0.0 and not wiping:
 		emit = int((s.spd / 60.0 + turn * 14.0) * randf_range(0.5, 1.5)) + (4 if s.get("floater", false) else 0) + wk * 2
 	var sideways := -1.0 if s.vx > 0.0 else 1.0
 	if V.ph != "forma" and air <= 0.0 and not wiping and surfer.wall_touch > 0.35:
@@ -949,7 +962,7 @@ func _choose_shot(dt: float) -> String:
 		drone_cd = randf_range(14.0, 22.0); drone_t = 3.5; return "drone"
 	return "lateral"
 
-func _camera(X0: float, dt: float, pad := 0.0, s := {}) -> void:
+func _camera(X0: float, dt: float, pad := 0.0, s := {}, push := 0.0, strk_k := 0.0) -> void:
 	var prev_shot := shot
 	var want_shot := _choose_shot(dt)
 	if want_shot != shot:
@@ -970,17 +983,24 @@ func _camera(X0: float, dt: float, pad := 0.0, s := {}) -> void:
 			var rsd := n.cross(rf).normalized()
 			var spn := smoothstep(0.0, 1.0, 1.0 - air_t / maxf(float(s.get("airD", 0.8)), 0.01)) * TAU
 			rf = (rf * cos(spn) + rsd * sin(spn)).normalized()
-		var p_up := (surfer.up * 0.34 + Vector3.UP * 0.66).normalized()
-		var h_eye := lerpf(0.96, 0.50, pad) * Surfer.G
-		var f_off := lerpf(-0.08, 0.18, pad) * Surfer.G
-		var p_want := surfer.base + p_up * h_eye + rf * f_off
+		var p_up := (surfer.up * lerpf(0.34, 0.72, pad) + Vector3.UP * lerpf(0.66, 0.28, pad)).normalized()
+		var look_f := rf.lerp(surfer.fwd, pad).normalized()
+		var cr_k := 1.0 if bool(V.get("tube", false)) else 0.35
+		var h_stand := (1.02 - 0.14 * cr_k) * Surfer.G
+		var h_pad := (0.66 + 0.28 * push) * Surfer.G
+		var h_eye := lerpf(h_stand, h_pad, pad)
+		var f_off := lerpf(0.06, 0.30 + 0.08 * push, pad) * Surfer.G
+		var p_want := surfer.base + p_up * h_eye + look_f * f_off
+		if pad > 0.05 and push < 0.5:
+			var bob_amp := (0.45 + 0.55 * strk_k) * pad * (1.0 - push)
+			p_want += p_up * sin(pad_ph * TAU * 2.0) * 0.022 * bob_amp + look_f * cos(pad_ph * TAU * 2.0) * 0.020 * bob_amp + p_up.cross(look_f) * sin(pad_ph * TAU) * 0.026 * bob_amp
 		# Physical hydro-turbulence camera rumble as the roaring whitewater closes in behind you
 		var gp := float(V.get("gap", 240.0))
 		if V.ph == "ride" and gp < 68.0:
 			var shk := pow(clampf((68.0 - gp) / 48.0, 0.0, 1.0), 1.5) * 0.055
-			p_want += p_up * sin(t * 49.0) * shk + p_up.cross(rf) * cos(t * 63.0) * shk * 0.8
-		var pitch_dn := lerpf(0.24, 0.12, pad) + (0.08 if air_t > 0.0 else 0.0)
-		var want_dir := (rf - p_up * pitch_dn).normalized()
+			p_want += p_up * sin(t * 49.0) * shk + p_up.cross(look_f) * cos(t * 63.0) * shk * 0.8
+		var pitch_dn := lerpf(0.24, 0.34 - 0.08 * push, pad) + (0.08 if air_t > 0.0 else 0.0)
+		var want_dir := (look_f - p_up * pitch_dn).normalized()
 		if prev_shot != "pov" or pov_dir == Vector3.ZERO:
 			pov_dir = want_dir; pov_up_s = p_up
 		else:

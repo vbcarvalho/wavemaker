@@ -31,7 +31,7 @@ Each wave is judged by five judges (highest and lowest dropped) from the manoeuv
 
 ## The director's camera
 
-The director also directs the camera: side shot while riding, close for the take-off, external barrel entry followed by a **1st-person GoPro POV** deep inside the green room (showing your surfboard nose skimming underneath the curling lip), low for aerials, slow motion on kicks and pushes, now and then a drone shot — plus an anytime **POV** toggle to surf entire waves in first person, complete with a live **Wave-Proximity Radar**, peripheral 3D whitewater mist overtaking your shoulders, and hydro-turbulence shake as the chasing foam closes in. After each wave it replays your best manoeuvre.
+The director also directs the camera: side shot while riding, close for the take-off, external barrel entry followed by a **1st-person GoPro POV** deep inside the green room (showing your surfboard nose skimming underneath the curling lip), low for aerials, slow motion on kicks and pushes, now and then a drone shot — plus an anytime **POV** toggle to surf entire waves in first person, complete with visible **3D first-person paddling arms, water splashes & pop-up hands on the rails**, a live **Wave-Proximity Radar**, peripheral 3D whitewater mist overtaking your shoulders, and hydro-turbulence shake as the chasing foam closes in. After each wave it replays your best manoeuvre.
 
 ## Where things are
 

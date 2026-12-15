@@ -320,8 +320,10 @@ func _forma(g: Game, cx: float, cw: float, H: float, land: bool) -> void:
 	var how := _wrap(g.mission_how(kb), hsz, pw - 48.0)
 	var ch := (94.0 if land else 120.0) + how.size() * hstep
 	var pad_h := 124.0 if land else 150.0
-	var y1 := (H - 196.0) if land else (H - 330.0)
-	var y0 := 74.0 if land else (y1 - 16.0 - ch)
+	var in_pov: bool = main.shot == "pov"
+	var y1_def := (H - 196.0) if land else (H - 330.0)
+	var y0 := 74.0 if land else (y1_def - 16.0 - ch)
+	var y1 := (y0 + ch + 12.0) if (land and in_pov) else y1_def
 	draw_style_box(card_sb, Rect2(px, y0, pw, ch))
 	_txt(Vector2(px + 20, y0 + (26 if land else 34)), "%s · ONDA %d/%d · MISSÃO DA BATERIA" % [Game.ROUNDS[g.rnd].to_upper(), g.heat_wave, Game.HEAT_WAVES], 15 if land else 17, TEAL, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_disp)
 	_txt(Vector2(px + 20, y0 + (58 if land else 74)), g.mission.txt + ("  ✓" if g.mission.done else ""), 24 if land else 30, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_bold)
