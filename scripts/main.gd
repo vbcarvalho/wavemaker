@@ -904,9 +904,16 @@ func _render(dt: float) -> void:
 	var fp_want := (shot == "pov" or cam_mode == "pov") and not customizing and not wiping
 	var ref_cam := Vector3.ZERO if fp_want else (cam.global_position if cam_pos != Vector3.ZERO else Vector3(X0 + 18.0, 6.0, 5.0))
 	if fp_want: ref_cam = Wave.point(X0)
-	surfer.pose(X0, 0.0, s.ang, air * 2.2 + flt_lift + pump_hop + s_hop, spin, 0.22 if customizing else (1.0 if V.tube else (0.25 if air > 0.0 else 0.34 + turn)), V.tube,
-		clampf(s.ang * 1.2 + s.accs / 7000.0, -1, 1), t, pad, ref_cam, head, push, kick, s.alt,
-		{"comp": comp_s, "carve": carve_s, "stall": s.get("stall", 0.0), "pad_ph": pad_ph, "pump_c": pump_c, "pump_pitch": pump_pitch, "claim": claim})
+	var idle_demo := customizing or not started
+	var demo_carve := sin(t * 1.25) * 0.34 if idle_demo else 0.0
+	var demo_comp := (0.5 + 0.5 * sin(t * 2.50 - 0.6)) * 0.32 if idle_demo else 0.0
+	var demo_ang := sin(t * 1.25) * 0.14 if idle_demo else 0.0
+	var demo_lift := (sin(t * 2.50) * 0.05) if idle_demo else 0.0
+	var pose_ang := demo_ang if idle_demo else float(s.ang)
+	var pose_lean := (sin(t * 1.25 + 0.4) * 0.38) if idle_demo else clampf(s.ang * 1.2 + s.accs / 7000.0, -1, 1)
+	surfer.pose(X0, 0.0, pose_ang, air * 2.2 + flt_lift + pump_hop + s_hop + demo_lift, spin, (0.24 + 0.14 * demo_comp) if idle_demo else (1.0 if V.tube else (0.25 if air > 0.0 else 0.34 + turn)), V.tube,
+		pose_lean, t, pad, ref_cam, head, push, kick, s.alt,
+		{"comp": demo_comp if idle_demo else comp_s, "carve": demo_carve if idle_demo else carve_s, "stall": s.get("stall", 0.0), "pad_ph": pad_ph, "pump_c": pump_c, "pump_pitch": pump_pitch, "claim": claim})
 	var fp_now := shot == "pov" and not customizing and not wiping
 	surfer.set_first_person(fp_now, pad < 0.20)
 	var Lp := Foam.lip_at(0.0)

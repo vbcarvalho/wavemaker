@@ -524,12 +524,14 @@ func apply(J: Dictionary, f: Vector3, up0: Vector3, ch0: Vector3, G: float, pad 
 		var carry: Basis = bu * rest[ua].basis.inverse()
 		var bl := _aim(carry * rest[la].basis, r[1] - r[0])
 		glob[la] = Transform3D(bl, r[0])
-		var wrist_rot := Basis(Vector3.RIGHT, lerpf(0.04, 0.02, pad)) * Basis(Vector3.UP, (0.06 if side == "l" else -0.06) * (1.0 - pad))
+		var h_ph := tt * 2.2 + (0.0 if is_front else 1.8)
+		var wrist_rot := Basis(Vector3.RIGHT, lerpf(0.04 + 0.06 * sin(h_ph), 0.02, pad)) * Basis(Vector3.UP, ((0.06 if side == "l" else -0.06) + 0.07 * cos(h_ph * 0.85)) * (1.0 - pad))
 		glob[ha] = Transform3D(bl * rest[la].basis.inverse() * rest[ha].basis * wrist_rot, r[1])
 		var fist := claim * (1.0 if is_front else 0.15)
-		var c1 := lerpf(0.14, 0.12, pad) + fist * 0.84
-		var c2 := lerpf(0.20, 0.16, pad) + fist * 0.92
-		var c3 := lerpf(0.14, 0.10, pad) + fist * 0.72
+		var f_wave := 0.04 * sin(h_ph * 1.15) * (1.0 - pad)
+		var c1 := lerpf(0.14, 0.12, pad) + f_wave + fist * 0.84
+		var c2 := lerpf(0.20, 0.16, pad) + f_wave * 1.2 + fist * 0.92
+		var c3 := lerpf(0.14, 0.10, pad) + f_wave + fist * 0.72
 		for fn in ["index", "middle", "ring", "pinky"]:
 			var sp := 0.06 if fn == "pinky" else (0.03 if fn == "ring" else 0.0)
 			for ji in 3:
