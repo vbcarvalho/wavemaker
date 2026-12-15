@@ -1,0 +1,37 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://bbk4nq7w7px8q"
+path="res://.godot/imported/kate_3.png-cba96ba0471d7045d3a4bd3bbb196c55.ctex"
+metadata={
+"vram_texture": false
+}
+generator_parameters={
+"md5": "713b6e5e07a54a298b240113f6f2a570"
+}
+
+[deps]
+
+source_file="res://assets/mixamo/kate_3.png"
+dest_files=["res://.godot/imported/kate_3.png-cba96ba0471d7045d3a4bd3bbb196c55.ctex"]
+
+[params]
+
+compress/mode=0
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/normal_map=0
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=0
+roughness/src_normal=""
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=1

@@ -48,19 +48,21 @@ const SPOTS := {
 const SPOT_ORDER := ["pipeline", "supertubos", "nazare"]
 
 const STYLES := [
-	{"n": "Masculino · cabelo comprido", "fem": false, "long": true},
-	{"n": "Masculino · cabelo curto", "fem": false, "long": false},
-	{"n": "Feminino · rabo-de-cavalo", "fem": true, "long": false},
-	{"n": "Feminino · cabelo comprido", "fem": true, "long": true},
+	{"n": "Remy · Desportivo", "id": "remy", "fem": false, "long": true},
+	{"n": "Bryce · Calções & T-shirt", "id": "bryce", "fem": false, "long": false},
+	{"n": "Sophie · Urbana", "id": "sophie", "fem": true, "long": true},
+	{"n": "Kate · Desportiva", "id": "kate", "fem": true, "long": false},
+	{"n": "Adam · Casual", "id": "adam", "fem": false, "long": false},
+	{"n": "Joe · Executivo", "id": "joe", "fem": false, "long": false},
 ]
 const JERSEYS := [
+	{"n": "Original", "c": "#ffffff"},
 	{"n": "Coral", "c": "#ff5a3c"},
 	{"n": "Ouro", "c": "#f4b400"},
 	{"n": "Azul Atlântico", "c": "#1e88e5"},
 	{"n": "Esmeralda", "c": "#1fa463"},
 	{"n": "Turquesa", "c": "#00b8a9"},
 	{"n": "Rosa Tropical", "c": "#eb4d88"},
-	{"n": "Violeta", "c": "#9b51e0"},
 	{"n": "Preto Oceano", "c": "#1d252c"},
 ]
 const BOARDS := [
@@ -71,10 +73,11 @@ const BOARDS := [
 	{"n": "Coral Sunset", "b": "#ffd4c8", "r": "#c93b5b"},
 ]
 const HAIRS := [
-	{"n": "Loiro de sol", "c": "#b88b4a"},
-	{"n": "Castanho", "c": "#6b4a2b"},
-	{"n": "Ruivo", "c": "#9c4722"},
-	{"n": "Preto", "c": "#1e1a18"},
+	{"n": "Original", "c": "#ffffff"},
+	{"n": "Loiro de sol", "c": "#d9b066"},
+	{"n": "Castanho", "c": "#7c5636"},
+	{"n": "Ruivo", "c": "#b8552a"},
+	{"n": "Preto", "c": "#262220"},
 ]
 
 ## manoeuvres: name shown, base value for the judges
@@ -144,7 +147,7 @@ var spot := "pipeline"
 var game_mode := "tour"  # "tour" (Modo Circuito Puro: 100% surf) or "arcade" (Modo Arcade: tubarões, orcas e golpes)
 var cam_pref := "auto"
 var haptic_on := true
-var profile := {"name": "Tu", "style": 0, "jersey": 0, "board": 0, "hair": 1}
+var profile := {"name": "Tu", "style": 0, "jersey": 0, "board": 0, "hair": 0}
 var save_records := true
 var rec_best := 0.0
 var rec_heat := 0.0
@@ -211,7 +214,7 @@ func _load_records() -> void:
 		profile.style = clampi(int(cf.get_value("player", "style", 0)), 0, STYLES.size() - 1)
 		profile.jersey = clampi(int(cf.get_value("player", "jersey", 0)), 0, JERSEYS.size() - 1)
 		profile.board = clampi(int(cf.get_value("player", "board", 0)), 0, BOARDS.size() - 1)
-		profile.hair = clampi(int(cf.get_value("player", "hair", 1)), 0, HAIRS.size() - 1)
+		profile.hair = clampi(int(cf.get_value("player", "hair", 0)), 0, HAIRS.size() - 1)
 
 func save_state() -> void:
 	_save_records()

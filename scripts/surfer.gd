@@ -2,10 +2,12 @@ class_name Surfer
 extends Node3D
 ## Articulated surfer + board built from simple meshes and posed procedurally every frame.
 
+const MixamoHuman = preload("res://scripts/human_mixamo.gd")
 const G := 0.8
 var parts := {}
 var board: MeshInstance3D
 var human: Human
+var mixamo: MixamoHuman
 var colors := {"board": Color("#f6f1e4"), "rail": Color("#e0663a"), "top": Color("#ff5a3c"), "shorts": Color("#1c2a44"), "skin": Color("#d9946b"), "hair": Color("#2a1d14")}
 # last pose, used for spray and the camera
 var base := Vector3.ZERO
@@ -33,11 +35,13 @@ static func mat(c: Color, rough := 0.55, spec := 0.55) -> StandardMaterial3D:
 		_mats[k] = m
 	return _mats[k]
 
-func _init(cols := {}, use_human := true, female := false, long_hair := false) -> void:
+func _init(cols := {}, use_human := true, female := false, long_hair := false, char_id := "") -> void:
 	for k in cols: colors[k] = cols[k]
 	if _board_mesh == null: _board_mesh = Surfer.build_board_mesh()
 	board = MeshInstance3D.new(); board.mesh = _board_mesh; add_child(board)
-	if use_human and ResourceLoader.exists(Human.SCENE):
+	if use_human and char_id != "" and ResourceLoader.exists(MixamoHuman.MODELS.get(char_id, "")):
+		mixamo = MixamoHuman.new(char_id); add_child(mixamo)
+	elif use_human and ResourceLoader.exists(Human.SCENE):
 		human = Human.new(Human.SCENE_F if female else Human.SCENE, long_hair); add_child(human)
 	else:
 		if _cyl == null:
@@ -61,15 +65,21 @@ func set_palette(cols: Dictionary) -> void:
 	for k in cols: colors[k] = cols[k]
 	board.set_surface_override_material(0, Surfer.mat(colors.board, 0.20, 0.80))
 	board.set_surface_override_material(1, Surfer.mat(colors.rail, 0.26, 0.74))
+	if mixamo:
+		mixamo.set_style(colors.top, colors.hair)
 	if human:
 		human.set_style(colors.top, colors.hair)
 
 func set_barrel_shade(sh: float, glow_c := Color(0.22, 0.88, 0.80)) -> void:
+	if mixamo:
+		mixamo.set_barrel_shade(sh, glow_c)
 	if human:
 		human.set_barrel_shade(sh, glow_c)
 
 func set_first_person(fp: bool, stand_mode := false) -> void:
-	if human:
+	if mixamo:
+		mixamo.set_first_person(0 if not fp else (2 if stand_mode else 1))
+	elif human:
 		human.set_first_person(0 if not fp else (2 if stand_mode else 1))
 	else:
 		for k: String in parts:
@@ -171,6 +181,19 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 	var c := clampf(lerpf(cr + 0.35 * comp + pump_c + wave_br, 0.10, claim), 0.08, 1.0)
 	var bob := sin(tt * 3.8) * 0.024 + sin(tt * 6.5) * 0.008; var B2 := B + nb * 0.1 * G
 	var sway := sin(flow_t * 1.55) * (1.0 - claim)
+	if mixamo:
+		var wall_k := clampf(maxf(1.0 if tube else 0.0, float(mv.get("stall", 0.0))) * (1.0 - claim), 0.0, 1.0)
+		wall_touch = wall_k
+		var hands: Array[Vector3] = mixamo.apply_pose(B, f, nb, upv, ch, G, tt, pad, push, lift, carve, comp, c, wall_k, claim, float(mv.get("strk_k", 0.0)), bool(mv.get("wipe", false)))
+		pad_hands[0] = hands[0]; pad_hands[1] = hands[1]
+		var fl_h := (ch.cross(upv).dot(f)) >= 0.0
+		drag_hand = hands[1] if fl_h else hands[0]
+		if pad > 0.35 and push < 0.25:
+			pad_in_water[0] = hands[0].y <= Wave.h(maxf(0.0, hands[0].x), hands[0].z) + 0.42
+			pad_in_water[1] = hands[1].y <= Wave.h(maxf(0.0, hands[1].x), hands[1].z) + 0.42
+		else:
+			pad_in_water[0] = false; pad_in_water[1] = false
+		return
 	var hx := -0.05 + 0.10 * carve + 0.045 * sway; var hh := 0.99 - 0.41 * c + bob
 	var dk := clampf(c * 0.65 + maxf(-carve, 0.0) * 0.25, 0.0, 0.85) * (1.0 - claim)
 	var J := {}
@@ -302,4 +325,5 @@ func wipe_pose(kind: String, k: float, tt: float) -> Vector3:
 	var Bt := Transform3D(Basis.IDENTITY, base + brd.origin) * Transform3D(brd.basis, Vector3.ZERO) * Transform3D(Basis.IDENTITY, -base)
 	board.transform = Bt * board.transform
 	if human: human.transform = T * human.transform
+	if mixamo: mixamo.transform = T * mixamo.transform
 	return at

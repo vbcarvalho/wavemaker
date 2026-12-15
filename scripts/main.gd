@@ -12,7 +12,7 @@ var t := 0.0
 var scroll := 0.0
 var pool := {}          # hazard id -> Node3D
 var others := {}        # other surfer id -> Surfer
-var rival_pool := {false: [], true: []}
+var rival_pool := {"bryce": [], "sophie": [], "kate": []}
 var hud: Hud
 var sound: Sound
 var ui: Control
@@ -149,13 +149,14 @@ func _rebuild_player_surfer() -> void:
 	var st := g.player_style()
 	var pal := g.player_palette()
 	var fem: bool = st.fem
-	var lng: bool = st.long
-	if surfer != null and surfer.get_meta("fem", false) == fem and surfer.get_meta("long", true) == lng:
+	var lng: bool = bool(st.get("long", false))
+	var cid: String = str(st.get("id", "remy"))
+	if surfer != null and surfer.get_meta("cid", "") == cid:
 		surfer.set_palette(pal)
 		return
 	if surfer != null: surfer.queue_free()
-	surfer = Surfer.new(pal, true, fem, lng)
-	surfer.set_meta("fem", fem); surfer.set_meta("long", lng)
+	surfer = Surfer.new(pal, true, fem, lng, cid)
+	surfer.set_meta("cid", cid); surfer.set_meta("fem", fem); surfer.set_meta("long", lng)
 	add_child(surfer)
 
 func _apply_spot() -> void:
@@ -183,27 +184,28 @@ func _apply_spot() -> void:
 		sm.set_shader_parameter("glow_col", pal.glow_col)
 
 func _prewarm_rivals() -> void:
-	for fem in [false, true]:
-		for _i in 2:
-			var sf := Surfer.new({}, true, fem, false)
-			sf.visible = false; add_child(sf)
-			(rival_pool[fem] as Array).append(sf)
+	# Prewarm one lightweight default rival; additional styles load lazily on demand to keep startup instant
+	var sf := Surfer.new({}, true, false, false, "bryce")
+	sf.visible = false; add_child(sf)
+	(rival_pool["bryce"] as Array).append(sf)
 
 func _acquire_rival(id: int) -> Surfer:
-	var fem := posmod(id, 2) == 0
-	var arr: Array = rival_pool[fem]
-	var sf: Surfer = arr.pop_back() if not arr.is_empty() else Surfer.new({}, true, fem, false)
+	var cids := ["bryce", "sophie", "kate"]
+	var cid: String = cids[posmod(id, cids.size())]
+	var arr: Array = rival_pool[cid]
+	var sf: Surfer = arr.pop_back() if not arr.is_empty() else Surfer.new({}, true, cid in ["sophie", "kate"], false, cid)
 	if sf.get_parent() == null: add_child(sf)
 	var st: Dictionary = RIVAL_STYLES[posmod(id, RIVAL_STYLES.size())]
-	sf.set_palette({"board": Color(st.board), "rail": Color(st.rail), "top": Color(st.top), "hair": Color(st.hair)})
-	sf.set_meta("fem", fem)
+	sf.set_palette({"board": Color(st.board), "rail": Color(st.rail), "top": Color(st.top), "hair": Color.WHITE})
+	sf.set_meta("cid", cid)
 	sf.visible = true
 	return sf
 
 func _release_rival(sf: Surfer) -> void:
 	sf.visible = false
-	var fem: bool = sf.get_meta("fem", false)
-	(rival_pool[fem] as Array).append(sf)
+	var cid: String = str(sf.get_meta("cid", "bryce"))
+	if rival_pool.has(cid): (rival_pool[cid] as Array).append(sf)
+	else: sf.queue_free()
 
 # ---------------------------------------------------------------- scene
 func _build_env() -> void:
@@ -431,8 +433,7 @@ func _show_customize() -> void:
 		g.profile.hair = (int(g.profile.hair) + 1) % Game.HAIRS.size()
 		g.save_state(); _rebuild_player_surfer(); _show_customize(), false, false, ch, cfsz)
 	b2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var swim_lbl := "Biquíni" if bool(st_d.fem) else "Calções"
-	var b3 := _button(grid, "%s\n%s" % [swim_lbl, jr_d.n], func():
+	var b3 := _button(grid, "Traje\n%s" % jr_d.n, func():
 		g.profile.jersey = (int(g.profile.jersey) + 1) % Game.JERSEYS.size()
 		g.save_state(); _rebuild_player_surfer(); _show_customize(), false, false, ch, cfsz)
 	b3.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -913,7 +914,7 @@ func _render(dt: float) -> void:
 	var pose_lean := (sin(t * 1.25 + 0.4) * 0.38) if idle_demo else clampf(s.ang * 1.2 + s.accs / 7000.0, -1, 1)
 	surfer.pose(X0, 0.0, pose_ang, air * 2.2 + flt_lift + pump_hop + s_hop + demo_lift, spin, (0.24 + 0.14 * demo_comp) if idle_demo else (1.0 if V.tube else (0.25 if air > 0.0 else 0.34 + turn)), V.tube,
 		pose_lean, t, pad, ref_cam, head, push, kick, s.alt,
-		{"comp": demo_comp if idle_demo else comp_s, "carve": demo_carve if idle_demo else carve_s, "stall": s.get("stall", 0.0), "pad_ph": pad_ph, "pump_c": pump_c, "pump_pitch": pump_pitch, "claim": claim})
+		{"comp": demo_comp if idle_demo else comp_s, "carve": demo_carve if idle_demo else carve_s, "stall": s.get("stall", 0.0), "pad_ph": pad_ph, "strk_k": strk_k, "pump_c": pump_c, "pump_pitch": pump_pitch, "claim": claim})
 	var fp_now := shot == "pov" and not customizing and not wiping
 	surfer.set_first_person(fp_now, pad < 0.20)
 	var Lp := Foam.lip_at(0.0)
@@ -933,7 +934,7 @@ func _render(dt: float) -> void:
 	foam.begin()
 	if wiping:
 		var k: float = 1.0 - s.wipe_t / s.wipe_d
-		surfer.pose(X0, 0.0, s.ang, 0.0, 0.0, 0.2, false, sin(t * 9.0) * 0.45, t * 2.2, 0.0, cam.global_position)
+		surfer.pose(X0, 0.0, s.ang, 0.0, 0.0, 0.2, false, sin(t * 9.0) * 0.45, t, 0.0, cam.global_position, NAN, 0.0, 0.0, 0, {"wipe": true})
 		wipe_at = surfer.wipe_pose(s.wipe_k, k, t)
 		surfer.visible = k < 0.97
 		var hit_k: float = {"catapulta": 0.78, "maquina": 0.88, "barriga": 0.42}[s.wipe_k]
