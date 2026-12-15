@@ -57,8 +57,10 @@ const JERSEYS := [
 	{"n": "Ouro", "c": "#f4b400"},
 	{"n": "Azul Atlântico", "c": "#1e88e5"},
 	{"n": "Esmeralda", "c": "#1fa463"},
+	{"n": "Turquesa", "c": "#00b8a9"},
+	{"n": "Rosa Tropical", "c": "#eb4d88"},
 	{"n": "Violeta", "c": "#9b51e0"},
-	{"n": "Preto Nazaré", "c": "#1d252c"},
+	{"n": "Preto Oceano", "c": "#1d252c"},
 ]
 const BOARDS := [
 	{"n": "Clássica Creme", "b": "#f6f1e4", "r": "#e0663a"},

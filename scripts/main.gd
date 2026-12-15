@@ -400,7 +400,8 @@ func _show_customize() -> void:
 		g.profile.hair = (int(g.profile.hair) + 1) % Game.HAIRS.size()
 		g.save_state(); _rebuild_player_surfer(); _show_customize(), false, false, ch, cfsz)
 	b2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var b3 := _button(grid, "Lycra\n%s" % jr_d.n, func():
+	var swim_lbl := "Biquíni" if bool(st_d.fem) else "Calções"
+	var b3 := _button(grid, "%s\n%s" % [swim_lbl, jr_d.n], func():
 		g.profile.jersey = (int(g.profile.jersey) + 1) % Game.JERSEYS.size()
 		g.save_state(); _rebuild_player_surfer(); _show_customize(), false, false, ch, cfsz)
 	b3.size_flags_horizontal = Control.SIZE_EXPAND_FILL

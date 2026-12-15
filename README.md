@@ -16,7 +16,7 @@ Built with **Godot 4.3** (GL Compatibility renderer, so it runs on desktop, Andr
 
 ## How it plays
 
-Three iconic tour stops — **Pipeline (Hawaii)**, a fast hollow tropical reef break; **Supertubos (Peniche, Portugal)**, *"European Pipeline"*, throwing ultra-hollow dredging sandbar cylinders (`exp = 5.15`, `+15%` barrel scoring bonus) toward the Molhe Leste breakwater with Ilha das Berlengas on the horizon; and **Nazaré (Praia do Norte, Portugal)**, a towering `22 m` big-wave ramp escaping away from the Promontório do Sítio, rocks & Red Lighthouse with a peak take-off and a long, high-speed diagonal descent (**Drop gigante**) — each running **Ronda 1 → Ronda 2 → Meias-finais → Final**. Customise your surfer (name, male/female model, sculpted 3D hair, jersey and surfboard) live in 3D before paddling out. Each heat has 3 waves against two rivals; your two best scores count, like pro surfing. Finish in the top two to advance, win the final to be champion. Each heat also has a **mission** picked by the director from what you do least (+1.0 on the heat total).
+Three iconic tour stops — **Pipeline (Hawaii)**, a fast hollow tropical reef break; **Supertubos (Peniche, Portugal)**, *"European Pipeline"*, throwing ultra-hollow dredging sandbar cylinders (`exp = 5.15`, `+15%` barrel scoring bonus) toward the Molhe Leste breakwater with Ilha das Berlengas on the horizon; and **Nazaré (Praia do Norte, Portugal)**, a towering `22 m` big-wave ramp escaping away from the Promontório do Sítio, rocks & Red Lighthouse with a peak take-off and a long, high-speed diagonal descent (**Drop gigante**) — each running **Ronda 1 → Ronda 2 → Meias-finais → Final**. Customise your surfer (name, male/female model, sculpted 3D hair, boardshorts or bikini colour, and surfboard) live in 3D before paddling out. Each heat has 3 waves against two rivals; your two best scores count, like pro surfing. Finish in the top two to advance, win the final to be champion. Each heat also has a **mission** picked by the director from what you do least (+1.0 on the heat total).
 
 Each wave is judged by five judges (highest and lowest dropped) from the manoeuvres you did: variety, difficulty and chaining raise the score; repeating the same move pays less; falls and interference cost points.
 
@@ -43,7 +43,7 @@ The director also directs the camera: side shot while riding, close for the take
 - `scripts/game.gd`: the rules: tour and heats, judging, manoeuvres, missions, phases, steering, the chasing foam, hazards, the director, reputation
 - `scripts/hud.gd`: score, goal, combo, announcements, paddling panel, strike button, hazard arrows
 - `scripts/creatures.gd`: sharks, orcas and dolphins
-- `scripts/human.gd`: real human models posed every frame with inverse kinematics, hair and competition jerseys
+- `scripts/human.gd`: real human models posed every frame with inverse kinematics, sculpted 3D hair, customizable boardshorts (male) and surf bikini (female)
 - `scripts/sound.gd`: procedural ocean, chasing-foam spatial audio, barrel low-pass filter and arcade SFX
 - `scripts/scenery.gd`: Pipeline (Ehukai bay, Koolau ridges, coconut palms), Supertubos (Medão Grande dunes & wooden boardwalks, Molhe Leste & green beacon, Ilha das Berlengas), and Nazaré (Promontório do Sítio, sea rocks, Forte & Red Lighthouse + Praia do Norte dunes)
 - `assets/surfer`, `assets/surfer_f`: Quaternius Universal Base Characters (CC0), WebP + mipmaps optimized for WebGL

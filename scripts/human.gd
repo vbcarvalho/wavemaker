@@ -17,8 +17,105 @@ var is_pony := false
 var hair_tail: Node3D
 var hair_mat: StandardMaterial3D
 var hair_tip_mat: StandardMaterial3D
-var jersey_mat: StandardMaterial3D
-var stripe_mat: StandardMaterial3D
+var tie_mat: StandardMaterial3D
+var swim_mat: ShaderMaterial
+
+static var _body_meshes := {}
+static var _swim_shader: Shader
+
+static func _get_swim_shader() -> Shader:
+	if _swim_shader == null:
+		_swim_shader = Shader.new()
+		_swim_shader.code = """shader_type spatial;
+uniform sampler2D tex_alb : source_color, filter_linear_mipmap;
+uniform sampler2D tex_nrm : hint_normal, filter_linear_mipmap;
+uniform sampler2D tex_rgh : filter_linear_mipmap;
+uniform vec3 swim_col : source_color = vec3(1.0, 0.35, 0.24);
+uniform vec3 trim_col : source_color = vec3(0.96, 0.98, 0.98);
+uniform float is_fem = 0.0;
+varying highp vec2 bxy;
+varying float bz;
+
+void vertex() {
+	bxy = UV2;
+	bz = COLOR.r * 2.0 - 1.0;
+}
+
+void fragment() {
+	vec4 alb = texture(tex_alb, UV);
+	float rgh = texture(tex_rgh, UV).g;
+	float neutral_dark = (1.0 - smoothstep(0.02, 0.08, alb.r - alb.b)) * (1.0 - smoothstep(0.28, 0.43, alb.r));
+	float mask = 0.0;
+	float trim = 0.0;
+	float shade = 1.0;
+
+	if (is_fem > 0.5) {
+		float in_zone = step(0.83, bxy.y) * step(bxy.y, 1.41);
+		mask = neutral_dark * in_zone;
+		shade = clamp(0.74 + alb.g * 1.32, 0.70, 1.16);
+		// Sporty surf-bikini halter straps over shoulders from upper cups (y=1.335) to neck (y=1.468)
+		if ((bz > 0.01 || bxy.y > 1.43) && bxy.y >= 1.335 && bxy.y <= 1.468) {
+			float t_s = clamp((bxy.y - 1.335) / 0.133, 0.0, 1.0);
+			float want_x = mix(0.068, 0.048, t_s);
+			float strap = 1.0 - smoothstep(0.0075, 0.0108, abs(abs(bxy.x) - want_x));
+			if (strap > mask) { mask = strap; shade = 0.98; }
+		}
+	} else {
+		if (abs(bxy.x) < 0.24) {
+			float hem_y = 0.585 + 0.018 * clamp(abs(bxy.x) / 0.16, 0.0, 1.0);
+			float leg_m = smoothstep(hem_y - 0.006, hem_y + 0.006, bxy.y) * (1.0 - smoothstep(1.030, 1.044, bxy.y));
+			float tex_m = neutral_dark * step(0.82, bxy.y) * step(bxy.y, 1.08);
+			mask = max(leg_m, tex_m);
+			float skin_lum = dot(alb.rgb, vec3(0.33, 0.45, 0.22));
+			shade = neutral_dark > 0.4 ? clamp(0.75 + alb.g * 1.30, 0.72, 1.14) : clamp(0.70 + skin_lum * 0.60, 0.74, 1.12);
+			float waist = smoothstep(1.004, 1.012, bxy.y) * (1.0 - smoothstep(1.032, 1.042, bxy.y));
+			float thigh_band = smoothstep(hem_y + 0.022, hem_y + 0.027, bxy.y) * (1.0 - smoothstep(hem_y + 0.050, hem_y + 0.055, bxy.y));
+			float side_seam = (1.0 - smoothstep(0.010, 0.016, abs(bz))) * step(0.10, abs(bxy.x)) * step(hem_y + 0.01, bxy.y) * step(bxy.y, 1.01);
+			trim = max(waist, max(thigh_band, side_seam * 0.85)) * mask;
+		}
+	}
+
+	vec3 cloth = mix(swim_col, trim_col, clamp(trim, 0.0, 1.0)) * shade;
+	ALBEDO = mix(alb.rgb, cloth, clamp(mask, 0.0, 1.0));
+	NORMAL_MAP = texture(tex_nrm, UV).rgb;
+	ROUGHNESS = mix(rgh, 0.68, clamp(mask, 0.0, 1.0));
+	METALLIC = 0.0;
+}"""
+	return _swim_shader
+
+static func _get_body_mesh(orig: ArrayMesh, is_fem: bool) -> ArrayMesh:
+	var key := "f" if is_fem else "m"
+	if _body_meshes.has(key): return _body_meshes[key]
+	var arr := orig.surface_get_arrays(0)
+	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var nrms: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var nv := verts.size()
+	var uv2 := PackedVector2Array(); uv2.resize(nv)
+	var cols := PackedColorArray(); cols.resize(nv)
+	for i in nv:
+		var v := verts[i]
+		uv2[i] = Vector2(v.x, v.y)
+		cols[i] = Color(clampf(v.z * 2.0 + 0.5, 0.0, 1.0), 0.0, 0.0, 1.0)
+		if not is_fem and absf(v.x) < 0.24 and v.y > 0.575 and v.y < 1.045:
+			var hem := 0.585 + 0.018 * clampf(absf(v.x) / 0.16, 0.0, 1.0)
+			var wk := smoothstep(hem - 0.008, hem + 0.012, v.y) * (1.0 - smoothstep(1.028, 1.046, v.y))
+			verts[i] = v + nrms[i] * (0.0045 * wk)
+	var out_arr := []; out_arr.resize(Mesh.ARRAY_MAX)
+	out_arr[Mesh.ARRAY_VERTEX] = verts
+	out_arr[Mesh.ARRAY_NORMAL] = nrms
+	if arr[Mesh.ARRAY_TANGENT] != null: out_arr[Mesh.ARRAY_TANGENT] = arr[Mesh.ARRAY_TANGENT]
+	out_arr[Mesh.ARRAY_COLOR] = cols
+	if arr[Mesh.ARRAY_TEX_UV] != null: out_arr[Mesh.ARRAY_TEX_UV] = arr[Mesh.ARRAY_TEX_UV]
+	out_arr[Mesh.ARRAY_TEX_UV2] = uv2
+	if arr[Mesh.ARRAY_BONES] != null: out_arr[Mesh.ARRAY_BONES] = arr[Mesh.ARRAY_BONES]
+	if arr[Mesh.ARRAY_WEIGHTS] != null: out_arr[Mesh.ARRAY_WEIGHTS] = arr[Mesh.ARRAY_WEIGHTS]
+	if arr[Mesh.ARRAY_INDEX] != null: out_arr[Mesh.ARRAY_INDEX] = arr[Mesh.ARRAY_INDEX]
+	var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+	var flags := Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if bones.size() == nv * 8 else 0
+	var nm := ArrayMesh.new()
+	nm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out_arr, [], {}, flags)
+	_body_meshes[key] = nm
+	return nm
 
 func _init(path := SCENE, long_hair := false) -> void:
 	female = path == SCENE_F
@@ -31,18 +128,33 @@ func _init(path := SCENE, long_hair := false) -> void:
 	hair_mat.vertex_color_use_as_albedo = true; hair_mat.roughness = 0.48; hair_mat.metallic_specular = 0.52; hair_mat.cull_mode = BaseMaterial3D.CULL_BACK
 	hair_tip_mat = StandardMaterial3D.new(); hair_tip_mat.albedo_color = Color("#b08a55")
 	hair_tip_mat.vertex_color_use_as_albedo = true; hair_tip_mat.roughness = 0.50; hair_tip_mat.cull_mode = BaseMaterial3D.CULL_BACK
-	jersey_mat = StandardMaterial3D.new(); jersey_mat.albedo_color = Color("#ff5a3c"); jersey_mat.roughness = 0.72; jersey_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	stripe_mat = StandardMaterial3D.new(); stripe_mat.albedo_color = Color("#f4faf9"); stripe_mat.roughness = 0.72; stripe_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	tie_mat = StandardMaterial3D.new(); tie_mat.albedo_color = Color("#ff5a3c"); tie_mat.roughness = 0.65
 	for mi in n.find_children("*", "MeshInstance3D", true, false):
-		if mi.name == "Eyebrows" or mi.name == "Face":
-			(mi as MeshInstance3D).material_override = hair_mat
+		var m3 := mi as MeshInstance3D
+		if m3.name == "Eyebrows" or m3.name == "Face":
+			m3.material_override = hair_mat
+		elif m3.name in ["SuperHero_Male", "Superhero_Female"] and m3.mesh is ArrayMesh:
+			var orig_m := m3.get_active_material(0)
+			if orig_m is BaseMaterial3D:
+				var bm := orig_m as BaseMaterial3D
+				swim_mat = ShaderMaterial.new(); swim_mat.shader = _get_swim_shader()
+				swim_mat.set_shader_parameter("tex_alb", bm.albedo_texture)
+				swim_mat.set_shader_parameter("tex_nrm", bm.normal_texture)
+				swim_mat.set_shader_parameter("tex_rgh", bm.roughness_texture)
+				swim_mat.set_shader_parameter("is_fem", 1.0 if female else 0.0)
+				swim_mat.set_shader_parameter("swim_col", Color("#ff5a3c"))
+				swim_mat.set_shader_parameter("trim_col", Color("#f4faf9"))
+				m3.mesh = _get_body_mesh(m3.mesh as ArrayMesh, female)
+				m3.material_override = swim_mat
 	if long_hair: _add_long_hair()
 	else: _add_short_hair()
-	_add_jersey()
 
-func set_style(top_col: Color, hair_col: Color) -> void:
-	jersey_mat.albedo_color = top_col
-	stripe_mat.albedo_color = Color("#102530") if top_col.get_luminance() > 0.62 else Color("#f4faf9")
+func set_style(swim_col: Color, hair_col: Color) -> void:
+	var trim := Color("#102530") if swim_col.get_luminance() > 0.62 else Color("#f4faf9")
+	tie_mat.albedo_color = swim_col
+	if swim_mat:
+		swim_mat.set_shader_parameter("swim_col", swim_col)
+		swim_mat.set_shader_parameter("trim_col", trim)
 	hair_mat.albedo_color = hair_col
 	hair_tip_mat.albedo_color = hair_col.lightened(0.28)
 
@@ -219,7 +331,7 @@ func _add_short_hair() -> void:
 		hair_tail = Node3D.new(); hair_tail.position = Vector3(0.0, 0.152, -0.110); att.add_child(hair_tail)
 		var tie := MeshInstance3D.new(); var tm := TorusMesh.new()
 		tm.inner_radius = 0.011; tm.outer_radius = 0.024; tm.rings = 16; tm.ring_segments = 10; tie.mesh = tm
-		tie.material_override = jersey_mat; tie.rotation.x = 1.22; hair_tail.add_child(tie)
+		tie.material_override = tie_mat; tie.rotation.x = 1.22; hair_tail.add_child(tie)
 		var st_pony := SurfaceTool.new(); st_pony.begin(Mesh.PRIMITIVE_TRIANGLES)
 		for k in 11:
 			var ang := TAU * float(k) / 11.0
@@ -275,63 +387,6 @@ func _add_short_hair() -> void:
 				0.025, 0.0062, _head_nrm(1.10, az), signf(az) * 0.22, 0.22, 7)
 		var cap_m := MeshInstance3D.new(); cap_m.mesh = st_head.commit(); cap_m.material_override = hair_mat
 		att.add_child(cap_m)
-
-## WSL-style competition lycra singlet contoured to the bind-pose torso on spine_02
-func _add_jersey() -> void:
-	var att := BoneAttachment3D.new(); att.bone_name = "spine_02"; sk.add_child(att)
-	var inv_sp: Transform3D = rest[B.spine_02].affine_inverse()
-	# y rings in skeleton bind space: [y, rx, z_back, z_front] — superellipse contour clears lateral chest mounds
-	var prof := (
-		[[1.06, 0.166, -0.126, 0.104], [1.13, 0.138, -0.092, 0.112], [1.20, 0.136, -0.096, 0.126],
-		[1.25, 0.154, -0.114, 0.148], [1.30, 0.174, -0.130, 0.170], [1.35, 0.198, -0.142, 0.168], [1.395, 0.176, -0.142, 0.148]]
-		if female else
-		[[1.06, 0.166, -0.148, 0.116], [1.13, 0.160, -0.116, 0.118], [1.20, 0.150, -0.122, 0.122],
-		[1.25, 0.172, -0.146, 0.132], [1.30, 0.200, -0.166, 0.138], [1.35, 0.206, -0.172, 0.136], [1.395, 0.180, -0.168, 0.128]]
-	)
-	var NA := 24
-	var ring_pt := func(ri: int, ai: int) -> Array:
-		var r: Array = prof[ri]
-		var y: float = r[0]; var rx: float = r[1]; var zb: float = r[2]; var zf: float = r[3]
-		var cz := (zb + zf) * 0.5; var rz := (zf - zb) * 0.5
-		var a := TAU * float(ai % NA) / float(NA)
-		var ca := cos(a); var sa := sin(a)
-		var ex := 0.74 if (sa > 0.0 and ri >= 3) else 0.90
-		var sx := signf(ca) * pow(absf(ca), ex)
-		var sz := signf(sa) * pow(absf(sa), ex)
-		var p_sk := Vector3(sx * rx, y, cz + sz * rz)
-		var n_sk := Vector3(ca / maxf(rx, 0.01), 0.0, sa / maxf(rz, 0.01)).normalized()
-		return [inv_sp * p_sk, (inv_sp.basis * n_sk).normalized()]
-
-	var m := ArrayMesh.new()
-	for pass_idx in 2:
-		var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		for ri in prof.size() - 1:
-			var is_stripe := ri == 3
-			if (pass_idx == 1) != is_stripe: continue
-			for ai in NA:
-				var q0: Array = ring_pt.call(ri, ai); var q1: Array = ring_pt.call(ri + 1, ai)
-				var q2: Array = ring_pt.call(ri + 1, ai + 1); var q3: Array = ring_pt.call(ri, ai + 1)
-				for q in [q0, q1, q2, q0, q2, q3]:
-					st.set_normal(q[1]); st.add_vertex(q[0])
-		if pass_idx == 0:
-			# shoulder straps from upper chest over the clavicles
-			var sy := 1.448 if female else 1.468
-			var sx := 0.098 if female else 0.112
-			var szf := 0.144 if female else 0.124
-			var szb := -0.138 if female else -0.156
-			for sg in [-1.0, 1.0]:
-				var pts := [
-					inv_sp * Vector3(sg * (sx - 0.028), 1.392, szf), inv_sp * Vector3(sg * (sx + 0.028), 1.392, szf - 0.006),
-					inv_sp * Vector3(sg * (sx + 0.026), sy, -0.024), inv_sp * Vector3(sg * (sx - 0.026), sy, -0.024),
-					inv_sp * Vector3(sg * (sx + 0.028), 1.392, szb), inv_sp * Vector3(sg * (sx - 0.028), 1.392, szb)]
-				var up_n := (inv_sp.basis * Vector3(0, 1, 0)).normalized()
-				for idx in [0, 1, 2, 0, 2, 3, 3, 2, 4, 3, 4, 5]:
-					st.set_normal(up_n); st.add_vertex(pts[idx])
-		st.commit(m)
-	var jmi := MeshInstance3D.new(); jmi.mesh = m
-	jmi.set_surface_override_material(0, jersey_mat)
-	jmi.set_surface_override_material(1, stripe_mat)
-	att.add_child(jmi)
 
 func _g(name: String) -> Transform3D: return rest[B[name]]
 
