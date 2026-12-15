@@ -390,7 +390,8 @@ func _show_start() -> void:
 	vb.add_child(grid)
 	var bh := 48.0 if land else 58.0
 	var bfs := 18 if land else 20
-	var b_spot := _button(grid, "Etapa: %s ⇄" % cfg.name, func(): _cycle_spot(), false, false, bh, bfs)
+	var stop_i := maxi(0, Game.SPOT_ORDER.find(g.spot)) + 1
+	var b_spot := _button(grid, "Etapa (%d/%d): %s ⇄" % [stop_i, Game.SPOT_ORDER.size(), cfg.name], func(): _show_spots(false), false, false, bh, bfs)
 	b_spot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var b_mode := _button(grid, "Modo: %s ⇄" % ("Circuito Puro" if pure else "Arcade"), func(): _toggle_game_mode(), false, false, bh, bfs)
 	b_mode.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -398,6 +399,30 @@ func _show_start() -> void:
 	b_cust.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var b_help := _button(grid, "Como jogar", func(): _show_help(), false, false, bh, bfs)
 	b_help.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+func _show_spots(from_over := false) -> void:
+	var land := _is_landscape()
+	var vb := _panel("spots", not from_over)
+	_text(vb, "CIRCUITO PRO · %d ETAPAS" % Game.SPOT_ORDER.size(), 26 if land else 32, Color("#ffd35a"), true)
+	_text(vb, "Escolhe o pico onde queres competir.", 16 if land else 18, Color("#cfe6e4"))
+	var grid := GridContainer.new(); grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 10); grid.add_theme_constant_override("v_separation", 8 if land else 10)
+	vb.add_child(grid)
+	for i in Game.SPOT_ORDER.size():
+		var sid: String = Game.SPOT_ORDER[i]
+		var scfg: Dictionary = Game.SPOTS[sid]
+		var wins := int(g.rec_spot_titles.get(sid, 0))
+		var wtxt := (" · %d×★" % wins) if wins > 0 else ""
+		var lbl := "%d. %s\n%s%s" % [i + 1, scfg.name, scfg.get("tag", ""), wtxt]
+		var active := sid == g.spot
+		var b := _button(grid, lbl, func():
+			g.set_spot(sid); g.save_state(); _apply_spot(); rec.clear(); best = {}; V = _snap()
+			if from_over: _close_menu()
+			else: _show_start(), active, active, 58.0 if land else 72.0, 16 if land else 18)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_button(vb, "Voltar", func():
+		if from_over: _show_over()
+		else: _show_start(), false, false, 46.0 if land else 56.0, 18 if land else 20)
 
 func _show_customize() -> void:
 	var land := _is_landscape()
@@ -592,27 +617,25 @@ func _show_over() -> void:
 	if g.rec_best > 0.0:
 		_text(vb, "Recorde histórico: onda %.2f · %d× Campeão" % [g.rec_best, g.rec_titles], 17 if land else 19, Color("#ffe9a8"))
 	var cur_idx := maxi(0, Game.SPOT_ORDER.find(g.spot))
-	var others := []
-	for k in range(1, Game.SPOT_ORDER.size()):
-		others.append(Game.SPOT_ORDER[(cur_idx + k) % Game.SPOT_ORDER.size()])
-	_button(vb, "Jogar outra vez em %s" % g.spot_cfg().name, func(): _close_menu(); g.new_game(); rec.clear(); best = {}, true, false, 60.0 if land else 78.0, 24 if land else 26)
+	var nxt_id: String = Game.SPOT_ORDER[(cur_idx + 1) % Game.SPOT_ORDER.size()]
+	var nxt_nm: String = Game.SPOTS[nxt_id].name
+	_button(vb, "Jogar outra vez em %s" % g.spot_cfg().name, func(): _close_menu(); g.new_game(); rec.clear(); best = {}, true, false, 58.0 if land else 74.0, 23 if land else 26)
 	if land:
 		var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 10); vb.add_child(row)
-		for oid: String in others:
-			var onm: String = Game.SPOTS[oid].name
-			var b_oth := _button(row, "Rumar a %s!" % onm, func():
-				_close_menu(); g.set_spot(oid); g.save_state(); _apply_spot(); rec.clear(); best = {}; V = _snap(), false, false, 52.0, 19)
-			b_oth.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var b_nxt := _button(row, "Próxima: %s" % nxt_nm, func():
+			_close_menu(); g.set_spot(nxt_id); g.save_state(); _apply_spot(); rec.clear(); best = {}; V = _snap(), false, false, 50.0, 18)
+		b_nxt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var b_all := _button(row, "Todas as praias (%d)" % Game.SPOT_ORDER.size(), func(): _show_spots(true), false, false, 50.0, 18)
+		b_all.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var b_mnu := _button(row, "Menu inicial", func():
-			_close_menu(); started = false; g.new_game(); rec.clear(); best = {}; V = _snap(); _show_start(), false, false, 52.0, 19)
+			_close_menu(); started = false; g.new_game(); rec.clear(); best = {}; V = _snap(); _show_start(), false, false, 50.0, 18)
 		b_mnu.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	else:
-		for oid: String in others:
-			var onm: String = Game.SPOTS[oid].name
-			_button(vb, "Rumar a %s!" % onm, func():
-				_close_menu(); g.set_spot(oid); g.save_state(); _apply_spot(); rec.clear(); best = {}; V = _snap(), false, false, 62.0, 22)
+		_button(vb, "Próxima etapa: %s" % nxt_nm, func():
+			_close_menu(); g.set_spot(nxt_id); g.save_state(); _apply_spot(); rec.clear(); best = {}; V = _snap(), false, false, 60.0, 21)
+		_button(vb, "Escolher outra praia (%d)" % Game.SPOT_ORDER.size(), func(): _show_spots(true), false, false, 58.0, 20)
 		_button(vb, "Menu inicial", func():
-			_close_menu(); started = false; g.new_game(); rec.clear(); best = {}; V = _snap(); _show_start(), false, false, 56.0, 21)
+			_close_menu(); started = false; g.new_game(); rec.clear(); best = {}; V = _snap(); _show_start(), false, false, 54.0, 20)
 
 # ---------------------------------------------------------------- input
 func _haptic(ms: int) -> void:

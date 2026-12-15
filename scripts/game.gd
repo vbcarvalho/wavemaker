@@ -24,28 +24,56 @@ static var base_face := 232.0
 
 const SPOTS := {
 	"pipeline": {
-		"id": "pipeline", "name": "Pipeline", "sub": "Oahu, Havai · Tubos ocos no recife",
+		"id": "pipeline", "name": "Pipeline", "sub": "Oahu, Havai · Tubos ocos no recife", "tag": "Esq · Tubos de recife",
 		"champ": "CAMPEÃO DE PIPELINE!", "hw": 11.0, "xw": 12.0, "exp": 4.5, "dir": 1.0, "face": 232.0,
-		"wave_s": 22.0, "cruise": 140.0, "pump": 0.90, "curl": 1.0, "grav": 0.0, "climb_k": 1.0, "max_spd": 340.0, "tube_m": 1.0, "mu0": 3.8,
+		"wave_s": 22.0, "cruise": 140.0, "pump": 0.90, "curl": 1.0, "grav": 0.0, "climb_k": 1.0, "max_spd": 340.0, "tube_m": 1.0, "air_m": 1.0, "mu0": 3.8,
 		"rivals": ["Kai", "Leilani", "Noa", "Mia", "Joel", "Malia", "Koa"],
 		"intro": "Pipeline. Vou ver como surfas antes de apertar.",
 	},
+	"ericeira": {
+		"id": "ericeira", "name": "Ericeira · Coxos", "sub": "Ericeira, Portugal · Point-break rápido de recife", "tag": "Dir · Point-break & floaters",
+		"champ": "CAMPEÃO DA ERICEIRA!", "hw": 9.8, "xw": 10.6, "exp": 3.75, "dir": -1.0, "face": 224.0,
+		"wave_s": 24.5, "cruise": 152.0, "pump": 1.02, "curl": 0.98, "grav": 10.0, "climb_k": 1.05, "max_spd": 356.0, "tube_m": 1.0, "air_m": 1.06, "mu0": 3.9,
+		"rivals": ["Salvador", "Carolina", "Martim", "Beatriz", "Tomás", "Inês", "Duarte"],
+		"intro": "Coxos, Ericeira. Parede rápida e limpa — encadeia batidas, cutbacks e floaters!",
+	},
 	"supertubos": {
-		"id": "supertubos", "name": "Supertubos", "sub": "Peniche, Portugal · Tubos pesados no banco de areia",
+		"id": "supertubos", "name": "Supertubos", "sub": "Peniche, Portugal · Tubos pesados no banco de areia", "tag": "Dir · Tubos quadrados",
 		"champ": "CAMPEÃO DE SUPERTUBOS!", "hw": 11.8, "xw": 11.4, "exp": 5.15, "dir": -1.0, "face": 226.0,
-		"wave_s": 24.0, "cruise": 148.0, "pump": 0.96, "curl": 1.16, "grav": 18.0, "climb_k": 0.96, "max_spd": 358.0, "tube_m": 1.15, "mu0": 3.95,
+		"wave_s": 24.0, "cruise": 148.0, "pump": 0.96, "curl": 1.16, "grav": 18.0, "climb_k": 0.96, "max_spd": 358.0, "tube_m": 1.15, "air_m": 1.0, "mu0": 3.95,
 		"rivals": ["Frederico", "Yolanda", "Francisca", "Tiago", "Matilde", "Guilherme", "Camila"],
 		"intro": "Supertubos, Peniche. Tubos quadrados a correr para o Molhe Leste — encaixa fundo no tubo!",
 	},
+	"noronha": {
+		"id": "noronha", "name": "Fernando de Noronha", "sub": "Cacimba do Padre, Brasil · Tubos em água cristalina", "tag": "Esq · Tubos tropicais",
+		"champ": "CAMPEÃO DE NORONHA!", "hw": 10.6, "xw": 11.2, "exp": 4.65, "dir": 1.0, "face": 226.0,
+		"wave_s": 23.0, "cruise": 146.0, "pump": 0.94, "curl": 1.04, "grav": 6.0, "climb_k": 1.02, "max_spd": 350.0, "tube_m": 1.08, "air_m": 1.04, "mu0": 3.95,
+		"rivals": ["Gabriel", "Tatiana", "Ítalo", "Luana", "Filipe", "Silvana", "Yago"],
+		"intro": "Cacimba do Padre, Fernando de Noronha. Tubos cristalinos com vista para os Dois Irmãos!",
+	},
+	"teahupoo": {
+		"id": "teahupoo", "name": "Teahupo'o", "sub": "Taiti, Polinésia · Slab mutante de recife raso", "tag": "Esq · Slab ultrapesado",
+		"champ": "CAMPEÃO DE TEAHUPO'O!", "hw": 13.6, "xw": 11.6, "exp": 5.75, "dir": 1.0, "face": 242.0,
+		"wave_s": 22.0, "cruise": 150.0, "pump": 0.92, "curl": 1.24, "grav": 26.0, "climb_k": 0.92, "max_spd": 368.0, "tube_m": 1.28, "air_m": 0.96, "mu0": 4.10,
+		"rivals": ["Kauli", "Vahine", "Michel", "Taina", "Matahi", "Poerava", "Arii"],
+		"intro": "Teahupo'o, Taiti. Lábio mais grosso do planeta — entra fundo no barril e sobrevive ao fecho!",
+	},
+	"jbay": {
+		"id": "jbay", "name": "Jeffreys Bay · J-Bay", "sub": "África do Sul · Parede interminável de velocidade", "tag": "Dir · Combos & Aéreos",
+		"champ": "CAMPEÃO DE J-BAY!", "hw": 10.4, "xw": 11.6, "exp": 3.45, "dir": -1.0, "face": 244.0,
+		"wave_s": 30.0, "cruise": 158.0, "pump": 1.08, "curl": 0.94, "grav": 14.0, "climb_k": 1.06, "max_spd": 374.0, "tube_m": 1.0, "air_m": 1.12, "mu0": 4.00,
+		"rivals": ["Jordy", "Bianca", "Matthew", "Sarah", "Mikey", "Tanika", "Ethan"],
+		"intro": "Supertubes, J-Bay. Onda longa e velocíssima — acelera na parede e dispara aéreos 360!",
+	},
 	"nazare": {
-		"id": "nazare", "name": "Nazaré", "sub": "Praia do Norte, Portugal · Ondas Gigantes do Canhão",
+		"id": "nazare", "name": "Nazaré", "sub": "Praia do Norte, Portugal · Ondas Gigantes do Canhão", "tag": "Dir · Ondas gigantes",
 		"champ": "CAMPEÃO DA NAZARÉ!", "hw": 22.0, "xw": 24.0, "exp": 2.65, "dir": -1.0, "face": 430.0,
-		"wave_s": 28.0, "cruise": 164.0, "pump": 0.80, "curl": 1.12, "grav": 118.0, "climb_k": 0.62, "max_spd": 395.0, "tube_m": 1.0, "mu0": 4.15,
+		"wave_s": 28.0, "cruise": 164.0, "pump": 0.80, "curl": 1.12, "grav": 118.0, "climb_k": 0.62, "max_spd": 395.0, "tube_m": 1.0, "air_m": 0.95, "mu0": 4.15,
 		"rivals": ["Vasco", "Teresa", "Nicolau", "Maya", "Lucas", "Justine", "Afonso"],
 		"intro": "Praia do Norte, Nazaré. O Canhão acordou — desce a muralha a fugir ao Promontório!",
 	},
 }
-const SPOT_ORDER := ["pipeline", "supertubos", "nazare"]
+const SPOT_ORDER := ["pipeline", "ericeira", "supertubos", "noronha", "teahupoo", "jbay", "nazare"]
 
 const STYLES := [
 	{"n": "Remy · Lycra & Calções", "id": "remy", "fem": false, "long": true},
@@ -150,7 +178,7 @@ var save_records := true
 var rec_best := 0.0
 var rec_heat := 0.0
 var rec_titles := 0
-var rec_spot_titles := {"pipeline": 0, "supertubos": 0, "nazare": 0}
+var rec_spot_titles := {}
 var is_new_record := false
 
 const SAVE_PATH := "user://wavemaker.cfg"
@@ -198,9 +226,8 @@ func _load_records() -> void:
 		rec_best = float(cf.get_value("records", "best_wave", 0.0))
 		rec_heat = float(cf.get_value("records", "best_heat", 0.0))
 		rec_titles = int(cf.get_value("records", "titles", 0))
-		rec_spot_titles.pipeline = int(cf.get_value("records", "titles_pipeline", 0))
-		rec_spot_titles.supertubos = int(cf.get_value("records", "titles_supertubos", 0))
-		rec_spot_titles.nazare = int(cf.get_value("records", "titles_nazare", 0))
+		for sid in SPOT_ORDER:
+			rec_spot_titles[sid] = int(cf.get_value("records", "titles_" + sid, 0))
 		spot = str(cf.get_value("player", "spot", "pipeline"))
 		if not SPOTS.has(spot): spot = "pipeline"
 		game_mode = str(cf.get_value("player", "mode", "tour"))
@@ -223,9 +250,8 @@ func _save_records() -> void:
 	cf.set_value("records", "best_wave", rec_best)
 	cf.set_value("records", "best_heat", rec_heat)
 	cf.set_value("records", "titles", rec_titles)
-	cf.set_value("records", "titles_pipeline", int(rec_spot_titles.get("pipeline", 0)))
-	cf.set_value("records", "titles_supertubos", int(rec_spot_titles.get("supertubos", 0)))
-	cf.set_value("records", "titles_nazare", int(rec_spot_titles.get("nazare", 0)))
+	for sid in SPOT_ORDER:
+		cf.set_value("records", "titles_" + sid, int(rec_spot_titles.get(sid, 0)))
 	cf.set_value("player", "spot", spot)
 	cf.set_value("player", "mode", game_mode)
 	cf.set_value("player", "cam", cam_pref)
@@ -247,7 +273,7 @@ func new_game() -> void:
 	rnd = 0; rep = 0; t = 0.0; size = 1.0; size_t = 1.0; size_tm = 0.0; tube = false
 	var cr := float(cfg.cruise)
 	s = {"x": 102.0, "tx": 102.0, "vx": 0.0, "accs": 0.0, "spd": cr + 10.0, "cruise": cr, "fr": 0.35, "agi": 430.0, "pump": float(cfg.pump),
-		"inv": 0.0, "air": 0.0, "airD": 0.8, "airCd": 0.0, "airM": 1.0, "airOk": true, "air360": false, "tubeM": float(cfg.get("tube_m", 1.0)),
+		"inv": 0.0, "air": 0.0, "airD": 0.8, "airCd": 0.0, "airM": float(cfg.get("air_m", 1.0)), "airOk": true, "air360": false, "tubeM": float(cfg.get("tube_m", 1.0)),
 		"ang": 0.0, "esc": 0.0, "scd": 0.0, "sk": 0.0, "alt": 0, "wipe_t": 0.0, "wipe_d": 1.9, "wipe_k": "", "pop_t": 0.0,
 		"stall": 0.0, "pocket_t": 0.0, "brake": false, "drive": false, "floater": false, "saida_k": ""}
 	texts = []; log = []; taken = []

@@ -297,16 +297,17 @@ func update_mix(dt: float, V: Dictionary, active: bool, in_menu: bool, silent_te
 	if lpf:
 		lpf.cutoff_hz = cutoff; lpf.resonance = reson
 
-	# Ambient ocean & spatial chasing-foam proximity (deeper Atlantic rumble at Nazaré)
-	var big := Wave.HW > 14.0
+	# Ambient ocean & spatial chasing-foam proximity (deeper Atlantic rumble at Nazaré & heavy slab weight at Teahupo'o)
+	var big := Wave.HW > 16.0
+	var slab := Wave.HW > 12.8 and not big
 	var menu_duck := -7.0 if in_menu else 0.0
-	ocean_p.volume_db = lerpf(ocean_p.volume_db, (-9.5 if big else -11.5) + 2.5 * float(V.get("hk", 0.5)) + menu_duck, minf(1.0, dt * 5.0))
-	ocean_p.pitch_scale = lerpf(ocean_p.pitch_scale, 0.76 if big else 1.0, minf(1.0, dt * 4.0))
+	ocean_p.volume_db = lerpf(ocean_p.volume_db, (-9.5 if big else (-10.4 if slab else -11.5)) + 2.5 * float(V.get("hk", 0.5)) + menu_duck, minf(1.0, dt * 5.0))
+	ocean_p.pitch_scale = lerpf(ocean_p.pitch_scale, 0.76 if big else (0.89 if slab else 1.0), minf(1.0, dt * 4.0))
 	var prox := clampf(1.0 - (gap - 22.0) / 210.0, 0.0, 1.0)
-	var want_foam_db := ((-20.0 if big else -22.0) + 16.0 * float(V.get("brkk", 0.0)) * (0.3 + 0.7 * prox * prox) + (3.0 if in_tube else 0.0)) + menu_duck
+	var want_foam_db := ((-20.0 if big else (-20.8 if slab else -22.0)) + 16.0 * float(V.get("brkk", 0.0)) * (0.3 + 0.7 * prox * prox) + (3.0 if in_tube else 0.0)) + menu_duck
 	if ph == "forma": want_foam_db = -24.0 + 6.0 * float(V.get("hk", 0.3)) + menu_duck
 	foam_p.volume_db = lerpf(foam_p.volume_db, want_foam_db, minf(1.0, dt * 6.0))
-	foam_p.pitch_scale = lerpf(foam_p.pitch_scale, (0.76 if big else 0.86) + 0.28 * prox, minf(1.0, dt * 5.0))
+	foam_p.pitch_scale = lerpf(foam_p.pitch_scale, (0.76 if big else (0.81 if slab else 0.86)) + 0.28 * prox, minf(1.0, dt * 5.0))
 
 	# Rail carve & hand-on-wall stall water shear
 	var want_carve_db := -42.0

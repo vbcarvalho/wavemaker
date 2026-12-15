@@ -2,8 +2,12 @@ class_name Scenery
 extends Node3D
 ## Low-poly coastlines for each tour stop:
 ## - Pipeline: Ehukai golden bay, pleated volcanic Koolau ridges, coconut palms.
-## - Supertubos: Praia do Medão Grande dunes & wooden boardwalks, Molhe Leste jetty & Peniche, Ilha das Berlengas.
-## - Nazaré: Praia do Norte dunes (North) & sheer Promontório do Sítio cliff, rocks, Forte & Red Lighthouse (South).
+## - Ericeira: Coxos layered limestone cliffs, dark reef shelf, whitewashed houses & viewpoint.
+## - Supertubos: Praia do Medão Grande dunes & boardwalks, Molhe Leste jetty & Peniche, Berlengas.
+## - Noronha: Cacimba do Padre golden cove, Morro do Pico & iconic twin Morro Dois Irmãos islets.
+## - Teahupo'o: Steep fluted Tahiti Iti emerald peaks, lagoon palms & channel spectator boats.
+## - J-Bay: Supertubes point sandstone shelves, aloe dunes, surf houses & Baviaanskloof ridge.
+## - Nazaré: Praia do Norte dunes & sheer Promontório do Sítio cliff, rocks, Forte & Red Lighthouse.
 
 const SUN_DIR := Vector3(-0.55, 0.36, 0.72)
 
@@ -13,10 +17,30 @@ const PALETTES := {
 		"deep_col": Color(0.01, 0.17, 0.32), "mid_col": Color(0.02, 0.40, 0.56), "top_col": Color(0.08, 0.66, 0.72),
 		"glow_col": Color(0.22, 0.88, 0.80),
 	},
+	"ericeira": {
+		"sky_top": Color(0.26, 0.54, 0.82), "sky_hor": Color(0.82, 0.90, 0.93), "fog_col": Color(0.68, 0.82, 0.87),
+		"deep_col": Color(0.01, 0.15, 0.26), "mid_col": Color(0.03, 0.37, 0.46), "top_col": Color(0.11, 0.60, 0.59),
+		"glow_col": Color(0.32, 0.88, 0.77),
+	},
 	"supertubos": {
 		"sky_top": Color(0.24, 0.51, 0.79), "sky_hor": Color(0.84, 0.89, 0.90), "fog_col": Color(0.71, 0.81, 0.83),
 		"deep_col": Color(0.01, 0.14, 0.22), "mid_col": Color(0.03, 0.36, 0.42), "top_col": Color(0.13, 0.59, 0.56),
 		"glow_col": Color(0.38, 0.88, 0.72),
+	},
+	"noronha": {
+		"sky_top": Color(0.22, 0.60, 0.88), "sky_hor": Color(0.78, 0.93, 0.94), "fog_col": Color(0.63, 0.86, 0.88),
+		"deep_col": Color(0.01, 0.20, 0.25), "mid_col": Color(0.02, 0.45, 0.48), "top_col": Color(0.10, 0.72, 0.66),
+		"glow_col": Color(0.34, 0.95, 0.82),
+	},
+	"teahupoo": {
+		"sky_top": Color(0.18, 0.47, 0.80), "sky_hor": Color(0.75, 0.87, 0.91), "fog_col": Color(0.58, 0.77, 0.84),
+		"deep_col": Color(0.01, 0.11, 0.25), "mid_col": Color(0.02, 0.31, 0.47), "top_col": Color(0.06, 0.56, 0.64),
+		"glow_col": Color(0.24, 0.94, 0.85),
+	},
+	"jbay": {
+		"sky_top": Color(0.27, 0.55, 0.83), "sky_hor": Color(0.86, 0.90, 0.88), "fog_col": Color(0.73, 0.83, 0.85),
+		"deep_col": Color(0.01, 0.16, 0.27), "mid_col": Color(0.03, 0.38, 0.50), "top_col": Color(0.11, 0.62, 0.64),
+		"glow_col": Color(0.30, 0.89, 0.79),
 	},
 	"nazare": {
 		"sky_top": Color(0.23, 0.34, 0.46), "sky_hor": Color(0.75, 0.78, 0.80), "fog_col": Color(0.65, 0.71, 0.75),
@@ -26,11 +50,14 @@ const PALETTES := {
 }
 
 var haze_mat: ShaderMaterial
-var pipe_grp: Node3D
-var sup_grp: Node3D
-var naz_grp: Node3D
+var spot_groups := {}
 var beacon: MeshInstance3D
 var sup_beacon: MeshInstance3D
+var channel_boats: Array[Node3D] = []
+var boat_cfg := [
+	{"x": 20.0, "z": 36.0, "yaw": -0.35},
+	{"x": 27.0, "z": 58.0, "yaw": 0.22},
+]
 var buoys: Array[Node3D] = []
 var buoy_cfg := [
 	{"x": -20.5, "z0": 18.0, "c": Color("#ff6b4a")},
@@ -41,28 +68,46 @@ var buoy_cfg := [
 func _ready() -> void:
 	_build_sun()
 	haze_mat = _haze_material()
-	pipe_grp = Node3D.new(); add_child(pipe_grp)
-	_build_bay_point(pipe_grp, haze_mat)
-	_build_outer_headland(pipe_grp, haze_mat, Color("#3a5f68"), Color("#274954"), 38.0)
-	_build_palms(pipe_grp, haze_mat)
-
-	sup_grp = Node3D.new(); sup_grp.visible = false; add_child(sup_grp)
-	_build_supertubos_dunes(sup_grp, haze_mat)
-	_build_supertubos_molhe(sup_grp, haze_mat)
-	_build_berlengas(sup_grp, haze_mat)
-
-	naz_grp = Node3D.new(); naz_grp.visible = false; add_child(naz_grp)
-	_build_nazare_promontory(naz_grp, haze_mat)
-	_build_nazare_fort(naz_grp, haze_mat)
-	_build_nazare_north_dunes(naz_grp, haze_mat)
-	_build_outer_headland(naz_grp, haze_mat, Color("#3f4c56"), Color("#2c3842"), 22.0)
-
 	_build_buoys()
 
+func _ensure_spot(spot_id: String) -> Node3D:
+	if spot_groups.has(spot_id): return spot_groups[spot_id]
+	var grp := Node3D.new(); add_child(grp)
+	spot_groups[spot_id] = grp
+	match spot_id:
+		"ericeira":
+			_build_ericeira(grp, haze_mat)
+			_build_outer_headland(grp, haze_mat, Color("#495966"), Color("#344452"), 28.0)
+		"supertubos":
+			_build_supertubos_dunes(grp, haze_mat)
+			_build_supertubos_molhe(grp, haze_mat)
+			_build_berlengas(grp, haze_mat)
+		"noronha":
+			_build_noronha(grp, haze_mat)
+			_build_palms(grp, haze_mat)
+		"teahupoo":
+			_build_teahupoo(grp, haze_mat)
+			_build_palms(grp, haze_mat)
+			_build_outer_headland(grp, haze_mat, Color("#2f5856"), Color("#204145"), 34.0)
+		"jbay":
+			_build_jbay(grp, haze_mat)
+			_build_outer_headland(grp, haze_mat, Color("#4f6178"), Color("#3c4d66"), 42.0)
+		"nazare":
+			_build_nazare_promontory(grp, haze_mat)
+			_build_nazare_fort(grp, haze_mat)
+			_build_nazare_north_dunes(grp, haze_mat)
+			_build_outer_headland(grp, haze_mat, Color("#3f4c56"), Color("#2c3842"), 22.0)
+		_:
+			_build_bay_point(grp, haze_mat)
+			_build_outer_headland(grp, haze_mat, Color("#3a5f68"), Color("#274954"), 38.0)
+			_build_palms(grp, haze_mat)
+	return grp
+
 func set_spot(spot_id: String) -> Dictionary:
-	if pipe_grp: pipe_grp.visible = spot_id == "pipeline"
-	if sup_grp: sup_grp.visible = spot_id == "supertubos"
-	if naz_grp: naz_grp.visible = spot_id == "nazare"
+	var target := _ensure_spot(spot_id)
+	for k in spot_groups:
+		var g: Node3D = spot_groups[k]
+		g.visible = (g == target)
 	var pal: Dictionary = PALETTES.get(spot_id, PALETTES.pipeline)
 	if haze_mat: haze_mat.set_shader_parameter("fog_col", pal.fog_col)
 	return pal
@@ -210,6 +255,213 @@ func _build_palms(parent: Node3D, mat: ShaderMaterial) -> void:
 			var fc := leaf_c.lightened((f % 2) * 0.07)
 			_tri(st, top, arch + side, arch - side, fc)
 			_tri(st, arch + side, tip, arch - side, fc.darkened(0.06))
+	var mi := MeshInstance3D.new(); mi.mesh = st.commit(); mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+
+## Ericeira (Coxos): golden-ochre limestone cliffs, dark reef shelf rocks, cliffside viewpoint & Ribamar cottages.
+func _build_ericeira(parent: Node3D, mat: ShaderMaterial) -> void:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var NX := 24
+	var s_rows := [
+		[0.0, -0.8, Color("#363d44")],
+		[14.0, 12.5, Color("#c79f66")],
+		[34.0, 26.5, Color("#d9b478")],
+		[78.0, 34.0, Color("#567048")],
+		[155.0, 16.0, Color("#40573a")],
+	]
+	var s_pt := func(ri: int, xi: int) -> Array:
+		var u := float(xi) / float(NX)
+		var x := lerpf(-165.0, 265.0, u)
+		var jut := exp(-pow((u - 0.14) / 0.20, 2.0))
+		var r_cfg: Array = s_rows[ri]
+		var z := 195.0 - 65.0 * jut + float(r_cfg[0]) * 0.8
+		var taper := smoothstep(0.0, 0.08, u) * (1.0 - 0.45 * smoothstep(0.90, 1.0, u))
+		var y := (float(r_cfg[1]) + _ridge_noise(u * 4.8, 1.8 + ri) * 3.2) * taper
+		if ri == 0: y = -0.8
+		return [Vector3(x, y, z), r_cfg[2]]
+	for ri in s_rows.size() - 1:
+		for xi in NX:
+			var p0: Array = s_pt.call(ri, xi); var p1: Array = s_pt.call(ri + 1, xi)
+			var p2: Array = s_pt.call(ri + 1, xi + 1); var p3: Array = s_pt.call(ri, xi + 1)
+			_quad(st, p0[0], p1[0], p2[0], p3[0], p0[1], p1[1], p2[1], p3[1])
+
+	# Stepped dark limestone reef platforms at Coxos point
+	var rk_c := Color("#3a4046")
+	for rk in [
+		[Vector3(-148.0, -1.0, 122.0), Vector3(-146.0, 4.2, 121.0), 10.0, 4.5],
+		[Vector3(-124.0, -1.0, 126.0), Vector3(-123.0, 5.5, 125.0), 11.5, 5.2],
+	]:
+		_tube_seg(st, rk[0], rk[1], float(rk[2]), float(rk[3]), rk_c)
+
+	# Whitewashed houses with terracotta roofs + wooden miradouro on the cliff crest
+	var white := Color("#f1f3f2")
+	var terra := Color("#c85a3b")
+	var wood := Color("#9c7246")
+	_box(st, Vector3(-118.0, 27.5, 165.0), Vector3(14.0, 1.2, 8.0), wood, wood.darkened(0.2))
+	for hi in 6:
+		var hx := -96.0 + float(hi) * 24.0 + (hi % 2) * 5.0
+		var hz := 178.0 + float(hi % 3) * 14.0
+		var hc := Vector3(hx, 29.0 + (hi % 2) * 1.4, hz)
+		_box(st, hc, Vector3(11.0, 5.8, 8.5), white, white.darkened(0.10))
+		_box(st, hc + Vector3(0, 3.5, 0), Vector3(11.8, 1.5, 9.2), terra, terra.darkened(0.14))
+
+	# North cliff shoreline ahead in POV (-Z)
+	for ri in s_rows.size() - 1:
+		for xi in NX:
+			var u0 := float(xi) / float(NX); var u1 := float(xi + 1) / float(NX)
+			var n_pt := func(r_i: int, u: float) -> Array:
+				var r_c: Array = s_rows[r_i]
+				var x := lerpf(-75.0, 275.0, u)
+				var z := -205.0 - float(r_c[0]) - sin(u * 2.4) * 26.0
+				var tp := smoothstep(0.0, 0.14, u) * (1.0 - 0.45 * smoothstep(0.88, 1.0, u))
+				var y := (float(r_c[1]) * 0.72 + _ridge_noise(u * 3.6, 5.1 + r_i) * 2.4) * tp
+				if r_i == 0: y = -0.8
+				return [Vector3(x, y, z), r_c[2]]
+			var p0: Array = n_pt.call(ri, u0); var p1: Array = n_pt.call(ri + 1, u0)
+			var p2: Array = n_pt.call(ri + 1, u1); var p3: Array = n_pt.call(ri, u1)
+			_quad(st, p0[0], p1[0], p2[0], p3[0], p0[1], p1[1], p2[1], p3[1])
+
+	var mi := MeshInstance3D.new(); mi.mesh = st.commit(); mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+
+## Fernando de Noronha (Cacimba do Padre): golden crescent cove, towering Morro do Pico & iconic twin Morro Dois Irmãos islets.
+func _build_noronha(parent: Node3D, mat: ShaderMaterial) -> void:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var NA := 28
+	var rings := [
+		[0.0, -0.6, 0.0, Color("#e4c98b")],
+		[16.0, 3.2, 0.5, Color("#f2d9a0")],
+		[38.0, 9.5, 2.5, Color("#3a8a4b")],
+		[82.0, 26.0, 9.0, Color("#296e40")],
+		[145.0, 48.0, 16.0, Color("#1f5938")],
+		[210.0, 10.0, 4.0, Color("#1b4534")],
+	]
+	var pt := func(ri: int, ai: int) -> Array:
+		var u := float(ai) / float(NA)
+		var ang := lerpf(-0.72, 0.85, u)
+		var end_taper := sin(PI * clampf(u, 0.02, 0.98))
+		var r_cfg: Array = rings[ri]
+		var rad := 225.0 + float(r_cfg[0])
+		var x := sin(ang) * (rad + 45.0) + 25.0
+		var z := 55.0 + cos(ang) * rad
+		var y := (float(r_cfg[1]) + float(r_cfg[2]) * maxf(-0.3, _ridge_noise(ang * 2.4, 2.7 + ri * 0.5))) * (0.25 + 0.75 * end_taper)
+		if ri == 0: y = -0.6
+		return [Vector3(x, y, z), r_cfg[3]]
+	for ri in rings.size() - 1:
+		for ai in NA:
+			var p0: Array = pt.call(ri, ai); var p1: Array = pt.call(ri + 1, ai)
+			var p2: Array = pt.call(ri + 1, ai + 1); var p3: Array = pt.call(ri, ai + 1)
+			_quad(st, p0[0], p1[0], p2[0], p3[0], p0[1], p1[1], p2[1], p3[1])
+
+	# Volcanic plug of Morro do Pico rounded shoulder inland behind Cacimba bay
+	var pk_base := Vector3(165.0, 22.0, 365.0)
+	_tube_seg(st, pk_base, pk_base + Vector3(-3.0, 28.0, -4.0), 30.0, 17.0, Color("#2f6841"))
+	_tube_seg(st, pk_base + Vector3(-3.0, 28.0, -4.0), pk_base + Vector3(-4.0, 48.0, -6.0), 17.0, 9.0, Color("#565a50"))
+	_tube_seg(st, pk_base + Vector3(-4.0, 48.0, -6.0), pk_base + Vector3(-5.0, 56.0, -7.0), 9.0, 3.5, Color("#6e675a"))
+
+	# Unmistakable twin volcanic islets of Morro Dois Irmãos rising from the turquoise bay ahead in POV
+	var basalt_dk := Color("#39403e")
+	var basalt_hi := Color("#5c5f54")
+	var lush := Color("#2c6e42")
+	for tw in [
+		[Vector3(24.0, -1.5, 195.0), 17.0, 9.5, 3.8],
+		[Vector3(48.0, -1.5, 222.0), 22.5, 11.5, 4.4],
+	]:
+		var b: Vector3 = tw[0]; var h: float = tw[1]; var r0: float = tw[2]; var r1: float = tw[3]
+		_tube_seg(st, b, b + Vector3(0, h * 0.36, 0), r0, r0 * 0.78, lush)
+		_tube_seg(st, b + Vector3(0, h * 0.36, 0), b + Vector3(0, h * 0.86, 0), r0 * 0.78, r1, basalt_dk)
+		_tube_seg(st, b + Vector3(0, h * 0.86, 0), b + Vector3(0, h, 0), r1, r1 * 0.42, basalt_hi)
+
+	var mi := MeshInstance3D.new(); mi.mesh = st.commit(); mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+
+## Teahupo'o (Tahiti Iti): dramatic fluted emerald volcanic peaks & anchored boats in the Passe Hava'e channel.
+func _build_teahupoo(parent: Node3D, mat: ShaderMaterial) -> void:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var NA := 32
+	var rings := [
+		[0.0, -0.6, 0.0, Color("#cfbe8f")],
+		[15.0, 3.0, 0.8, Color("#3a7a42")],
+		[38.0, 22.0, 12.0, Color("#246337")],
+		[85.0, 62.0, 30.0, Color("#1b5234")],
+		[145.0, 96.0, 38.0, Color("#174435")],
+		[215.0, 16.0, 6.0, Color("#183b3a")],
+	]
+	var pt := func(ri: int, ai: int) -> Array:
+		var u := float(ai) / float(NA)
+		var ang := lerpf(-0.78, 0.88, u)
+		var end_taper := sin(PI * clampf(u, 0.02, 0.98))
+		var r_cfg: Array = rings[ri]
+		var rad := 215.0 + float(r_cfg[0])
+		var x := sin(ang) * (rad + 45.0) + 25.0
+		var z := 55.0 + cos(ang) * rad
+		var flutes := absf(sin(ang * 11.0 + ri * 0.3)) * 0.55 + maxf(-0.2, _ridge_noise(ang * 3.0, 4.1 + ri))
+		var y := (float(r_cfg[1]) + float(r_cfg[2]) * flutes) * (0.25 + 0.75 * end_taper)
+		if ri == 0: y = -0.6
+		var c: Color = r_cfg[3]
+		if ri >= 3 and y > 72.0: c = c.lightened(0.08)
+		return [Vector3(x, y, z), c]
+	for ri in rings.size() - 1:
+		for ai in NA:
+			var p0: Array = pt.call(ri, ai); var p1: Array = pt.call(ri + 1, ai)
+			var p2: Array = pt.call(ri + 1, ai + 1); var p3: Array = pt.call(ri, ai + 1)
+			_quad(st, p0[0], p1[0], p2[0], p3[0], p0[1], p1[1], p2[1], p3[1])
+
+	var mi := MeshInstance3D.new(); mi.mesh = st.commit(); mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+
+	# Small white/coral spectator boats floating safely in the Tahiti channel
+	for bcfg in boat_cfg:
+		var broot := Node3D.new()
+		var bst := SurfaceTool.new(); bst.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_box(bst, Vector3(0, 0.45, 0), Vector3(1.9, 0.75, 4.6), Color("#f5f8fa"), Color("#214f66"))
+		_box(bst, Vector3(0, 1.05, -0.4), Vector3(1.25, 0.65, 1.7), Color("#ffffff"), Color("#d2e3ea"))
+		_box(bst, Vector3(0, 1.55, 0.8), Vector3(1.4, 0.12, 2.0), Color("#ff6b4a"), Color("#cf4e32"))
+		var bmi := MeshInstance3D.new(); bmi.mesh = bst.commit(); bmi.material_override = mat
+		bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		broot.add_child(bmi); broot.rotation.y = float(bcfg.yaw)
+		parent.add_child(broot); channel_boats.append(broot)
+
+## Jeffreys Bay (Supertubes, South Africa): warm sandstone point shelves, golden coastal scrub & surf houses.
+func _build_jbay(parent: Node3D, mat: ShaderMaterial) -> void:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var NX := 24
+	var rows := [
+		[0.0, -0.8, Color("#8f6246")],
+		[16.0, 4.2, Color("#dfc28d")],
+		[40.0, 11.5, Color("#708249")],
+		[92.0, 22.0, Color("#576b40")],
+		[170.0, 34.0, Color("#495c46")],
+	]
+	for part_z in [1.0, -1.0]:
+		for ri in rows.size() - 1:
+			for xi in NX:
+				var j_pt := func(r_i: int, x_i: int) -> Array:
+					var u := float(x_i) / float(NX)
+					var x := lerpf(-135.0 if part_z > 0.0 else -90.0, 270.0, u)
+					var r_c: Array = rows[r_i]
+					var jut := exp(-pow((u - 0.16) / 0.22, 2.0)) if part_z > 0.0 else cos((u - 0.3) * 2.1) * 0.3
+					var z := (195.0 - 52.0 * jut + float(r_c[0]) * 0.85) if part_z > 0.0 else (-195.0 - float(r_c[0]) * 0.9 - jut * 38.0)
+					var tp := smoothstep(0.0, 0.10, u) * (1.0 - 0.45 * smoothstep(0.90, 1.0, u))
+					var y := (float(r_c[1]) + _ridge_noise(u * 4.5, 2.9 + r_i + part_z) * 2.6) * tp
+					if r_i == 0: y = -0.8
+					return [Vector3(x, y, z), r_c[2]]
+				var p0: Array = j_pt.call(ri, xi); var p1: Array = j_pt.call(ri + 1, xi)
+				var p2: Array = j_pt.call(ri + 1, xi + 1); var p3: Array = j_pt.call(ri, xi + 1)
+				_quad(st, p0[0], p1[0], p2[0], p3[0], p0[1], p1[1], p2[1], p3[1])
+
+	# Timber surf houses overlooking the Supertubes point
+	for hi in 6:
+		var hx := -55.0 + float(hi) * 26.0
+		var hz := -225.0 - float(hi % 2) * 16.0
+		var hc := Vector3(hx, 11.5 + (hi % 2) * 1.6, hz)
+		_box(st, hc, Vector3(11.0, 4.8, 8.2), Color("#e5d5bc"), Color("#a38361"))
+		_box(st, hc + Vector3(0, 3.0, 0), Vector3(12.2, 1.2, 9.2), Color("#46535c"), Color("#2e373e"))
+
 	var mi := MeshInstance3D.new(); mi.mesh = st.commit(); mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
@@ -514,12 +766,21 @@ func update_scroll(scroll_z: float, t: float) -> void:
 		var b: Node3D = buoys[i]
 		b.position = Vector3(x, y + sin(t * 2.4 + i * 1.9) * 0.08, z)
 		b.rotation = Vector3(sin(t * 2.1 + i) * 0.14, 0.3, cos(t * 1.8 + i * 1.3) * 0.16)
-	if beacon and naz_grp and naz_grp.visible:
+	if beacon and beacon.is_visible_in_tree():
 		var pulse := 0.75 + 0.45 * maxf(0.0, sin(t * 2.2))
 		beacon.scale = Vector3.ONE * pulse
-	if sup_beacon and sup_grp and sup_grp.visible:
+	if sup_beacon and sup_beacon.is_visible_in_tree():
 		var spulse := 0.72 + 0.48 * maxf(0.0, sin(t * 2.7))
 		sup_beacon.scale = Vector3.ONE * spulse
+	for i in channel_boats.size():
+		var b: Node3D = channel_boats[i]
+		if not b.is_visible_in_tree(): continue
+		var bc: Dictionary = boat_cfg[i]
+		var x: float = bc.x
+		var z := float(bc.z) * dr + sin(t * 0.7 + i * 2.1) * 1.4
+		b.position = Vector3(x, Wave.h(x, z) + 0.05, z)
+		b.rotation.x = sin(t * 1.9 + i) * 0.06
+		b.rotation.z = cos(t * 1.6 + i * 1.4) * 0.08
 
 static func _box(st: SurfaceTool, c: Vector3, sz: Vector3, top_c: Color, side_c: Color) -> void:
 	var h := sz * 0.5
