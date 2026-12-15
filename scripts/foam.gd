@@ -2,7 +2,7 @@ class_name Foam
 extends MultiMeshInstance3D
 ## Soft white billboards for whitewater, the curl explosion, lip spray and rail spray.
 
-const MAX := 2600
+const MAX := 3000
 var n := 0
 var spray := []   # rail spray particles {p, v, l}
 
@@ -14,21 +14,46 @@ func _init() -> void:
 	sh.code = """shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled;
 varying vec4 vc;
+varying highp vec2 seed_uv;
+varying float p_sz;
 void vertex(){
 	vc = COLOR;
-	vec3 c = MODEL_MATRIX[3].xyz; float s = length(MODEL_MATRIX[0].xyz);
+	highp vec3 c = MODEL_MATRIX[3].xyz; float s = length(MODEL_MATRIX[0].xyz);
+	p_sz = s;
+	seed_uv = mod(c.xz * 1.37 + vec2(c.y * 0.91, s * 3.1), 113.0);
+	float ang = fract(sin(dot(seed_uv, vec2(12.9898, 78.233))) * 43758.5453) * 6.283185;
+	float ca = cos(ang), sa = sin(ang);
+	vec2 rv = vec2(VERTEX.x * ca - VERTEX.y * sa, VERTEX.x * sa + VERTEX.y * ca);
 	vec3 r = INV_VIEW_MATRIX[0].xyz, u = INV_VIEW_MATRIX[1].xyz;
-	vec3 w = c + (r * VERTEX.x + u * VERTEX.y) * s;
-	vec3 cp = INV_VIEW_MATRIX[3].xyz;
-	float near_f = s > 1.1 ? smoothstep(3.2 + s, 8.5 + s * 1.4, length(c - cp)) : smoothstep(0.32, 0.95, length(c - cp));
+	vec3 w = c + (r * rv.x + u * rv.y) * s;
+	highp vec3 cp = INV_VIEW_MATRIX[3].xyz;
+	float near_f = s > 1.1 ? smoothstep(3.0 + s, 8.2 + s * 1.35, length(c - cp)) : smoothstep(0.28, 0.90, length(c - cp));
 	vc.a *= near_f;
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(w, 1.0);
 }
+highp float h2(highp vec2 p){
+	highp vec2 m = mod(p, 289.0);
+	return fract(sin(dot(m, vec2(127.1, 311.7))) * 43758.5453);
+}
+highp float vn(highp vec2 p){
+	highp vec2 i = floor(p), f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y);
+}
 void fragment(){
-	vec2 c = UV - 0.5; float r = length(c);
-	float al = (1.0 - smoothstep(0.12, 0.5, r)) * vc.a;
-	if (al < 0.01) discard;
-	ALBEDO = vc.rgb * vec3(0.95, 0.98, 1.0) * (0.82 + 0.18 * clamp(0.5 + c.y * 1.4, 0.0, 1.0));
+	vec2 c = UV - 0.5;
+	float r = length(c) * 2.0;
+	if (r > 1.0) discard;
+	highp vec2 np = UV * (p_sz < 1.1 ? 5.6 : 3.6) + seed_uv;
+	float nz = vn(np) * 0.65 + vn(np * 2.3 + 4.1) * 0.35;
+	// Small spray breaks into crisp liquid droplets & wispy streaks; large foam forms billowing sea-cloud tufts
+	float edge = p_sz < 1.1 ? (1.0 - r * r) * smoothstep(0.24, 0.76, nz + 0.25 * (1.0 - r)) : smoothstep(1.0, 0.22, r + (nz - 0.52) * 0.48);
+	float al = edge * vc.a;
+	if (al < 0.012) discard;
+	float sun_lit = clamp(0.48 + c.y * 1.15 + (nz - 0.45) * 0.45, 0.0, 1.0);
+	vec3 shd_col = vec3(0.74, 0.87, 0.93);
+	vec3 sun_col = vec3(1.03, 1.01, 0.98);
+	ALBEDO = vc.rgb * mix(shd_col, sun_col, sun_lit);
 	ALPHA = al;
 }"""
 	var m := ShaderMaterial.new(); m.shader = sh; material_override = m
@@ -87,9 +112,21 @@ func wave_foam(t: float) -> void:
 		var u := 0.82 + 0.18 * hh(i + 707); var q := _bez(L, u)
 		add(Vector3(q.x + (hh(i + 808) - 0.5) * 0.4, q.y + (hh(i + 909) - 0.3) * 0.4, zi), 0.4 + 0.6 * hh(i), 0.55 * L.w)
 	for i in 520:
-		var zi := zf + (-6.0 + 52.0 * hh(i + 1001)) * dr; var L := lip_at(zi); var p := fposmod(t * 0.4 + hh(i + 1102), 1.0)
-		var near := clampf(1.0 - ((zi - zf) * dr) / 30.0, 0.25, 1.0)
-		add(Vector3(-0.2 - p * 7.0 + (hh(i + 1203) - 0.5) * 2.0, L.H + 0.2 + p * 2.2 * near, zi + (hh(i + 1304) - 0.5) * 1.2), 0.7 + 2.0 * p, 0.2 * (1.0 - p) * near)
+		var zi := zf + (-6.0 + 52.0 * hh(i + 1001)) * dr; var L := lip_at(zi); var p := fposmod(t * 0.45 + hh(i + 1102), 1.0)
+		var near := clampf(1.0 - ((zi - zf) * dr) / 32.0, 0.25, 1.0)
+		add(Vector3(-0.2 - p * 8.2 + (hh(i + 1203) - 0.5) * 2.0, L.H + 0.18 + p * 2.5 * near, zi + (hh(i + 1304) - 0.5) * 1.2), (0.8 + 2.3 * p) * lerpf(1.0, hs, 0.35), 0.26 * (1.0 - p) * near)
+	# Barrel spit ("bafo do tubo"): pressurized mist jetting forward out of the hollow tube mouth
+	if Wave.lipk > 0.45 and Wave.brkk > 0.25:
+		var spit_k := clampf((Wave.lipk - 0.45) / 0.55, 0.0, 1.0) * Wave.brkk
+		for i in 85:
+			var p := fposmod(t * 1.35 + hh(i + 2201), 1.0)
+			var zi := zf + (0.4 + p * 10.5 + hh(i + 2213) * 2.2) * dr
+			var L0 := lip_at(zf + 0.8 * dr)
+			var ang_s := hh(i + 2229) * TAU
+			var rad_s := (0.4 + 1.8 * p) * hs * hh(i + 2243)
+			var sx: float = float(L0.Lr) * 0.52 + cos(ang_s) * rad_s
+			var sy: float = maxf(Wave.h(maxf(0.0, sx), zi) + 0.3, float(L0.H) * 0.46 + sin(ang_s) * rad_s * 0.75 + p * 0.8 * hs)
+			add(Vector3(sx, sy, zi), (1.1 + 2.6 * p) * lerpf(1.0, hs, 0.5), 0.36 * spit_k * (1.0 - p * p))
 
 func _bez(L: Dictionary, u: float) -> Vector2:
 	var H: float = L.H; var Lr: float = L.Lr; var ty: float = L.ty; var w: float = L.w * (1.0 - 0.55 * L.b)

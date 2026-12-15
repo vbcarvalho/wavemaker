@@ -18,6 +18,8 @@ var sound: Sound
 var ui: Control
 var menu: PanelContainer
 var sky_mat: ProceduralSkyMaterial
+var fill_light: DirectionalLight3D
+var cur_glow := Color(0.22, 0.88, 0.80)
 var font_disp: FontVariation
 var font_bold: FontVariation
 var started := false
@@ -149,6 +151,9 @@ func _rebuild_player_surfer() -> void:
 func _apply_spot() -> void:
 	if scenery == null: return
 	var pal := scenery.set_spot(g.spot)
+	cur_glow = pal.glow_col
+	if fill_light:
+		fill_light.light_color = pal.glow_col.lightened(0.22)
 	if sky_mat:
 		sky_mat.sky_top_color = pal.sky_top
 		sky_mat.sky_horizon_color = pal.sky_hor
@@ -195,13 +200,17 @@ func _build_env() -> void:
 	var env := Environment.new()
 	var sky := Sky.new(); sky_mat = ProceduralSkyMaterial.new()
 	sky_mat.sky_top_color = Color(0.30, 0.56, 0.82); sky_mat.sky_horizon_color = Color(0.80, 0.89, 0.93)
-	sky_mat.ground_horizon_color = Color(0.66, 0.81, 0.88); sky_mat.ground_bottom_color = Color(0.1, 0.3, 0.4)
+	sky_mat.ground_horizon_color = Color(0.66, 0.81, 0.88); sky_mat.ground_bottom_color = Color(0.10, 0.30, 0.40)
 	sky.sky_material = sky_mat; env.sky = sky; env.background_mode = Environment.BG_SKY
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.ambient_light_energy = 0.8
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.ambient_light_energy = 0.76
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES; env.tonemap_exposure = 1.04
 	var we := WorldEnvironment.new(); we.environment = env; add_child(we)
-	var sun := DirectionalLight3D.new(); sun.light_energy = 1.3
-	sun.look_at_from_position(Vector3.ZERO, Vector3(-0.4, -0.75, -0.5)); add_child(sun)
+	var sun := DirectionalLight3D.new(); sun.light_color = Color(1.0, 0.96, 0.89); sun.light_energy = 1.34
+	sun.look_at_from_position(Vector3.ZERO, Vector3(-0.42, -0.74, -0.52)); add_child(sun)
+	# Turquoise ocean-bounce fill light reflecting upward off the wave face onto the surfer & board
+	fill_light = DirectionalLight3D.new(); fill_light.light_color = Color(0.38, 0.90, 0.86); fill_light.light_energy = 0.38
+	fill_light.shadow_enabled = false
+	fill_light.look_at_from_position(Vector3.ZERO, Vector3(-0.65, 0.48, -0.15)); add_child(fill_light)
 
 func _grid(nu: int, zs: PackedFloat32Array) -> ArrayMesh:
 	var v := PackedVector3Array(); var uv := PackedVector2Array(); var idx := PackedInt32Array()
@@ -836,7 +845,20 @@ func _render(dt: float) -> void:
 		clampf(s.ang * 1.2 + s.accs / 7000.0, -1, 1), t, pad, ref_cam, head, push, kick, s.alt, {"comp": comp_s, "carve": carve_s, "stall": s.get("stall", 0.0), "pad_ph": pad_ph})
 	_camera(X0, dt, pad, s, push, strk_k)
 	var fp_now := shot == "pov" and not customizing and not wiping
-	surfer.set_first_person(fp_now)
+	surfer.set_first_person(fp_now, pad < 0.20)
+	var Lp := Foam.lip_at(0.0)
+	var b_sh := clampf(float(Lp.w) * (1.0 - 0.65 * X0 / maxf(float(Lp.Lr), 0.5)) * (1.0 - float(Lp.b)), 0.0, 1.0) if (X0 < float(Lp.Lr) * 1.15 and air <= 0.0) else 0.0
+	if bool(V.get("tube", false)): b_sh = maxf(b_sh, 0.82)
+	surfer.set_barrel_shade(b_sh, cur_glow)
+	if hud:
+		var drop_rate := 0.0
+		if fp_now:
+			if V.ph == "forma": drop_rate = 1.4 + 4.5 * strk_k
+			elif bool(V.get("tube", false)): drop_rate = 3.2
+			elif float(V.get("gap", 240.0)) < 75.0: drop_rate = 2.4
+			elif absf(float(s.get("vx", 0.0))) > 165.0: drop_rate = 1.8
+			elif popping: drop_rate = 5.5
+		hud.step_lens_drops(dt, fp_now, drop_rate)
 	surfer.visible = fp_now or wiping or popping or autoplay != "" or not (s.inv > 0.0 and int(t * 10.0) % 2 == 1 and V.ph == "ride")
 	foam.begin()
 	if wiping:

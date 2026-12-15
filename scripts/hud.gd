@@ -8,6 +8,8 @@ var font_disp: Font
 var font_bold: Font
 var card_sb: StyleBoxFlat
 var pill_sb: StyleBoxFlat
+var lens_drops: Array = []
+var drop_acc := 0.0
 const TEAL := Color("#7ff0dd")
 const GOLD := Color("#ffd35a")
 const INK := Color("#e9fbf8")
@@ -113,6 +115,46 @@ func _draw_top_pills(kb: bool, in_replay := false) -> void:
 	var lbl := ("SEM SOM (M)" if kb else "SEM SOM") if off else ("SOM: ON (M)" if kb else "SOM: ON")
 	_txt(Vector2(mr.position.x, mr.position.y + ty_off), lbl, 13, Color("#ffb38a") if off else TEAL, HORIZONTAL_ALIGNMENT_CENTER, mr.size.x, font_bold)
 
+func step_lens_drops(dt: float, active: bool, rate: float) -> void:
+	if not active:
+		lens_drops.clear(); drop_acc = 0.0; return
+	if dt <= 0.0: return
+	drop_acc += rate * dt
+	while drop_acc >= 1.0:
+		drop_acc -= 1.0
+		if lens_drops.size() < 22:
+			# Bias water droplets toward the outer 72% of the GoPro glass so center sightline stays crisp
+			var ang := randf() * TAU
+			var rad := lerpf(0.28, 0.49, pow(randf(), 0.55))
+			var uv := Vector2(0.5 + cos(ang) * rad, clampf(0.50 + sin(ang) * rad * 0.92, 0.12, 0.88))
+			lens_drops.append({"uv": uv, "r": randf_range(4.5, 13.5), "t": 0.0, "d": randf_range(1.3, 2.4), "sl": randf_range(0.014, 0.038)})
+	var keep := []
+	for drp: Dictionary in lens_drops:
+		drp.t = float(drp.t) + dt
+		if float(drp.t) >= float(drp.d): continue
+		var uv_p: Vector2 = drp.uv
+		uv_p.y += float(drp.sl) * dt * (0.4 + 0.6 * clampf(float(drp.t) / 0.5, 0.0, 1.0))
+		drp.uv = uv_p
+		keep.append(drp)
+	lens_drops = keep
+
+func _draw_lens_drops(W: float, H: float) -> void:
+	for drp: Dictionary in lens_drops:
+		var k := float(drp.t) / maxf(float(drp.d), 0.1)
+		var al := smoothstep(0.0, 0.08, k) * (1.0 - smoothstep(0.55, 1.0, k))
+		if al <= 0.01: continue
+		var uv_p: Vector2 = drp.uv
+		var p := Vector2(uv_p.x * W, uv_p.y * H)
+		var r := float(drp.r) * (1.0 - 0.18 * k)
+		# Micro water trail bead above sliding droplet
+		if k > 0.22 and r > 7.0:
+			draw_circle(p - Vector2(0.0, r * 1.35), r * 0.26, Color(0.86, 0.98, 1.0, 0.14 * al))
+		# Outer dark ocean-refraction crescent + translucent lens interior + bright caustics bottom + solar specular dot
+		draw_arc(p, r, PI * 1.08, PI * 1.92, 12, Color(0.01, 0.14, 0.20, 0.26 * al), 1.8)
+		draw_circle(p, r, Color(0.80, 0.96, 1.0, 0.13 * al))
+		draw_arc(p, r * 0.92, PI * 0.12, PI * 0.88, 12, Color(0.92, 0.99, 1.0, 0.30 * al), 2.0)
+		draw_circle(p - Vector2(r * 0.30, r * 0.32), maxf(1.5, r * 0.22), Color(1.0, 1.0, 0.96, 0.76 * al))
+
 func _draw() -> void:
 	if main == null or not main.started: return
 	var g: Game = main.g; var s: Dictionary = g.s; var W := size.x; var H := size.y; var kb: bool = main.kb_mode
@@ -125,7 +167,9 @@ func _draw() -> void:
 		_txt(Vector2(0, H - (64 if land else 92)), main.replay_name.to_upper(), 34 if land else 42, GOLD, HORIZONTAL_ALIGNMENT_CENTER, W, font_disp)
 		_txt(Vector2(0, H - (26 if land else 44)), "Espaço ou clique para saltar" if kb else "toca para saltar", 18 if land else 20, INK, HORIZONTAL_ALIGNMENT_CENTER, W)
 		return
-	# POV peripheral foam / barrel pinch vignette
+	# POV wet-lens water droplets & peripheral foam / barrel pinch vignette
+	if main.shot == "pov" and not lens_drops.is_empty():
+		_draw_lens_drops(W, H)
 	if main.shot == "pov" and g.ph == "ride" and g.gap < 105.0:
 		var prox := clampf(1.0 - (g.gap - 20.0) / 85.0, 0.0, 1.0)
 		var danger: bool = g.gap < 45.0

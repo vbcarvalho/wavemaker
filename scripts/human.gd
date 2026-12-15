@@ -14,7 +14,7 @@ var rest := {}       # bone index -> global rest (skeleton space)
 var restl := {}      # bone index -> local rest
 var female := false
 var is_pony := false
-var first_person := false
+var first_person := 0
 var hair_tail: Node3D
 var head_nodes: Array[Node3D] = []
 var hair_mat: StandardMaterial3D
@@ -34,6 +34,8 @@ uniform sampler2D tex_nrm : hint_normal, filter_linear_mipmap;
 uniform sampler2D tex_rgh : filter_linear_mipmap;
 uniform vec3 swim_col : source_color = vec3(1.0, 0.35, 0.24);
 uniform vec3 trim_col : source_color = vec3(0.96, 0.98, 0.98);
+uniform vec3 tube_tint : source_color = vec3(0.22, 0.88, 0.80);
+uniform float tube_sh = 0.0;
 uniform float is_fem = 0.0;
 uniform float fp_hide = 0.0;
 varying highp vec2 bxy;
@@ -45,7 +47,8 @@ void vertex() {
 }
 
 void fragment() {
-	if (fp_hide > 0.5 && bxy.y > 1.14 && abs(bxy.x) < 0.165) discard;
+	if (fp_hide > 1.5 && bxy.y > 1.08 && abs(bxy.x) < 0.50) discard;
+	if (fp_hide > 0.5 && bxy.y > 1.14 && abs(bxy.x) < 0.22) discard;
 	vec4 alb = texture(tex_alb, UV);
 	float rgh = texture(tex_rgh, UV).g;
 	float neutral_dark = (1.0 - smoothstep(0.02, 0.08, alb.r - alb.b)) * (1.0 - smoothstep(0.28, 0.43, alb.r));
@@ -80,9 +83,17 @@ void fragment() {
 	}
 
 	vec3 cloth = mix(swim_col, trim_col, clamp(trim, 0.0, 1.0)) * shade;
-	ALBEDO = mix(alb.rgb, cloth, clamp(mask, 0.0, 1.0));
+	vec3 base_c = mix(alb.rgb, cloth, clamp(mask, 0.0, 1.0));
+	if (tube_sh > 0.01) {
+		vec3 canopy = base_c * mix(vec3(0.56, 0.80, 0.84), tube_tint * 0.96 + vec3(0.18), 0.45);
+		base_c = mix(base_c, canopy, tube_sh * 0.58);
+	}
+	ALBEDO = base_c;
 	NORMAL_MAP = texture(tex_nrm, UV).rgb;
-	ROUGHNESS = mix(rgh, 0.68, clamp(mask, 0.0, 1.0));
+	ROUGHNESS = mix(rgh * 0.74, 0.62, clamp(mask, 0.0, 1.0));
+	SPECULAR = 0.62;
+	RIM = 0.20 + 0.30 * tube_sh;
+	RIM_TINT = 0.32;
 	METALLIC = 0.0;
 }"""
 	return _swim_shader
@@ -156,13 +167,20 @@ func _init(path := SCENE, long_hair := false) -> void:
 	if long_hair: _add_long_hair()
 	else: _add_short_hair()
 
-func set_first_person(fp: bool) -> void:
-	if first_person == fp: return
-	first_person = fp
+func set_first_person(fp_mode: int) -> void:
+	if first_person == fp_mode: return
+	first_person = fp_mode
+	visible = fp_mode != 2
+	var show_hd := fp_mode == 0
 	for hn in head_nodes:
-		if hn != null: hn.visible = not fp
+		if hn != null: hn.visible = show_hd
 	if swim_mat:
-		swim_mat.set_shader_parameter("fp_hide", 1.0 if fp else 0.0)
+		swim_mat.set_shader_parameter("fp_hide", 1.0 if fp_mode == 1 else 0.0)
+
+func set_barrel_shade(sh: float, glow_c: Color) -> void:
+	if swim_mat:
+		swim_mat.set_shader_parameter("tube_sh", sh)
+		swim_mat.set_shader_parameter("tube_tint", glow_c)
 
 func set_style(swim_col: Color, hair_col: Color) -> void:
 	var trim := Color("#102530") if swim_col.get_luminance() > 0.62 else Color("#f4faf9")

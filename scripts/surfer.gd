@@ -24,10 +24,12 @@ static var _sph: SphereMesh
 static var _board_mesh: ArrayMesh
 static var _mats := {}
 
-static func mat(c: Color, rough := 0.55) -> StandardMaterial3D:
-	var k := "%s:%.2f" % [c.to_html(), rough]
+static func mat(c: Color, rough := 0.55, spec := 0.55) -> StandardMaterial3D:
+	var k := "%s:%.2f:%.2f" % [c.to_html(), rough, spec]
 	if not _mats.has(k):
-		var m := StandardMaterial3D.new(); m.albedo_color = c; m.roughness = rough; m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		var m := StandardMaterial3D.new(); m.albedo_color = c; m.roughness = rough; m.metallic_specular = spec
+		m.rim_enabled = true; m.rim = 0.16; m.rim_tint = 0.35
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
 		_mats[k] = m
 	return _mats[k]
 
@@ -57,17 +59,21 @@ func _init(cols := {}, use_human := true, female := false, long_hair := false) -
 
 func set_palette(cols: Dictionary) -> void:
 	for k in cols: colors[k] = cols[k]
-	board.set_surface_override_material(0, Surfer.mat(colors.board, 0.42))
-	board.set_surface_override_material(1, Surfer.mat(colors.rail, 0.48))
+	board.set_surface_override_material(0, Surfer.mat(colors.board, 0.20, 0.80))
+	board.set_surface_override_material(1, Surfer.mat(colors.rail, 0.26, 0.74))
 	if human:
 		human.set_style(colors.top, colors.hair)
 
-func set_first_person(fp: bool) -> void:
+func set_barrel_shade(sh: float, glow_c := Color(0.22, 0.88, 0.80)) -> void:
 	if human:
-		human.set_first_person(fp)
+		human.set_barrel_shade(sh, glow_c)
+
+func set_first_person(fp: bool, stand_mode := false) -> void:
+	if human:
+		human.set_first_person(0 if not fp else (2 if stand_mode else 1))
 	else:
 		for k: String in parts:
-			var hide_p: bool = fp and (k in ["head", "hair", "neck"])
+			var hide_p: bool = fp and (k in (["head", "hair", "neck", "torso", "chest", "sB", "sF", "uaB", "uaF"] if stand_mode else ["head", "hair", "neck"]))
 			(parts[k] as MeshInstance3D).visible = not hide_p
 
 func _add(k: String, m: Mesh, c: Color) -> void:
@@ -103,6 +109,23 @@ static func build_board_mesh() -> ArrayMesh:
 			st1.set_normal(n); st1.add_vertex(v)
 	for v in [Vector3(-0.012, th + 0.003, BL + 0.1), Vector3(0.012, th + 0.003, BL + 0.1), Vector3(0.012, th + 0.003, BL + LB - 0.08), Vector3(-0.012, th + 0.003, BL + 0.1), Vector3(0.012, th + 0.003, BL + LB - 0.08), Vector3(-0.012, th + 0.003, BL + LB - 0.08)]:
 		st1.set_normal(Vector3.UP); st1.add_vertex(v)
+	# Sculpted 3D thruster tri-fin set (center fin + 2 canted side fins) underneath the tail
+	var add_fin := func(fx: float, fz0: float, chord: float, depth: float, rake: float, cant: float) -> void:
+		var th_f := 0.0055
+		var p_le := Vector3(fx, 0.005, fz0 + chord)
+		var p_te := Vector3(fx, 0.005, fz0)
+		var p_tip := Vector3(fx + cant, -depth, fz0 - rake)
+		var p_mid := Vector3(fx + cant * 0.65, -depth * 0.62, fz0 + chord * 0.42 - rake * 0.45)
+		for sg_f: float in [-1.0, 1.0]:
+			var off := Vector3(sg_f * th_f, 0.0, 0.0)
+			var n_f := Vector3(sg_f, -0.12 * sg_f * signf(cant if cant != 0.0 else 1.0), 0.0).normalized()
+			var tri1 := [p_le + off, p_mid + off, p_te + off] if sg_f > 0.0 else [p_le + off, p_te + off, p_mid + off]
+			var tri2 := [p_te + off, p_mid + off, p_tip * 1.0] if sg_f > 0.0 else [p_te + off, p_tip * 1.0, p_mid + off]
+			for fv in tri1: st1.set_normal(n_f); st1.add_vertex(fv)
+			for fv in tri2: st1.set_normal(n_f); st1.add_vertex(fv)
+	add_fin.call(0.0, BL + 0.13, 0.15, 0.135, 0.045, 0.0)
+	add_fin.call(0.155, BL + 0.25, 0.14, 0.122, 0.040, 0.018)
+	add_fin.call(-0.155, BL + 0.25, 0.14, 0.122, 0.040, -0.018)
 	st1.commit(m)
 	return m
 

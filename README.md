@@ -37,9 +37,9 @@ The director also directs the camera: side shot while riding, close for the take
 
 - `scripts/main.gd`: game loop, phases (forming, paddle, take-off, ride), steering, camera, HUD
 - `scripts/wave.gd`: the wave's shape for gameplay (mirrors the shader)
-- `shaders/water.gdshader`: the wave, built on the GPU: face, lip, tube, foam, light through the lip
-- `scripts/surfer.gd`: articulated surfer and board, posed every frame
-- `scripts/foam.gd`: whitewater, curl explosion and rail spray
+- `shaders/water.gdshader`: the wave, built on the GPU: dual-scale face ripples, sun-glitter diamonds, cellular sea-foam lace, shallow trough caustics, subsurface lip glow & luminous emerald barrel interior
+- `scripts/surfer.gd`: articulated surfer and glossy epoxy board with 3D thruster tri-fins, posed every frame
+- `scripts/foam.gd`: textured volumetric sea-foam tufts, droplet rail spray, offshore crest plumes and barrel spit
 - `scripts/game.gd`: the rules: tour and heats, judging, manoeuvres, missions, phases, steering, the chasing foam, hazards, the director, reputation
 - `scripts/hud.gd`: score, goal, combo, announcements, paddling panel, strike button, hazard arrows
 - `scripts/creatures.gd`: sharks, orcas and dolphins

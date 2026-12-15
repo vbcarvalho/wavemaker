@@ -257,16 +257,17 @@ func _build_nazare_promontory(parent: Node3D, mat: ShaderMaterial) -> void:
 			var p2: Array = pt.call(ri + 1, xi + 1); var p3: Array = pt.call(ri, xi + 1)
 			_quad(st, p0[0], p1[0], p2[0], p3[0], p0[1], p1[1], p2[1], p3[1])
 
-	# Jagged dark basalt sea stacks / rocks at the foot of the Promontório
-	var rock_dk := Color("#23282e")
-	var rock_top := Color("#3c434a")
+	# Jagged dark basalt sea stacks / farilhões at the foot of the Promontório
+	var rock_dk := Color("#262c33")
+	var rock_hi := Color("#3a424a")
 	for rk in [
-		[Vector3(-172.0, 4.5, 114.0), Vector3(14.0, 11.0, 12.0)],
-		[Vector3(-152.0, 6.2, 108.0), Vector3(18.0, 14.5, 15.0)],
-		[Vector3(-130.0, 3.8, 116.0), Vector3(13.0, 9.5, 11.0)],
-		[Vector3(-186.0, 2.6, 124.0), Vector3(10.0, 7.0, 9.5)],
+		[Vector3(-172.0, -1.5, 118.0), Vector3(-170.0, 9.5, 117.0), 9.5, 1.4],
+		[Vector3(-152.0, -1.5, 112.0), Vector3(-154.0, 13.5, 113.0), 12.0, 1.8],
+		[Vector3(-132.0, -1.5, 119.0), Vector3(-130.0, 8.2, 118.0), 8.2, 1.3],
+		[Vector3(-185.0, -1.5, 126.0), Vector3(-184.0, 5.8, 125.0), 6.8, 1.1],
 	]:
-		_box(st, rk[0], rk[1], rock_top, rock_dk)
+		_tube_seg(st, rk[0], rk[0].lerp(rk[1], 0.55), float(rk[2]), float(rk[2]) * 0.58, rock_dk)
+		_tube_seg(st, rk[0].lerp(rk[1], 0.55), rk[1], float(rk[2]) * 0.58, float(rk[3]), rock_hi)
 
 	var mi := MeshInstance3D.new(); mi.mesh = st.commit(); mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
