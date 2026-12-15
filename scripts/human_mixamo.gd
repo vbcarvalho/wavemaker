@@ -19,6 +19,15 @@ const SKIN_TONES := {
 }
 const ANIMS_PATH := "res://assets/mixamo/anims.res"
 const TARGET_H := 1.76
+## Distinct pro-surfing posture profiles per character so each surfer rides with their own silhouette & rhythm.
+## Note: Mixamo 'idle' already hangs arms ~65 deg down from T-pose, so arm_up offsets relative to that relaxed hang.
+const SURF_STYLES := {
+	"remy":   {"stagger": 0.21, "crouch_b": 0.04, "crouch_k": 0.42, "spine_fwd": 0.04, "arm_up": -0.06, "arm_fwd": 0.22, "elbow": 0.44, "flow": 0.90}, # vertical & braços mais junto ao corpo
+	"bryce":  {"stagger": 0.31, "crouch_b": 0.20, "crouch_k": 0.85, "spine_fwd": 0.22, "arm_up": 0.48,  "arm_fwd": 0.24, "elbow": 0.48, "flow": 1.35}, # agressivo, largo & ativo
+	"kate":   {"stagger": 0.27, "crouch_b": 0.36, "crouch_k": 0.98, "spine_fwd": 0.26, "arm_up": 0.28,  "arm_fwd": 0.28, "elbow": 0.66, "flow": 1.15}, # agachada, compacta & tubo baixo
+	"sophie": {"stagger": 0.25, "crouch_b": 0.12, "crouch_k": 0.68, "spine_fwd": 0.10, "arm_up": 0.42,  "arm_fwd": 0.20, "elbow": 0.36, "flow": 1.25}, # fluida, braços abertos & expressiva
+	"adam":   {"stagger": 0.35, "crouch_b": 0.30, "crouch_k": 0.90, "spine_fwd": 0.18, "arm_up": 0.22,  "arm_fwd": 0.22, "elbow": 0.52, "flow": 0.95}, # base larga & plantada (big-wave)
+}
 
 static var _base_lib: AnimationLibrary
 static var _scenes := {}
@@ -42,6 +51,8 @@ var head_meshes: Array[MeshInstance3D] = []
 var base_colors := {} # mat -> Color
 
 var model_scale := 1.0
+var foot_rest_y := 0.09
+var toe_rest_y := 0.025
 var last_tt := -1.0
 var cur_state := ""
 var first_person := 0
@@ -217,6 +228,16 @@ func _init(cid := "remy") -> void:
 	var hip_scale := maxf(hips_y, 0.3) / 0.97
 
 	_setup_surf_gear()
+
+	var lfi: int = B.get("mixamorig_LeftFoot", -1)
+	var lti: int = B.get("mixamorig_LeftToeBase", -1)
+	var lei: int = B.get("mixamorig_LeftToe_End", -1)
+	var fy_r := sk.get_bone_global_rest(lfi).origin.y * model_scale if lfi >= 0 else 0.088
+	var ty_r := sk.get_bone_global_rest(lti).origin.y * model_scale if lti >= 0 else 0.028
+	var ey_r := sk.get_bone_global_rest(lei).origin.y * model_scale if lei >= 0 else ty_r
+	var sole_base := (minf(ty_r, ey_r) - (0.015 if char_id == "adam" else 0.010)) if char_id != "kate" else 0.0
+	foot_rest_y = maxf(0.055, fy_r - sole_base)
+	toe_rest_y = maxf(0.016, ty_r - sole_base)
 
 	ap = AnimationPlayer.new()
 	pivot.add_child(ap)
@@ -426,27 +447,89 @@ func _rot_bone(bn: String, skel_axis: Vector3, angle: float) -> void:
 	var want_loc := pg.inverse() * Basis(skel_axis.normalized(), angle) * g
 	sk.set_bone_pose_rotation(bi, want_loc.get_rotation_quaternion())
 
-func apply_pose(base: Vector3, f: Vector3, nb: Vector3, upv: Vector3, ch: Vector3, G: float, tt: float, pad: float, push: float, air: float, carve: float, comp: float, crouch_in: float, wall_touch: float, claim: float, strk_k: float, wiping: bool) -> Array[Vector3]:
+## Aims a bone's vector toward child_bn along want_dir in skeleton space.
+func _aim_bone(bn: String, child_bn: String, want_dir: Vector3, weight := 1.0) -> void:
+	if weight <= 0.001 or not B.has(bn) or not B.has(child_bn): return
+	var bi: int = B[bn]; var ci: int = B[child_bn]
+	var p0: Vector3 = sk.get_bone_global_pose(bi).origin
+	var p1: Vector3 = sk.get_bone_global_pose(ci).origin
+	var cur_d := (p1 - p0)
+	if cur_d.length_squared() < 1e-6 or want_dir.length_squared() < 1e-6: return
+	cur_d = cur_d.normalized()
+	var wd := want_dir.normalized()
+	var dt := cur_d.dot(wd)
+	var q: Quaternion
+	if dt < -0.999:
+		var ax := cur_d.cross(Vector3.UP if absf(cur_d.y) < 0.9 else Vector3.RIGHT).normalized()
+		q = Quaternion(ax, PI * weight)
+	else:
+		q = Quaternion.IDENTITY.slerp(Quaternion(cur_d, wd), weight)
+	var pi := sk.get_bone_parent(bi)
+	var pg: Basis = sk.get_bone_global_pose(pi).basis if pi >= 0 else Basis.IDENTITY
+	var g: Basis = sk.get_bone_global_pose(bi).basis
+	var want_loc := pg.inverse() * Basis(q) * g
+	sk.set_bone_pose_rotation(bi, want_loc.get_rotation_quaternion())
+
+## Aims hand fingers toward want_fingers and twists forearm + wrist so palm faces want_palm in skeleton space.
+func _align_hand(sn: String, sg: float, want_fingers: Vector3, want_palm: Vector3) -> void:
+	var h_bn := "mixamorig_%sHand" % sn
+	var m_bn := "mixamorig_%sHandMiddle1" % sn
+	var t_bn := "mixamorig_%sHandThumb1" % sn
+	var p_bn := "mixamorig_%sHandPinky1" % sn
+	var f_bn := "mixamorig_%sForeArm" % sn
+	_aim_bone(h_bn, m_bn, want_fingers, 0.96)
+	sk.force_update_all_bone_transforms()
+	if not B.has(h_bn) or not B.has(m_bn) or not B.has(t_bn) or not B.has(p_bn): return
+	var p_h: Vector3 = sk.get_bone_global_pose(B[h_bn]).origin
+	var p_m: Vector3 = sk.get_bone_global_pose(B[m_bn]).origin
+	var p_t: Vector3 = sk.get_bone_global_pose(B[t_bn]).origin
+	var p_p: Vector3 = sk.get_bone_global_pose(B[p_bn]).origin
+	var f_v := (p_m - p_h).normalized()
+	var w_v := (p_t - p_p).normalized()
+	var cur_palm := (f_v.cross(w_v) * sg).normalized()
+	var cp := cur_palm - f_v * cur_palm.dot(f_v)
+	var wp := want_palm.normalized() - f_v * want_palm.normalized().dot(f_v)
+	if cp.length_squared() < 0.002 or wp.length_squared() < 0.002: return
+	var ang := cp.normalized().signed_angle_to(wp.normalized(), f_v)
+	if B.has(f_bn):
+		var fa_dir := (p_h - sk.get_bone_global_pose(B[f_bn]).origin).normalized()
+		_rot_bone(f_bn, fa_dir, ang * 0.48)
+		sk.force_update_all_bone_transforms()
+		p_h = sk.get_bone_global_pose(B[h_bn]).origin
+		p_m = sk.get_bone_global_pose(B[m_bn]).origin
+		p_t = sk.get_bone_global_pose(B[t_bn]).origin
+		p_p = sk.get_bone_global_pose(B[p_bn]).origin
+		f_v = (p_m - p_h).normalized()
+		cur_palm = (f_v.cross((p_t - p_p).normalized()) * sg).normalized()
+		cp = cur_palm - f_v * cur_palm.dot(f_v)
+		wp = want_palm.normalized() - f_v * want_palm.normalized().dot(f_v)
+		if cp.length_squared() > 0.002 and wp.length_squared() > 0.002:
+			ang = cp.normalized().signed_angle_to(wp.normalized(), f_v)
+		else:
+			ang = 0.0
+	_rot_bone(h_bn, f_v, ang)
+
+func apply_pose(base: Vector3, f: Vector3, nb: Vector3, upv: Vector3, ch: Vector3, G: float, tt: float, pad: float, push: float, air: float, carve: float, comp: float, crouch_in: float, wall_touch: float, claim: float, strk_k: float, wiping: bool, pad_ph := -1.0) -> Array[Vector3]:
 	var dt := 0.016 if last_tt < 0.0 else clampf(tt - last_tt, 0.0, 0.05)
 	last_tt = tt
+	var st: Dictionary = SURF_STYLES.get(char_id, SURF_STYLES.remy)
 
 	var want_st := "ride"
 	if wiping:
 		want_st = "wipe"
-	elif pad > 0.35 and push < 0.35:
-		want_st = "swim"
-	elif claim > 0.02:
+	elif claim > 0.02 and pad < 0.25:
 		want_st = "victory"
-	elif air > 0.35 or (pad > 0.05 and push >= 0.35):
+	elif air > 0.35 and pad < 0.25:
 		want_st = "air"
 	if want_st != cur_state:
 		cur_state = want_st
 		at.set("parameters/state/transition_request", cur_state)
 
-	if cur_state == "swim":
-		at.set("parameters/swim_spd/scale", lerpf(0.75, 2.35, strk_k))
-	elif cur_state == "ride":
-		var cb := clampf(crouch_in * 0.42 + comp * 0.30, 0.0, 0.58)
+	if cur_state == "ride":
+		var base_cb := float(st.crouch_b) + crouch_in * 0.45 * float(st.crouch_k) + comp * 0.32 * float(st.crouch_k)
+		var ride_cb := clampf(base_cb, 0.0, 0.72)
+		# Smooth deep pop-up crouch as surfer rises off the wax (pad <= 0.62)
+		var cb := lerpf(ride_cb, 0.92, clampf(pad * 1.35, 0.0, 1.0)) if pad <= 0.62 else 0.02
 		at.set("parameters/stance/blend_amount", cb)
 
 	at.advance(dt)
@@ -456,46 +539,155 @@ func apply_pose(base: Vector3, f: Vector3, nb: Vector3, upv: Vector3, ch: Vector
 	var stand_x := upv.cross(stand_z).normalized()
 	var stand_b := Basis(stand_x, upv, stand_z).orthonormalized()
 	var pad_x := nb.cross(f).normalized()
-	var pad_b := Basis(pad_x, nb, f).orthonormalized()
-	var use_pad := clampf(pad * (1.0 - push * 0.85), 0.0, 1.0)
+	# Belly-down (Z = -nb), head forward along board nose (Y = +f)
+	var pad_b := Basis(pad_x, f, -nb).orthonormalized()
+	var use_pad := smoothstep(0.55, 0.95, pad)
 	var p_basis := stand_b.slerp(pad_b, use_pad).orthonormalized()
-	var board_lift := nb * (0.045 * G)
-	var swim_sink := -nb * (0.48 * use_pad * G)
-	var stance_drop := -upv * (0.045 * (1.0 - use_pad) * G)
-	transform = Transform3D(p_basis * Basis.from_scale(Vector3.ONE * (model_scale * G)), base + board_lift + swim_sink + stance_drop)
+	var scaled_b := p_basis * Basis.from_scale(Vector3.ONE * (model_scale * G))
 
-	if not wiping and use_pad < 0.85:
+	if not wiping and pad > 0.62:
+		# Athletic prone surfboard freestyle crawl cleanly outside rails (legs flush near board tail)
+		var arch := lerpf(-0.24, -0.44, push)
+		_rot_bone("mixamorig_Spine", Vector3.RIGHT, arch * 0.35)
+		_rot_bone("mixamorig_Spine1", Vector3.RIGHT, arch * 0.35)
+		_rot_bone("mixamorig_Spine2", Vector3.RIGHT, arch * 0.30)
+		_rot_bone("mixamorig_Neck", Vector3.RIGHT, -0.26)
+		_rot_bone("mixamorig_Head", Vector3.RIGHT, -0.28)
+		_rot_bone("mixamorig_LeftLeg", Vector3.RIGHT, 0.10 * (1.0 - push * 0.4))
+		_rot_bone("mixamorig_RightLeg", Vector3.RIGHT, 0.10 * (1.0 - push * 0.4))
+		_rot_bone("mixamorig_LeftFoot", Vector3.RIGHT, 0.20)
+		_rot_bone("mixamorig_RightFoot", Vector3.RIGHT, 0.20)
+
+		var ph0 := pad_ph if pad_ph >= 0.0 else tt * 0.95
+		var torso_roll := sin(ph0 * TAU) * 0.18 * (1.0 - push)
+		_rot_bone("mixamorig_Spine1", Vector3.UP, torso_roll * 0.55)
+		_rot_bone("mixamorig_Spine2", Vector3.UP, torso_roll * 0.45)
+		sk.force_update_all_bone_transforms()
+
+		for side_i in 2:
+			var sn := "Left" if side_i == 0 else "Right"
+			var sg := 1.0 if side_i == 0 else -1.0
+			var u := fposmod(ph0 + (0.0 if side_i == 0 else 0.5), 1.0)
+			var u_arm: Vector3; var u_fore: Vector3; var u_hand: Vector3; var u_palm: Vector3
+			if u < 0.56:
+				# Freestyle underwater catch & deep pull strictly OUTSIDE board rails, palm kept facing water/down (+Z)
+				var k := u / 0.56
+				u_arm = Vector3(sg * (0.64 + 0.14 * sin(k * PI)), lerpf(0.84, -0.64, k), 0.22 + 0.54 * sin(k * PI))
+				u_fore = Vector3(sg * (0.62 + 0.08 * sin(k * PI)), lerpf(0.68, -0.90, k), lerpf(0.42, 0.26, k) + 0.60 * sin(k * PI))
+				u_hand = Vector3(u_fore.x * 0.92, u_fore.y - 0.16, u_fore.z + 0.22)
+				u_palm = Vector3(0.0, -0.35, 0.94)
+			else:
+				# High-elbow over-water freestyle recovery outside rails, palm rotated flat downward toward water
+				var k := (u - 0.56) / 0.44
+				var ks := smoothstep(0.0, 1.0, k)
+				u_arm = Vector3(sg * (0.66 + 0.20 * sin(k * PI)), lerpf(-0.64, 0.84, ks), -0.16 - 0.50 * sin(k * PI))
+				u_fore = Vector3(sg * (0.64 + 0.14 * sin(k * PI)), lerpf(-0.62, 0.88, ks), -0.06 - 0.22 * sin(k * PI))
+				u_hand = u_fore + Vector3(0.0, 0.12, 0.12)
+				u_palm = Vector3(0.0, 0.0, 1.0)
+			if push > 0.02:
+				var pk := clampf(push, 0.0, 1.0)
+				u_arm = u_arm.lerp(Vector3(sg * 0.56, -0.30, 0.70), pk)
+				u_fore = u_fore.lerp(Vector3(sg * -0.14, 0.18, 0.94), pk)
+				u_hand = u_hand.lerp(Vector3(sg * 0.12, 0.90, 0.08), pk)
+				u_palm = u_palm.lerp(Vector3(0.0, 0.0, 1.0), pk).normalized()
+			_aim_bone("mixamorig_%sArm" % sn, "mixamorig_%sForeArm" % sn, u_arm, 0.95)
+			sk.force_update_all_bone_transforms()
+			_aim_bone("mixamorig_%sForeArm" % sn, "mixamorig_%sHand" % sn, u_fore, 0.95)
+			sk.force_update_all_bone_transforms()
+			_align_hand(sn, sg, u_hand, u_palm)
+
+		if first_person == 1 and B.has("mixamorig_Head"):
+			sk.set_bone_pose_scale(B["mixamorig_Head"], Vector3.ONE * 0.001)
+		sk.force_update_all_bone_transforms()
+		var pad_off := nb * (0.145 * G) - f * (0.94 * G)
+		transform = Transform3D(scaled_b, base + pad_off)
+
+	elif not wiping:
 		var w := 1.0 - use_pad
+		var fl_w := float(st.flow)
 		var front_left := stand_x.dot(f) > 0.0
 		var fl := 1.0 if front_left else -1.0
 		var front_side := "Left" if front_left else "Right"
 		var back_side := "Right" if front_left else "Left"
-		var stagger := 0.24 * w * (1.0 - 0.35 * claim)
+		var stagger := float(st.stagger) * w * (1.0 - 0.35 * claim)
+		var breathe := sin(tt * 2.1 * fl_w) * 0.05 + cos(tt * 3.4 * fl_w) * 0.025
+		var knee_flex := (0.10 + clampf(crouch_in * 0.28 + comp * 0.26, 0.0, 0.42)) * w * (1.0 - 0.7 * claim)
+
+		# Stance width & active knee-ankle flexion
 		_rot_bone("mixamorig_%sUpLeg" % front_side, Vector3.BACK, fl * stagger)
 		_rot_bone("mixamorig_%sLeg" % front_side, Vector3.BACK, -fl * stagger * 0.55)
 		_rot_bone("mixamorig_%sUpLeg" % back_side, Vector3.BACK, -fl * stagger * 1.15)
 		_rot_bone("mixamorig_%sLeg" % back_side, Vector3.BACK, fl * stagger * 0.60)
-		var dk := clampf(crouch_in * 0.22 + maxf(-carve, 0.0) * 0.20, 0.0, 0.36) * w * (1.0 - claim)
-		_rot_bone("mixamorig_%sUpLeg" % back_side, Vector3.RIGHT, dk)
-		var torso_turn := (fl * (0.16 + 0.18 * carve)) * w * (1.0 - claim)
-		_rot_bone("mixamorig_Spine1", Vector3.UP, torso_turn * 0.55)
-		_rot_bone("mixamorig_Spine2", Vector3.UP, torso_turn * 0.45)
-		_rot_bone("mixamorig_Spine2", Vector3.RIGHT, (0.12 * crouch_in - 0.08 * carve) * w * (1.0 - claim))
-		_rot_bone("mixamorig_Neck", Vector3.UP, (fl * 0.24 + 0.12 * carve) * w * (1.0 - claim * 0.6))
-		_rot_bone("mixamorig_Head", Vector3.UP, (fl * 0.28 + 0.14 * carve) * w * (1.0 - claim * 0.6))
+		var dk := clampf(crouch_in * 0.24 + maxf(-carve, 0.0) * 0.22, 0.0, 0.38) * w * (1.0 - claim)
+		_rot_bone("mixamorig_%sUpLeg" % back_side, Vector3.RIGHT, dk + knee_flex * 0.35)
+		_rot_bone("mixamorig_%sLeg" % back_side, Vector3.RIGHT, knee_flex * 0.65)
+		_rot_bone("mixamorig_%sUpLeg" % front_side, Vector3.RIGHT, -knee_flex * 0.45)
+		_rot_bone("mixamorig_%sLeg" % front_side, Vector3.RIGHT, knee_flex * 0.80)
+
+		# Fluid hip / spine counter-twist & dynamic lean per character style
+		var torso_turn := (fl * (0.18 + 0.26 * carve) + 0.16 * sin(tt * 1.85 * fl_w)) * w * (1.0 - claim)
+		_rot_bone("mixamorig_Hips", Vector3.UP, -torso_turn * 0.22)
+		_rot_bone("mixamorig_Spine", Vector3.UP, torso_turn * 0.30)
+		_rot_bone("mixamorig_Spine1", Vector3.UP, torso_turn * 0.48)
+		_rot_bone("mixamorig_Spine2", Vector3.UP, torso_turn * 0.46)
+		var fwd_lean := (float(st.spine_fwd) + 0.14 * crouch_in - 0.10 * carve + breathe) * w * (1.0 - claim)
+		_rot_bone("mixamorig_Spine1", Vector3.RIGHT, fwd_lean * 0.45)
+		_rot_bone("mixamorig_Spine2", Vector3.RIGHT, fwd_lean * 0.55)
+		_rot_bone("mixamorig_Neck", Vector3.UP, (fl * 0.24 + 0.14 * carve) * w * (1.0 - claim * 0.6))
+		_rot_bone("mixamorig_Head", Vector3.UP, (fl * 0.28 + 0.16 * carve) * w * (1.0 - claim * 0.6))
+
 		if cur_state == "ride":
-			var lift_f := (0.76 + 0.18 * maxf(carve, 0.0)) * w
-			var lift_b := (0.74 + 0.20 * maxf(-carve, 0.0) + crouch_in * 0.18) * w
+			var a_up := float(st.arm_up)
+			var a_fw := float(st.arm_fwd)
+			var el_b := float(st.elbow)
+			var groove_f := sin(tt * 1.9 * fl_w) * 0.14 + cos(tt * 3.1 * fl_w) * 0.06
+			var groove_b := cos(tt * 1.75 * fl_w) * 0.16 + sin(tt * 2.8 * fl_w) * 0.06
+			var lift_f := (a_up + 0.24 * maxf(carve, 0.0) + groove_f * 0.45) * w
+			var lift_b := (a_up * 0.92 + 0.24 * maxf(-carve, 0.0) + crouch_in * 0.16 + groove_b * 0.45) * w
 			_rot_bone("mixamorig_%sArm" % front_side, Vector3.BACK, fl * lift_f)
-			_rot_bone("mixamorig_%sArm" % front_side, Vector3.UP, -fl * (0.34 + 0.14 * sin(tt * 1.4)))
-			_rot_bone("mixamorig_%sArm" % back_side, Vector3.BACK, -fl * lerpf(lift_b, 0.22, wall_touch))
-			_rot_bone("mixamorig_%sArm" % back_side, Vector3.UP, fl * lerpf(0.16 + 0.14 * cos(tt * 1.3), -0.45, wall_touch))
+			_rot_bone("mixamorig_%sArm" % front_side, Vector3.UP, -fl * (a_fw + 0.16 * carve + groove_f))
+			_rot_bone("mixamorig_%sForeArm" % front_side, Vector3.UP, -fl * (el_b + 0.16 * sin(tt * 2.4 * fl_w)))
+			_rot_bone("mixamorig_%sArm" % back_side, Vector3.BACK, -fl * lerpf(lift_b, -0.18, wall_touch))
+			_rot_bone("mixamorig_%sArm" % back_side, Vector3.UP, fl * lerpf(a_fw * 0.7 + groove_b, -0.45, wall_touch))
+			_rot_bone("mixamorig_%sForeArm" % back_side, Vector3.UP, fl * lerpf(el_b * 0.85 + 0.14 * cos(tt * 2.1 * fl_w), 0.16, wall_touch))
+			# Align surfer forearms & wrists so palms face downward/relaxed toward the wave (never stiff sideways claw)
+			sk.force_update_all_bone_transforms()
+			for hpair in [[front_side, 1.0 if front_left else -1.0, Vector3(0.0, -0.16, 0.08), Vector3(0.0, -0.92, 0.38)],
+					[back_side, -1.0 if front_left else 1.0, Vector3(0.0, -0.16 - 0.14 * wall_touch, 0.06), Vector3(0.0, -0.90, 0.42)]]:
+				var hsn: String = hpair[0]; var hsg: float = float(hpair[1]); var h_bias: Vector3 = hpair[2]; var h_palm: Vector3 = hpair[3]
+				var fi_b: int = B.get("mixamorig_%sForeArm" % hsn, -1)
+				var hi_b: int = B.get("mixamorig_%sHand" % hsn, -1)
+				if fi_b >= 0 and hi_b >= 0:
+					var f_dir := (sk.get_bone_global_pose(hi_b).origin - sk.get_bone_global_pose(fi_b).origin).normalized()
+					_align_hand(hsn, hsg, (f_dir + h_bias).normalized(), h_palm)
+
 		if first_person == 1 and B.has("mixamorig_Head"):
 			sk.set_bone_pose_scale(B["mixamorig_Head"], Vector3.ONE * 0.001)
 		sk.force_update_all_bone_transforms()
-	elif first_person == 1 and B.has("mixamorig_Head"):
-		sk.set_bone_pose_scale(B["mixamorig_Head"], Vector3.ONE * 0.001)
+
+		# Exact per-frame sole grounding in standing orientation: keep the lowest sole flush ON TOP of the 0.07*G surfboard deck
+		var stand_sb := stand_b * Basis.from_scale(Vector3.ONE * (model_scale * G))
+		var min_sole_nb := 999.0
+		for sp_pair in [
+			[B.get("mixamorig_LeftFoot", -1), foot_rest_y],
+			[B.get("mixamorig_RightFoot", -1), foot_rest_y],
+			[B.get("mixamorig_LeftToeBase", -1), toe_rest_y],
+			[B.get("mixamorig_RightToeBase", -1), toe_rest_y],
+		]:
+			var bi: int = sp_pair[0]; var sh: float = float(sp_pair[1])
+			if bi < 0: continue
+			var rel_w: Vector3 = stand_sb * sk.get_bone_global_pose(bi).origin
+			min_sole_nb = minf(min_sole_nb, rel_w.dot(nb) - sh * G)
+		if min_sole_nb > 100.0: min_sole_nb = 0.0
+		min_sole_nb = clampf(min_sole_nb, -0.14 * G, 0.25 * G)
+		var deck_lift := nb * (0.074 * G - min_sole_nb)
+		var stand_off := deck_lift.lerp(nb * (0.145 * G) - f * (0.94 * G), use_pad)
+		transform = Transform3D(scaled_b, base + stand_off)
+	else:
+		if first_person == 1 and B.has("mixamorig_Head"):
+			sk.set_bone_pose_scale(B["mixamorig_Head"], Vector3.ONE * 0.001)
 		sk.force_update_all_bone_transforms()
+		transform = Transform3D(scaled_b, base + nb * (0.074 * G))
 
 	var lh_i: int = B.get("mixamorig_LeftHand", -1)
 	var rh_i: int = B.get("mixamorig_RightHand", -1)

@@ -157,7 +157,7 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 		f = (f * cos(spin) + sd * sin(spin)).normalized(); sd = n.cross(f).normalized()
 	var nb := n.lerp(Vector3.UP, 0.45 + 0.4 * pad).normalized().rotated(f, -lean * 0.32).normalized()
 	f = (f - nb * f.dot(nb)).normalized(); sd = nb.cross(f).normalized()
-	var B := Vector3(X0, Wave.h(X0, Z0) + lift, Z0) + n * 0.12
+	var B := Vector3(X0, Wave.h(X0, Z0) + lift, Z0) + n * 0.165
 	base = B; fwd = f; side = sd; up = nb
 	board.transform = Transform3D(Basis(sd, nb, f) * Basis.from_scale(Vector3.ONE * G), B)
 	var upv := (nb * 0.6 + Vector3.UP).normalized(); var ch := upv.cross(f).normalized()
@@ -184,7 +184,7 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 	if mixamo:
 		var wall_k := clampf(maxf(1.0 if tube else 0.0, float(mv.get("stall", 0.0))) * (1.0 - claim), 0.0, 1.0)
 		wall_touch = wall_k
-		var hands: Array[Vector3] = mixamo.apply_pose(B, f, nb, upv, ch, G, tt, pad, push, lift, carve, comp, c, wall_k, claim, float(mv.get("strk_k", 0.0)), bool(mv.get("wipe", false)))
+		var hands: Array[Vector3] = mixamo.apply_pose(B, f, nb, upv, ch, G, tt, pad, push, lift, carve, comp, c, wall_k, claim, float(mv.get("strk_k", 0.0)), bool(mv.get("wipe", false)), float(mv.get("pad_ph", tt * 0.95)))
 		pad_hands[0] = hands[0]; pad_hands[1] = hands[1]
 		var fl_h := (ch.cross(upv).dot(f)) >= 0.0
 		drag_hand = hands[1] if fl_h else hands[0]
