@@ -156,9 +156,17 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 	elif ch.dot(cam_pos - B) < 0.0:
 		ch = -ch
 	var at := func(o: Vector3, a: float, b: float, c: float) -> Vector3: return o + f * a * G + upv * b * G + ch * c * G
-	# body language: compression in hard turns, weight shifts, arms that follow the line and balance
+	# body language: compression in hard turns, pumping hops when accelerating, weight shifts, natural bent elbows & victory claim
 	var comp: float = mv.get("comp", 0.0); var carve: float = mv.get("carve", 0.0)
-	var c := clampf(cr + 0.35 * comp + 0.07 * sin(tt * 1.7), 0.0, 1.0)
+	var pump_c: float = float(mv.get("pump_c", 0.0)); var pump_pitch: float = float(mv.get("pump_pitch", 0.0))
+	var claim: float = clampf(float(mv.get("claim", 0.0)), 0.0, 1.0)
+	if pump_pitch != 0.0:
+		nb = nb.rotated(sd, pump_pitch).normalized()
+		f = (f - nb * f.dot(nb)).normalized(); sd = nb.cross(f).normalized()
+		up = nb; fwd = f; side = sd
+		board.transform = Transform3D(Basis(sd, nb, f) * Basis.from_scale(Vector3.ONE * G), B)
+		upv = (nb * 0.6 + Vector3.UP).normalized()
+	var c := clampf(lerpf(cr + 0.35 * comp + pump_c + 0.07 * sin(tt * 1.7), 0.10, claim), 0.0, 1.0)
 	var bob := sin(tt * 7.0) * 0.015; var B2 := B + nb * 0.1 * G
 	var hx := -0.05 + 0.09 * carve; var hh := 0.98 - 0.42 * c + bob
 	var J := {}
@@ -166,17 +174,16 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 	J.Kf = at.call(B2, 0.3 + 0.05 * c, 0.5 - 0.22 * c, 0.22 + 0.2 * c)
 	J.Kb = at.call(B2, -0.18 + 0.1 * c, 0.46 - 0.22 * c, 0.18 + 0.16 * c)
 	J.Hm = at.call(B2, hx, hh, -0.08 - 0.05 * c); J.Hb = at.call(J.Hm, -0.12, 0, 0); J.Hf = at.call(J.Hm, 0.12, 0, 0)
-	J.Sm = at.call(J.Hm, 0.04 + 0.1 * carve, 0.6 - 0.12 * c, 0.18 + 0.28 * c + 0.12 * absf(carve) + lean * 0.08)
-	var rot := 0.3 * carve; var sh := (f * cos(rot) + ch * sin(rot)) * 0.17 * G
+	J.Sm = at.call(J.Hm, 0.04 + 0.1 * carve * (1.0 - claim), 0.60 - 0.12 * c + 0.05 * claim, 0.18 + 0.28 * c + 0.12 * absf(carve) + lean * 0.08 * (1.0 - claim))
+	var rot := 0.3 * carve * (1.0 - claim); var sh := (f * cos(rot) + ch * sin(rot)) * 0.17 * G
 	J.Sf = J.Sm + sh; J.Sb = J.Sm - sh
-	J.Nk = at.call(J.Sm, 0.04, 0.12, 0.04); J.Hd = at.call(J.Sm, 0.1, 0.29, 0.08)
+	J.Nk = at.call(J.Sm, 0.04, 0.12, 0.04); J.Hd = at.call(J.Sm, 0.10, 0.29, 0.08)
 	var wd := maxf(carve, 0.0); var wu := maxf(-carve, 0.0); var wg := 1.0 - maxf(wd, wu)
-	var nf := Vector3(sin(tt * 0.9) * 0.08, sin(tt * 1.3 + 1.0) * 0.08, sin(tt * 0.7 + 2.0) * 0.06)
-	var nr := Vector3(sin(tt * 0.8 + 3.0) * 0.08, sin(tt * 1.1 + 2.0) * 0.09, sin(tt * 0.6 + 1.0) * 0.07)
-	# front hand: points down the line when gliding, leads the turn going down, reaches low in a bottom turn
-	J.Wf = at.call(J.Sf, 0.5 * wg + 0.64 * wd + 0.32 * wu + nf.x, -0.38 * wg - 0.12 * wd - 0.55 * wu + nf.y, 0.28 * wg + 0.12 * wd - 0.12 * wu + nf.z)
-	J.Ef = J.Sf.lerp(J.Wf, 0.5) + ch * 0.08 * G - upv * 0.1 * G
-	var sw := 0.0
+	var nf := Vector3(sin(tt * 0.9) * 0.05, sin(tt * 1.3 + 1.0) * 0.05, sin(tt * 0.7 + 2.0) * 0.04)
+	var nr := Vector3(sin(tt * 0.8 + 3.0) * 0.05, sin(tt * 1.1 + 2.0) * 0.06, sin(tt * 0.6 + 1.0) * 0.04)
+	# front hand: relaxed bent elbow (~110 deg) leading down the line or reaching low in turns
+	J.Wf = at.call(J.Sf, 0.28 * wg + 0.38 * wd + 0.22 * wu + nf.x, -0.22 * wg - 0.06 * wd - 0.32 * wu + nf.y, 0.18 * wg + 0.10 * wd - 0.05 * wu + nf.z)
+	J.Ef = J.Sf.lerp(J.Wf, 0.48) + ch * 0.11 * G - upv * 0.13 * G - f * 0.04 * G
 	if kick > 0.0:
 		if alt == 1:
 			# a side kick with the front leg, arms out for balance
@@ -185,14 +192,21 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 		else:
 			# a swinging slap with the front arm
 			J.Ef = J.Ef.lerp(at.call(J.Sf, 0.2, 0.25, 0.45), kick); J.Wf = J.Wf.lerp(at.call(J.Sf, 0.35, 0.1, 0.95), kick)
-	# back hand: relaxed behind when gliding, raised for balance in turns, or dragging the wall when stalling / inside the tube
-	var free_wb: Vector3 = at.call(J.Sb, -0.42 * wg - 0.3 * wd - 0.5 * wu + nr.x, -0.42 * wg + 0.22 * wd + 0.38 * wu + nr.y, 0.32 * wg + 0.5 * wd + 0.2 * wu + nr.z)
-	var free_eb: Vector3 = J.Sb.lerp(free_wb, 0.5) + ch * 0.1 * G - upv * 0.08 * G
+	# back hand: relaxed behind with bent elbow, raised for balance in turns, or dragging the wall in barrels
+	var free_wb: Vector3 = at.call(J.Sb, -0.26 * wg - 0.20 * wd - 0.34 * wu + nr.x, -0.22 * wg + 0.12 * wd + 0.20 * wu + nr.y, 0.20 * wg + 0.28 * wd + 0.14 * wu + nr.z)
+	var free_eb: Vector3 = J.Sb.lerp(free_wb, 0.48) + ch * 0.11 * G - upv * 0.11 * G + f * 0.03 * G
 	var wall_eb: Vector3 = at.call(J.Sb, -0.08, -0.22, 0.05) - n * 0.3 * G
 	var wall_wb: Vector3 = at.call(J.Sb, -0.2, -0.55, 0.05) - n * 0.75 * G
-	wall_touch = clampf(maxf(1.0 if tube else 0.0, float(mv.get("stall", 0.0))), 0.0, 1.0)
+	wall_touch = clampf(maxf(1.0 if tube else 0.0, float(mv.get("stall", 0.0))) * (1.0 - claim), 0.0, 1.0)
 	J.Eb = free_eb.lerp(wall_eb, wall_touch)
 	J.Wb = free_wb.lerp(wall_wb, wall_touch)
+	if claim > 0.01:
+		var cl_wf: Vector3 = at.call(J.Sf, 0.12, 0.36 + 0.04 * sin(tt * 9.0), 0.16)
+		var cl_ef: Vector3 = at.call(J.Sf, 0.06, 0.16, 0.22) - f * 0.03 * G
+		var cl_wb: Vector3 = at.call(J.Sb, -0.18, -0.18, 0.18)
+		var cl_eb: Vector3 = at.call(J.Sb, -0.10, -0.08, 0.24)
+		J.Wf = J.Wf.lerp(cl_wf, claim); J.Ef = J.Ef.lerp(cl_ef, claim)
+		J.Wb = J.Wb.lerp(cl_wb, claim); J.Eb = J.Eb.lerp(cl_eb, claim)
 	drag_hand = J.Wb
 	pad_in_water[0] = false; pad_in_water[1] = false
 	if pad > 0.0:
@@ -232,7 +246,7 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 			K.Eb = K.Sb.lerp(K.Wb, 0.5) + sd * 0.12 * G; K.Ef = K.Sf.lerp(K.Wf, 0.5) - sd * 0.12 * G
 		for k in J: J[k] = J[k].lerp(K[k], pad)
 	if human:
-		human.apply(J, f, upv, ch, G, pad, nb, tt, lift)
+		human.apply(J, f, upv, ch, G, pad, nb, tt, lift, claim)
 		return
 	var R := 0.075 * G
 	_limb("shB", J.Fb, J.Kb, R * 0.95); _limb("shF", J.Ff, J.Kf, R * 0.95); _limb("thB", J.Kb, J.Hb, R * 1.25); _limb("thF", J.Kf, J.Hf, R * 1.25)

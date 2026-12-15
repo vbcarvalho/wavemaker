@@ -18,6 +18,7 @@ const NAMES := {"surfista": "outros surfistas", "orca": "orcas", "tubarao": "tub
 const AIR_ZONE := 70.0
 const AIR_SPD := 175.0
 const HEAT_WAVES := 3
+const SAIDA_DUR := 1.85
 const ROUNDS := ["Ronda 1", "Ronda 2", "Meias-finais", "Final"]
 static var base_face := 232.0
 
@@ -142,6 +143,7 @@ var kb_hint := false
 var spot := "pipeline"
 var game_mode := "tour"  # "tour" (Modo Circuito Puro: 100% surf) or "arcade" (Modo Arcade: tubarões, orcas e golpes)
 var cam_pref := "auto"
+var haptic_on := true
 var profile := {"name": "Tu", "style": 0, "jersey": 0, "board": 0, "hair": 1}
 var save_records := true
 var rec_best := 0.0
@@ -204,6 +206,7 @@ func _load_records() -> void:
 		if not (game_mode in ["tour", "arcade"]): game_mode = "tour"
 		cam_pref = str(cf.get_value("player", "cam", "auto"))
 		if not (cam_pref in ["auto", "pov"]): cam_pref = "auto"
+		haptic_on = bool(cf.get_value("player", "haptic", true))
 		profile.name = str(cf.get_value("player", "name", "Tu")).substr(0, 16)
 		profile.style = clampi(int(cf.get_value("player", "style", 0)), 0, STYLES.size() - 1)
 		profile.jersey = clampi(int(cf.get_value("player", "jersey", 0)), 0, JERSEYS.size() - 1)
@@ -225,6 +228,7 @@ func _save_records() -> void:
 	cf.set_value("player", "spot", spot)
 	cf.set_value("player", "mode", game_mode)
 	cf.set_value("player", "cam", cam_pref)
+	cf.set_value("player", "haptic", haptic_on)
 	cf.set_value("player", "name", player_name())
 	cf.set_value("player", "style", int(profile.style))
 	cf.set_value("player", "jersey", int(profile.jersey))
@@ -244,7 +248,7 @@ func new_game() -> void:
 	s = {"x": 102.0, "tx": 102.0, "vx": 0.0, "accs": 0.0, "spd": cr + 10.0, "cruise": cr, "fr": 0.35, "agi": 430.0, "pump": float(cfg.pump),
 		"inv": 0.0, "air": 0.0, "airD": 0.8, "airCd": 0.0, "airM": 1.0, "airOk": true, "air360": false, "tubeM": float(cfg.get("tube_m", 1.0)),
 		"ang": 0.0, "esc": 0.0, "scd": 0.0, "sk": 0.0, "alt": 0, "wipe_t": 0.0, "wipe_d": 1.9, "wipe_k": "", "pop_t": 0.0,
-		"stall": 0.0, "pocket_t": 0.0, "brake": false, "drive": false, "floater": false}
+		"stall": 0.0, "pocket_t": 0.0, "brake": false, "drive": false, "floater": false, "saida_k": ""}
 	texts = []; log = []; taken = []
 	d = {"ten": 40.0, "int": 0.6, "curl": float(cfg.curl), "tick": 0.0, "w": {"hits": 0, "near": 0, "air": 0}, "state": "flow", "flow_t": 0.0, "rest": 0.0,
 		"focus": {}, "pool": (["surfista"] if pure_surf() else ["surfista", "tubarao"]), "last": "", "quiet": 0}
@@ -298,7 +302,7 @@ func start_forming() -> void:
 	hk = 0.3; lipk = 0.0; brkk = 0.0; ph = "forma"; ph_t = 0.0; catch_v = 0.0
 	var big_w := Game.base_face > 300.0
 	s.x = C + (26.0 if big_w else 75.0); s.tx = s.x; s.vx = 0.0; s.spd = 150.0; s.air = 0.0; s.wipe_t = 0.0; s.pop_t = 0.0
-	s.stall = 0.0; s.pocket_t = 0.0; s.brake = false; s.drive = false; s.floater = false; gap = 240.0
+	s.stall = 0.0; s.pocket_t = 0.0; s.brake = false; s.drive = false; s.floater = false; s.saida_k = ""; gap = 240.0
 	vdir = 0; turn_min_x = s.x; turn_max_x = s.x; turn_spd = s.spd; last_ext_x = s.x; crest_t = 0.0; floater_armed = false
 	drop_armed = big_w
 	ob.clear(); pods.clear()
@@ -614,6 +618,18 @@ const UPG := [
 	{"id": "quilhas", "n": "Quilhas grandes", "g": "Cada pump rende 40% mais", "c": "Aéreos mais difíceis", "f": "tubarao"},
 	{"id": "cera", "n": "Cera nova", "g": "Tubos valem mais para os juízes", "c": "A onda quebra 8% mais depressa", "f": "orca"}]
 
+func start_saida() -> void:
+	ob.clear(); pods.clear()
+	if tube:
+		_tube_exit(true); tube = false
+	s.stall = 0.0; s.pocket_t = 0.0; s.brake = false; s.drive = false; s.floater = false
+	crest_t = 0.0; floater_armed = false; s.air = 0.0; gap = maxf(gap, 95.0)
+	var ek := "crest" if float(s.x) < C + Game.base_face * 0.48 else "channel"
+	s.saida_k = ek
+	ph = "saida"; ph_t = 0.0; s.inv = 4.0
+	events.append({"e": "saida", "kind": ek})
+	announce("Onda completa!", "kick-out por cima da crista!" if ek == "crest" else "saída limpa para o canal!", 1.85, Color("#7ff0dd"))
+
 ## called when the ride ends: judge it, rivals ride theirs
 func end_wave() -> void:
 	pause = true
@@ -691,7 +707,12 @@ func update(dt: float) -> void:
 	if ph == "forma": _forma(dt); return
 	chain_t = maxf(0.0, chain_t - dt)
 	ph_t += dt
-	hk = minf(1.0, hk + dt * 0.6); lipk = minf(1.0, lipk + dt * 0.45); brkk = minf(1.0, brkk + dt * 0.35)
+	if ph == "saida":
+		hk = maxf(0.56, hk - dt * 0.24)
+		lipk = maxf(0.0, lipk - dt * 1.6)
+		brkk = maxf(0.0, brkk - dt * 0.90)
+	else:
+		hk = minf(1.0, hk + dt * 0.6); lipk = minf(1.0, lipk + dt * 0.45); brkk = minf(1.0, brkk + dt * 0.35)
 	var big_w := Game.base_face > 300.0
 	var drop_dur := 1.05 if big_w else 2.2
 	if ph == "drop" and ph_t < 0.45: s.tx = s.x; s.vx = 0.0
@@ -719,20 +740,29 @@ func update(dt: float) -> void:
 			s.pop_t = 0.65; events.append({"e": "remount"})
 	elif s.get("pop_t", 0.0) > 0.0:
 		s.pop_t = maxf(0.0, s.pop_t - dt)
+	elif ph == "saida":
+		if str(s.get("saida_k", "channel")) == "crest":
+			s.tx = C - 96.0
+		else:
+			s.tx = maxf(T + 38.0, C + Game.base_face * 1.24)
 	elif ph == "ride" and grav > 0.0 and s.air <= 0.0 and not tube:
 		var slope_f := clampf(1.0 - (float(s.x) - C) / (Game.base_face * 0.92), 0.0, 1.0)
 		if float(s.tx) >= float(s.x) - 18.0:
 			s.tx = minf(T + 10.0, float(s.tx) + grav * (0.36 + 0.64 * slope_f) * dt)
-	s.tx = clampf(s.tx, C + 10.0, T + 20.0)
+	if ph != "saida":
+		s.tx = clampf(s.tx, C + 10.0, T + 20.0)
 	var w: float = 6.5 + s.agi / 110.0
 	var acc: float = (s.tx - s.x) * w * w - 2.0 * 0.9 * w * s.vx
 	s.vx = clampf(s.vx + acc * dt, -s.agi * 1.25 * climb_k, s.agi * 1.25)
 	var px: float = s.x
 	s.x += s.vx * dt; s.accs += (acc - s.accs) * minf(1.0, dt * 7.0)
-	if s.x < C + 10.0: s.x = C + 10.0; s.vx = maxf(0.0, s.vx)
+	if ph != "saida":
+		if s.x < C + 10.0: s.x = C + 10.0; s.vx = maxf(0.0, s.vx)
+	else:
+		s.x = clampf(s.x, C - 105.0, C + Game.base_face * 1.32)
 	var dx: float = s.x - px
-	if s.air <= 0.0: s.spd += dx * s.pump if dx > 0.0 else dx * (0.52 if big_w else 0.45)
-	if s.x > T: s.spd -= (s.x - T) * 0.8 * dt
+	if s.air <= 0.0 and ph != "saida": s.spd += dx * s.pump if dx > 0.0 else dx * (0.52 if big_w else 0.45)
+	if s.x > T and ph != "saida": s.spd -= (s.x - T) * 0.8 * dt
 	var curl_spd: float = (100.0 + 30.0 * d.int) * d.curl * (0.9 + 0.1 * size)
 	# pocket stall: holding a high line on the wall (or explicit braking) drags the inside hand to pull into the tube
 	var stall_delay := 0.95 if s.x <= C + 42.0 else 0.42
@@ -745,7 +775,9 @@ func update(dt: float) -> void:
 		want_stall = 1.0 if s.brake else (clampf((C + 95.0 - s.x) / 45.0, 0.0, 1.0) if s.pocket_t > stall_delay else 0.0)
 	s.stall += (want_stall - s.stall) * minf(1.0, dt * (4.0 if want_stall > s.stall else 7.0))
 	var braking: bool = s.brake; s.brake = false; s.drive = false
-	if s.stall > 0.05:
+	if ph == "saida":
+		s.spd = maxf(54.0, s.spd - 74.0 * dt)
+	elif s.stall > 0.05:
 		var stall_spd := maxf(65.0, (curl_spd - 16.0) if gap < 82.0 else (curl_spd - (105.0 if braking else 88.0)))
 		if stall_spd < s.spd: s.spd += (stall_spd - s.spd) * s.stall * (4.5 if braking else 3.6) * dt
 		else: s.spd += (s.cruise - s.spd) * s.fr * dt
@@ -753,7 +785,7 @@ func update(dt: float) -> void:
 		s.spd += (s.cruise - s.spd) * s.fr * dt
 	s.esc = maxf(0.0, s.esc - dt)
 	if s.esc > 0.0: s.spd = maxf(s.spd, s.cruise + 50.0)
-	s.spd = clampf(s.spd, 65.0 if s.stall > 0.05 else 90.0, max_spd)
+	s.spd = clampf(s.spd, 54.0 if ph == "saida" else (65.0 if s.stall > 0.05 else 90.0), max_spd)
 	s.ang += (atan2(dx / maxf(dt, 0.001), s.spd) * 0.8 - s.ang) * minf(1.0, dt * 10.0)
 	s.inv = maxf(0.0, s.inv - dt); s.airCd -= dt; s.scd = maxf(0.0, s.scd - dt); s.sk = maxf(0.0, s.sk - dt)
 	if s.air > 0.0:
@@ -805,14 +837,15 @@ func update(dt: float) -> void:
 			vdir = nd
 	else:
 		s.floater = false; crest_t = 0.0; floater_armed = false
-	# the curl chases you
+	# the curl chases you (or dissipates during clean wave exit)
 	if ph == "drop": gap = 220.0
+	elif ph == "saida": gap = minf(260.0, gap + 70.0 * dt)
 	elif perfect_t > 0.0: perfect_t -= dt; gap += (62.0 - gap) * minf(1.0, dt * 1.1)
 	else: gap = minf(260.0, gap + (s.spd - curl_spd) * dt)
-	if gap < 20.0:
+	if ph == "ride" and gap < 20.0:
 		if s.inv <= 0.0: wipe("a espuma apanhou-te", "maquina")
 		gap = 180.0
-	var in_tube: bool = gap < 85.0 and s.x < C + 110.0 and s.wipe_t <= 0.0
+	var in_tube: bool = ph == "ride" and gap < 85.0 and s.x < C + 110.0 and s.wipe_t <= 0.0
 	if in_tube and not tube:
 		d.w.near += 1; tot.near += 1; txt(s.x + 20, SY - 34, "no tubo!", Color("#7ff0dd"))
 		events.append({"e": "tube_in"})
@@ -868,7 +901,8 @@ func update(dt: float) -> void:
 			events.append({"e": "pod"})
 	pods = pods.filter(func(p): return p.y < LH + 60.0 and not p.get("dead", false))
 	if ph == "ride" and wt >= WAVE - 2.5 and wt - dt < WAVE - 2.5: say("A onda vai fechar", "aguenta até ao fim", 2.0)
-	if ph == "ride" and wt >= WAVE and s.wipe_t <= 0.0: ob.clear(); end_wave()
+	if ph == "ride" and wt >= WAVE and s.wipe_t <= 0.0: start_saida()
+	if ph == "saida" and ph_t >= SAIDA_DUR: end_wave()
 
 func _forma(dt: float) -> void:
 	ph_t += dt

@@ -259,6 +259,8 @@ func on_event(e: Dictionary) -> void:
 			play("wipe", -1.5, 0.92 if e.get("k", "") == "maquina" else 1.0)
 		"pod":
 			play("mission", -6.0, 1.25, true)
+		"saida":
+			play("takeoff", -4.5, 1.14, true)
 		"mission":
 			play("mission", -2.5, 1.0, true)
 

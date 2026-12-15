@@ -71,7 +71,7 @@ void fragment() {
 		if (abs(bxy.x) < 0.24) {
 			float hem_y = 0.585 + 0.018 * clamp(abs(bxy.x) / 0.16, 0.0, 1.0);
 			float leg_m = smoothstep(hem_y - 0.006, hem_y + 0.006, bxy.y) * (1.0 - smoothstep(1.030, 1.044, bxy.y));
-			float tex_m = neutral_dark * step(0.82, bxy.y) * step(bxy.y, 1.08);
+			float tex_m = neutral_dark * step(0.82, bxy.y) * (1.0 - smoothstep(1.030, 1.044, bxy.y));
 			mask = max(leg_m, tex_m);
 			float skin_lum = dot(alb.rgb, vec3(0.33, 0.45, 0.22));
 			shade = neutral_dark > 0.4 ? clamp(0.75 + alb.g * 1.30, 0.72, 1.14) : clamp(0.70 + skin_lum * 0.60, 0.74, 1.12);
@@ -83,17 +83,34 @@ void fragment() {
 	}
 
 	vec3 cloth = mix(swim_col, trim_col, clamp(trim, 0.0, 1.0)) * shade;
-	vec3 base_c = mix(alb.rgb, cloth, clamp(mask, 0.0, 1.0));
+	// Erase carved comic-book chest cross & sallow grey-olive shadows into healthy sun-kissed bronze
+	vec3 skin_rgb = alb.rgb;
+	float s_lum = dot(skin_rgb, vec3(0.299, 0.587, 0.114));
+	vec3 bronze = vec3(0.81, 0.56, 0.42);
+	vec3 skin_warm = mix(bronze, skin_rgb * vec3(1.10, 1.00, 0.92) + vec3(0.06, 0.03, 0.015), 0.68);
+	float dark_groove = smoothstep(0.50, 0.20, s_lum);
+	float cool_olive = smoothstep(0.16, 0.02, skin_rgb.r - skin_rgb.b);
+	float fix_k = clamp(max(dark_groove * 0.84, cool_olive * 0.52), 0.0, 0.94);
+	if (is_fem < 0.5 && bz > -0.04 && bxy.y > 1.04 && bxy.y < 1.46 && abs(bxy.x) < 0.24) {
+		float chest_w = smoothstep(1.04, 1.12, bxy.y) * (1.0 - smoothstep(1.38, 1.46, bxy.y));
+		fix_k = max(fix_k, chest_w * (0.68 + 0.30 * smoothstep(0.58, 0.24, s_lum)));
+	}
+	skin_rgb = mix(skin_warm, bronze * (0.88 + 0.18 * smoothstep(0.14, 0.58, s_lum)), fix_k);
+	float m_clamp = clamp(mask, 0.0, 1.0);
+	vec3 base_c = mix(skin_rgb, cloth, m_clamp);
 	if (tube_sh > 0.01) {
 		vec3 canopy = base_c * mix(vec3(0.56, 0.80, 0.84), tube_tint * 0.96 + vec3(0.18), 0.45);
 		base_c = mix(base_c, canopy, tube_sh * 0.58);
 	}
 	ALBEDO = base_c;
-	NORMAL_MAP = texture(tex_nrm, UV).rgb;
-	ROUGHNESS = mix(rgh * 0.74, 0.62, clamp(mask, 0.0, 1.0));
-	SPECULAR = 0.62;
-	RIM = 0.20 + 0.30 * tube_sh;
-	RIM_TINT = 0.32;
+	vec3 nrm_tex = texture(tex_nrm, UV).rgb;
+	NORMAL_MAP = mix(vec3(0.5, 0.5, 1.0), nrm_tex, mix(0.08, 0.72, m_clamp));
+	NORMAL_MAP_DEPTH = mix(0.10, 0.85, m_clamp);
+	ROUGHNESS = mix(max(rgh * 0.74, 0.46), 0.62, m_clamp);
+	SPECULAR = 0.48;
+	RIM = 0.24 + 0.26 * tube_sh;
+	RIM_TINT = 0.48;
+	EMISSION = skin_rgb * vec3(0.18, 0.095, 0.055) * (1.0 - m_clamp) * (1.0 - tube_sh * 0.65);
 	METALLIC = 0.0;
 }"""
 	return _swim_shader
@@ -111,10 +128,21 @@ static func _get_body_mesh(orig: ArrayMesh, is_fem: bool) -> ArrayMesh:
 		var v := verts[i]
 		uv2[i] = Vector2(v.x, v.y)
 		cols[i] = Color(clampf(v.z * 2.0 + 0.5, 0.0, 1.0), 0.0, 0.0, 1.0)
-		if not is_fem and absf(v.x) < 0.24 and v.y > 0.575 and v.y < 1.045:
-			var hem := 0.585 + 0.018 * clampf(absf(v.x) / 0.16, 0.0, 1.0)
-			var wk := smoothstep(hem - 0.008, hem + 0.012, v.y) * (1.0 - smoothstep(1.028, 1.046, v.y))
-			verts[i] = v + nrms[i] * (0.0045 * wk)
+		if not is_fem:
+			# Trim excessive comic-book superhero deltoid/bicep bulk & soften front pectoral bulge for a lean surfer athletic build
+			if absf(v.x) > 0.175 and absf(v.x) < 0.54 and v.y > 1.24 and v.y < 1.54:
+				var arm_k := smoothstep(0.175, 0.25, absf(v.x)) * (1.0 - smoothstep(0.46, 0.54, absf(v.x)))
+				var ay := 1.40; var az := -0.025
+				v.y = lerpf(v.y, ay + (v.y - ay) * 0.83, arm_k)
+				v.z = lerpf(v.z, az + (v.z - az) * 0.85, arm_k)
+			elif absf(v.x) < 0.17 and v.y > 1.12 and v.y < 1.42 and v.z > 0.055:
+				var ch_k := (1.0 - smoothstep(0.08, 0.17, absf(v.x))) * smoothstep(1.12, 1.20, v.y) * (1.0 - smoothstep(1.36, 1.42, v.y))
+				v.z = lerpf(v.z, 0.088, ch_k * 0.24)
+			if absf(v.x) < 0.24 and v.y > 0.575 and v.y < 1.045:
+				var hem := 0.585 + 0.018 * clampf(absf(v.x) / 0.16, 0.0, 1.0)
+				var wk := smoothstep(hem - 0.008, hem + 0.012, v.y) * (1.0 - smoothstep(1.028, 1.046, v.y))
+				v = v + nrms[i] * (0.0045 * wk)
+			verts[i] = v
 	var out_arr := []; out_arr.resize(Mesh.ARRAY_MAX)
 	out_arr[Mesh.ARRAY_VERTEX] = verts
 	out_arr[Mesh.ARRAY_NORMAL] = nrms
@@ -439,7 +467,7 @@ static func _ik(a: Vector3, target: Vector3, pole: Vector3, l1: float, l2: float
 	return [a + dir * along + perp * hgt, a + dir * L]
 
 ## J: world joints from Surfer.pose; f along the board, up, ch = chest direction; G = surfer scale
-func apply(J: Dictionary, f: Vector3, up0: Vector3, ch0: Vector3, G: float, pad := 0.0, nb := Vector3.UP, tt := 0.0, lift := 0.0) -> void:
+func apply(J: Dictionary, f: Vector3, up0: Vector3, ch0: Vector3, G: float, pad := 0.0, nb := Vector3.UP, tt := 0.0, lift := 0.0, claim := 0.0) -> void:
 	if hair_tail:
 		# ponytail kicks out more dynamically; loose long surfer hair drapes over shoulders & sways
 		var kick := (0.14 + 0.26 * (1.0 - pad)) if is_pony else (0.05 + 0.11 * (1.0 - pad))
@@ -484,7 +512,7 @@ func apply(J: Dictionary, f: Vector3, up0: Vector3, ch0: Vector3, G: float, pad 
 	# head looks a little towards where the board goes
 	var hd: int = B.Head
 	glob[hd] = Transform3D(_aim(glob[hd].basis, (T.call("Hd") - T.call("Nk")).normalized()), glob[hd].origin)
-	# arms
+	# arms (with relaxed wrist cant & finger curl, plus victory fist-pump on wave completion)
 	for side in ["l", "r"]:
 		var is_front: bool = (side == "l") == front_left
 		var ua: int = B["upperarm_" + side]; var la: int = B["lowerarm_" + side]; var ha: int = B["hand_" + side]
@@ -496,7 +524,28 @@ func apply(J: Dictionary, f: Vector3, up0: Vector3, ch0: Vector3, G: float, pad 
 		var carry: Basis = bu * rest[ua].basis.inverse()
 		var bl := _aim(carry * rest[la].basis, r[1] - r[0])
 		glob[la] = Transform3D(bl, r[0])
-		glob[ha] = Transform3D(bl * rest[la].basis.inverse() * rest[ha].basis, r[1])
+		var wrist_rot := Basis(Vector3.RIGHT, lerpf(0.18, 0.06, pad)) * Basis(Vector3.UP, (0.14 if side == "l" else -0.14) * (1.0 - pad))
+		glob[ha] = Transform3D(bl * rest[la].basis.inverse() * rest[ha].basis * wrist_rot, r[1])
+		var fist := claim * (1.0 if is_front else 0.25)
+		var c1 := lerpf(0.36, 0.16, pad) + fist * 0.62
+		var c2 := lerpf(0.50, 0.22, pad) + fist * 0.72
+		var c3 := lerpf(0.30, 0.14, pad) + fist * 0.56
+		for fn in ["index", "middle", "ring", "pinky"]:
+			var sp := 0.08 if fn == "pinky" else (0.04 if fn == "ring" else 0.0)
+			for ji in 3:
+				var jnm := "%s_0%d_%s" % [fn, ji + 1, side]
+				if B.has(jnm):
+					var bi: int = B[jnm]
+					var ang: float = float([c1 + sp, c2 + sp, c3][ji])
+					sk.set_bone_pose_rotation(bi, (restl[bi].basis * Basis(Vector3.RIGHT, ang)).get_rotation_quaternion())
+		var t_ang := lerpf(0.24, 0.10, pad) + fist * 0.34
+		var t_sgn := 1.0 if side == "l" else -1.0
+		for ji in 3:
+			var tnm := "thumb_0%d_%s" % [ji + 1, side]
+			if B.has(tnm):
+				var ti: int = B[tnm]
+				var rot_b := Basis(Vector3.BACK, t_sgn * t_ang * (0.75 if ji == 0 else 0.55))
+				sk.set_bone_pose_rotation(ti, (restl[ti].basis * rot_b).get_rotation_quaternion())
 	# write local poses, parents first (indices are already in that order)
 	var ids := glob.keys(); ids.sort()
 	for i in ids:

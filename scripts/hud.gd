@@ -203,7 +203,7 @@ func _draw() -> void:
 	# top bar
 	var top_h := 66.0 if land else 78.0
 	draw_rect(Rect2(0, 0, W, top_h), BG)
-	draw_rect(Rect2(0, 0, W * minf(1.0, g.wt / g.WAVE), 6), Color("#ff6b4a"))
+	draw_rect(Rect2(0, 0, W * minf(1.0, g.wt / g.WAVE), 6), TEAL if g.ph == "saida" else Color("#ff6b4a"))
 	_txt(Vector2(lx + 2, 28 if land else 33), ("%s · %s" % [g.spot_cfg().name, Game.ROUNDS[g.rnd]]).to_upper(), 17 if land else 18, TEAL, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_disp)
 	_txt(Vector2(lx + 2, 53 if land else 62), "onda %d/%d · %d.º lugar" % [g.heat_wave, Game.HEAT_WAVES, g.my_place()], 16 if land else 18, INK, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_bold)
 	_draw_top_pills(kb, false)
@@ -335,7 +335,7 @@ func _draw() -> void:
 	draw_rect(Rect2(lx + 16 + bar_w * clampf((req_air - 90.0) / 250.0, 0.0, 1.0), sb_y + 33, 2, 14), Color(0.5, 0.94, 0.87, 0.9))
 	draw_rect(Rect2(lx + 16 + bar_w * clampf((req_360 - 90.0) / 250.0, 0.0, 1.0), sb_y + 33, 2, 14), Color(1.0, 0.83, 0.35, 0.95))
 	# right-thumb action buttons: AÉREO / 360 + GOLPE
-	if g.ph != "forma":
+	if g.ph in ["drop", "ride"]:
 		var ac := air_center(); var ar := air_radius()
 		var near_lip: bool = not g.tube and s.air <= 0.0 and s.airCd <= 0.0 and s.wipe_t <= 0.0 and s.x <= Game.C + Game.AIR_ZONE + 30.0
 		var rdy360: bool = ok360 and s.airCd <= 0.0 and not g.tube and s.wipe_t <= 0.0
@@ -355,7 +355,7 @@ func _draw() -> void:
 		var asub := "[E / R]" if kb else ("arrasta: 360" if rdy360 else ("sobe crista" if (rdy_air and not near_lip) else "360 ↻"))
 		_txt(Vector2(ac.x - ar, ac.y + 21), asub, 12, GOLD if (rdy360 and not near_lip) else Color(1, 1, 1, 0.88), HORIZONTAL_ALIGNMENT_CENTER, ar * 2.0, font_bold)
 
-		if not g.pure_surf():
+		if not g.pure_surf() and g.ph in ["drop", "ride"]:
 			var sc := strike_center(); var sr := strike_radius()
 			draw_circle(sc, sr, Color(0.02, 0.12, 0.16, 0.65) if s.scd > 0.0 else Color(1.0, 0.42, 0.29, 0.94))
 			if s.scd > 0.0: draw_arc(sc, sr, -PI / 2, -PI / 2 + TAU * (1.0 - s.scd / 0.9), 40, Color("#ffd1c4"), 5)

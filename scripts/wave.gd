@@ -37,7 +37,8 @@ static func h(x: float, z := 0.0) -> float:
 	return HW * amp(z) * pow(1.0 - x / XW, eff_exp(z))
 
 static func slope(x: float, z := 0.0) -> float:
-	if x >= XW or x < 0.0: return 0.0
+	if x >= XW: return 0.0
+	if x < 0.0: return (back_h(x + 0.25, z) - back_h(x - 0.25, z)) / 0.5
 	var ep := eff_exp(z)
 	return -HW * amp(z) * ep / XW * pow(1.0 - maxf(x, 0.0) / XW, ep - 1.0)
 
