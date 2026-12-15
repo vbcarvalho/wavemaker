@@ -63,11 +63,17 @@ func strike_center() -> Vector2:
 	return Vector2(edge_r() - 68.0, size.y - 104.0)
 
 func hit_strike(p: Vector2) -> bool:
+	if main.g.pure_surf(): return false
 	return main.g.ph != "forma" and main.replay.is_empty() and p.distance_to(strike_center()) < strike_radius() + 10.0
 
-func air_radius() -> float: return 48.0 if is_land() else 46.0
+func air_radius() -> float:
+	if main and main.g and main.g.pure_surf(): return 54.0 if is_land() else 52.0
+	return 48.0 if is_land() else 46.0
 
 func air_center() -> Vector2:
+	if main and main.g and main.g.pure_surf():
+		if is_land(): return Vector2(edge_r() - 62.0, size.y - 76.0)
+		return Vector2(edge_r() - 72.0, size.y - 102.0)
 	if is_land(): return Vector2(edge_r() - 178.0, size.y - 72.0)
 	return Vector2(edge_r() - 186.0, size.y - 98.0)
 
@@ -305,11 +311,12 @@ func _draw() -> void:
 		var asub := "[E / R]" if kb else ("arrasta: 360" if rdy360 else ("sobe crista" if (rdy_air and not near_lip) else "360 ↻"))
 		_txt(Vector2(ac.x - ar, ac.y + 21), asub, 12, GOLD if (rdy360 and not near_lip) else Color(1, 1, 1, 0.88), HORIZONTAL_ALIGNMENT_CENTER, ar * 2.0, font_bold)
 
-		var sc := strike_center(); var sr := strike_radius()
-		draw_circle(sc, sr, Color(0.02, 0.12, 0.16, 0.65) if s.scd > 0.0 else Color(1.0, 0.42, 0.29, 0.94))
-		if s.scd > 0.0: draw_arc(sc, sr, -PI / 2, -PI / 2 + TAU * (1.0 - s.scd / 0.9), 40, Color("#ffd1c4"), 5)
-		_txt(Vector2(sc.x - sr, sc.y + (3 if kb else 8)), "GOLPE", 22 if land else 24, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, sr * 2.0, font_disp)
-		if kb: _txt(Vector2(sc.x - sr, sc.y + 25), "[Espaço]", 14, Color(1, 1, 1, 0.85), HORIZONTAL_ALIGNMENT_CENTER, sr * 2.0)
+		if not g.pure_surf():
+			var sc := strike_center(); var sr := strike_radius()
+			draw_circle(sc, sr, Color(0.02, 0.12, 0.16, 0.65) if s.scd > 0.0 else Color(1.0, 0.42, 0.29, 0.94))
+			if s.scd > 0.0: draw_arc(sc, sr, -PI / 2, -PI / 2 + TAU * (1.0 - s.scd / 0.9), 40, Color("#ffd1c4"), 5)
+			_txt(Vector2(sc.x - sr, sc.y + (3 if kb else 8)), "GOLPE", 22 if land else 24, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, sr * 2.0, font_disp)
+			if kb: _txt(Vector2(sc.x - sr, sc.y + 25), "[Espaço]", 14, Color(1, 1, 1, 0.85), HORIZONTAL_ALIGNMENT_CENTER, sr * 2.0)
 
 func _forma(g: Game, cx: float, cw: float, H: float, land: bool) -> void:
 	var kb: bool = main.kb_mode

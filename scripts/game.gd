@@ -140,6 +140,7 @@ var floater_armed := false
 var drop_armed := false
 var kb_hint := false
 var spot := "pipeline"
+var game_mode := "tour"  # "tour" (Modo Circuito Puro: 100% surf) or "arcade" (Modo Arcade: tubarões, orcas e golpes)
 var cam_pref := "auto"
 var profile := {"name": "Tu", "style": 0, "jersey": 0, "board": 0, "hair": 1}
 var save_records := true
@@ -154,6 +155,13 @@ const SAVE_PATH := "user://wavemaker.cfg"
 func _init() -> void:
 	_load_records()
 	set_spot(spot)
+
+func pure_surf() -> bool:
+	return game_mode == "tour"
+
+func set_game_mode(m: String) -> void:
+	game_mode = m if m in ["tour", "arcade"] else "tour"
+	new_game()
 
 func spot_cfg() -> Dictionary:
 	return SPOTS.get(spot, SPOTS.pipeline)
@@ -192,6 +200,8 @@ func _load_records() -> void:
 		rec_spot_titles.nazare = int(cf.get_value("records", "titles_nazare", 0))
 		spot = str(cf.get_value("player", "spot", "pipeline"))
 		if not SPOTS.has(spot): spot = "pipeline"
+		game_mode = str(cf.get_value("player", "mode", "tour"))
+		if not (game_mode in ["tour", "arcade"]): game_mode = "tour"
 		cam_pref = str(cf.get_value("player", "cam", "auto"))
 		if not (cam_pref in ["auto", "pov"]): cam_pref = "auto"
 		profile.name = str(cf.get_value("player", "name", "Tu")).substr(0, 16)
@@ -213,6 +223,7 @@ func _save_records() -> void:
 	cf.set_value("records", "titles_supertubos", int(rec_spot_titles.get("supertubos", 0)))
 	cf.set_value("records", "titles_nazare", int(rec_spot_titles.get("nazare", 0)))
 	cf.set_value("player", "spot", spot)
+	cf.set_value("player", "mode", game_mode)
 	cf.set_value("player", "cam", cam_pref)
 	cf.set_value("player", "name", player_name())
 	cf.set_value("player", "style", int(profile.style))
@@ -236,7 +247,7 @@ func new_game() -> void:
 		"stall": 0.0, "pocket_t": 0.0, "brake": false, "drive": false, "floater": false}
 	texts = []; log = []; taken = []
 	d = {"ten": 40.0, "int": 0.6, "curl": float(cfg.curl), "tick": 0.0, "w": {"hits": 0, "near": 0, "air": 0}, "state": "flow", "flow_t": 0.0, "rest": 0.0,
-		"focus": {}, "pool": ["surfista", "tubarao"], "last": "", "quiet": 0}
+		"focus": {}, "pool": (["surfista"] if pure_surf() else ["surfista", "tubarao"]), "last": "", "quiet": 0}
 	tot = {"hits": 0, "near": 0, "airs": 0, "ko": 0, "tube_t": 0.0, "man": {}, "push": 0, "best": 0.0, "missions": 0}
 	ann = {}; run = true; pause = false; over = false; won_tour = false; stage = ""
 	add_log(str(cfg.intro))
@@ -451,6 +462,7 @@ func _land() -> void:
 func strike() -> void:
 	if not run or pause: return
 	if ph == "forma": paddle(); return
+	if pure_surf(): return
 	if s.scd > 0.0 or s.wipe_t > 0.0: return
 	s.scd = 0.9; s.sk = 0.35; s.alt = 1 - s.alt; s.spd = maxf(100.0, s.spd - 20.0)
 	var got := 0
@@ -526,25 +538,37 @@ func pick() -> String:
 		if r <= 0.0: return p[i]
 	return p[0]
 
-const SIT := ["serie", "fila", "cardume", "orca"]
-const SIT_NAME := {"serie": "uma série maior", "fila": "fila de surfistas", "cardume": "dois tubarões em patrulha", "orca": "uma orca a caçar"}
+const SIT_ARCADE := ["serie", "fila", "cardume", "orca"]
+const SIT_TOUR := ["serie", "rapida", "tubo_oco", "fila"]
+const SIT_NAME := {
+	"serie": "uma série maior",
+	"rapida": "uma secção mais rápida a fechar",
+	"tubo_oco": "um banco raso com tubo oco",
+	"fila": "tráfego de surfistas no pico",
+	"cardume": "dois tubarões em patrulha",
+	"orca": "uma orca a caçar",
+}
 
 func variation() -> String:
+	var src := SIT_TOUR if pure_surf() else SIT_ARCADE
 	var ks := []
-	for k in SIT: if k != d.last: ks.append(k)
+	for k in src: if k != d.last: ks.append(k)
 	var k: String = ks.pick_random(); d.last = k
 	match k:
-		"serie": size_t = 1.16; size_tm = 9.0
-		"fila": for i in 3: mk("surfista", {"y": -40.0 - i * 110.0})
+		"serie": size_t = 1.18; size_tm = 9.0
+		"rapida": gap = maxf(68.0, gap - 36.0)
+		"tubo_oco": perfect_t = maxf(perfect_t, 5.5)
+		"fila": for i in (2 if pure_surf() else 3): mk("surfista", {"y": -40.0 - i * 125.0})
 		"cardume": for i in 2: mk("tubarao", {"y": -40.0 - i * 120.0})
 		"orca": mk("orca")
 	return SIT_NAME[k]
 
 func novelty() -> String:
-	for k in ["orca"]:
-		if not d.pool.has(k):
-			d.pool.append(k); return "Novo perigo: %s. Obriga-te a mudar de linha." % NAMES[k]
-	return "Situação nova: %s." % variation()
+	if not pure_surf():
+		for k in ["orca"]:
+			if not d.pool.has(k):
+				d.pool.append(k); return "Novo perigo: %s. Obriga-te a mudar de linha." % NAMES[k]
+	return "Mudança no mar: %s." % variation()
 
 func perfect_tube() -> void:
 	perfect_t = 6.5
@@ -640,8 +664,10 @@ func choose(u: Dictionary) -> void:
 		"long": s.cruise *= 1.2; s.agi *= 0.7
 		"quilhas": s.pump *= 1.4; s.airM *= 0.85
 		"cera": s.tubeM *= 1.5; d.curl *= 1.08
-	taken.append(u.id); d.focus[u.f] = d.focus.get(u.f, 0.0) + 2.5
-	if not d.pool.has(u.f): d.pool.append(u.f)
+	taken.append(u.id)
+	if not pure_surf():
+		d.focus[u.f] = d.focus.get(u.f, 0.0) + 2.5
+		if not d.pool.has(u.f): d.pool.append(u.f)
 	add_log("Escolheste %s." % u.n); new_heat()
 
 # ------------------------------------------------------------------ update
@@ -800,8 +826,9 @@ func update(dt: float) -> void:
 	d.rest = maxf(0.0, d.rest - dt); spawn_t -= dt
 	if spawn_t <= 0.0 and d.rest <= 0.0 and ph == "ride" and wt < WAVE - 2.0:
 		mk(pick())
-		if randf() < 0.06 and pods.is_empty(): pod()
-		spawn_t = 2.2 / d.int * randf_range(0.75, 1.3)
+		if randf() < (0.10 if pure_surf() else 0.06) and pods.is_empty(): pod()
+		var base_iv := 4.8 if pure_surf() else 2.2
+		spawn_t = base_iv / d.int * randf_range(0.80, 1.35)
 	for o in ob:
 		o.t += dt; o.y += s.spd * dt * o.vf
 		if o.has("ko"): o.ko -= dt; continue
@@ -825,7 +852,12 @@ func update(dt: float) -> void:
 			if FISH.has(o.type) and s.esc > 0.0:
 				o.vx = (-1.0 if o.x < s.x else 1.0) * 120.0; o.bx = o.x + (-60.0 if o.x < s.x else 60.0)
 			else:
-				o.hit = true; wipe("tubarão!" if o.type == "tubarao" else ("orca!" if o.type == "orca" else "choque!"), "catapulta")
+				o.hit = true
+				if o.type == "surfista" and pure_surf():
+					_penalty(0.8, "interferência")
+					wipe("interferência!", "catapulta")
+				else:
+					wipe("tubarão!" if o.type == "tubarao" else ("orca!" if o.type == "orca" else "choque!"), "catapulta")
 		elif dd < o.r + 30.0 and not o.near:
 			o.near = true; d.w.near += 1; tot.near += 1; man("pouco")
 	ob = ob.filter(func(o): return o.y < LH + 50.0 and not (o.has("ko") and o.ko <= 0.0))
@@ -852,10 +884,14 @@ func _forma(dt: float) -> void:
 func coach_hint(kb: bool) -> String:
 	if rnd > 0 or heat_wave > 2 or ph != "ride" or s.wipe_t > 0.0 or ann.get("t", 0.0) > 0.05:
 		return ""
-	if tot.ko == 0:
+	if not pure_surf() and tot.ko == 0:
 		for o in ob:
 			if FISH.has(o.type) and not o.has("ko") and o.y > 40.0 and o.y < SY - 15.0:
 				return "Perigo à frente! Desvia-te ou carrega Espaço perto dele para pontapear" if kb else "Perigo à frente! Desvia-te ou toca rápido / botão Golpe para pontapear"
+	elif pure_surf():
+		for o in ob:
+			if o.type == "surfista" and o.y > 40.0 and o.y < SY - 15.0:
+				return "Surfista no pico! Contorna-o com limpeza para evitar interferência"
 	if int(tot.man.get("bottom", 0)) == 0:
 		return "Desce a onda (↓ ou S) para ganhar velocidade e vira no fundo" if kb else "Arrasta para baixo para ganhar velocidade e vira para cima no fundo"
 	if int(tot.man.get("batida", 0)) + int(tot.man.get("floater", 0)) + int(tot.airs) == 0:

@@ -116,6 +116,7 @@ func _ready() -> void:
 		if a.begins_with("--frames="): shot_frames = int(a.substr(9))
 		if a.begins_with("--auto="): autoplay = a.substr(7)
 		if a.begins_with("--spot="): g.set_spot(a.substr(7))
+		if a.begins_with("--mode="): g.set_game_mode(a.substr(7))
 		if a.begins_with("--cam="): cam_mode = a.substr(6)
 		if a.begins_with("--style="): g.profile.style = int(a.substr(8)); _rebuild_player_surfer()
 		if a.begins_with("--when="): shot_when = a.substr(7)
@@ -341,31 +342,41 @@ func _cycle_spot() -> void:
 	g.set_spot(nxt); g.save_state(); _apply_spot(); V = _snap()
 	_show_start()
 
+func _toggle_game_mode() -> void:
+	g.set_game_mode("arcade" if g.pure_surf() else "tour")
+	g.save_state(); V = _snap()
+	_show_start()
+
 func _show_start() -> void:
 	var land := _is_landscape()
 	var cfg := g.spot_cfg()
+	var pure := g.pure_surf()
 	var vb := _panel("start", true)
 	_text(vb, "WAVEMAKER", 50 if land else 62, Color("#ffd35a"), true)
 	_text(vb, str(cfg.sub), 20 if land else 23, Color("#7ff0dd"))
-	_text(vb, "4 rondas · 3 ondas por bateria · contam as 2 melhores notas", 17 if land else 19, Color("#cfe6e4"))
+	var mode_desc := "Circuito Puro: 100% surf, séries e juízes · 4 rondas" if pure else "Modo Arcade: surf, tubarões, orcas e golpes · 4 rondas"
+	_text(vb, mode_desc, 16 if land else 18, Color("#cfe6e4"))
 	if g.rec_best > 0.0:
 		var tparts := []
 		for sid in Game.SPOT_ORDER:
 			var cnt := int(g.rec_spot_titles.get(sid, 0))
 			if cnt > 0: tparts.append("%s %d" % [Game.SPOTS[sid].name, cnt])
 		var ttl := (" · Títulos: " + ", ".join(tparts)) if not tparts.is_empty() else ((" · %d× Campeão" % g.rec_titles) if g.rec_titles > 0 else "")
-		_text(vb, "Recorde: onda %.2f · bateria %.2f%s" % [g.rec_best, g.rec_heat, ttl], 16 if land else 18, Color("#ffe9a8"))
-	_button(vb, "Entrar na água — %s" % cfg.name, func(): _close_menu(); started = true, true, false, 64.0 if land else 84.0, 25 if land else 28)
-	var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 10); vb.add_child(row)
-	var b_spot := _button(row, "Etapa: %s ⇄" % cfg.name, func(): _cycle_spot(), false, false, 52.0 if land else 62.0, 19 if land else 21)
+		_text(vb, "Recorde: onda %.2f · bateria %.2f%s" % [g.rec_best, g.rec_heat, ttl], 15 if land else 17, Color("#ffe9a8"))
+	_button(vb, "Entrar na água — %s" % cfg.name, func(): _close_menu(); started = true, true, false, 62.0 if land else 80.0, 24 if land else 27)
+	var grid := GridContainer.new(); grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 10); grid.add_theme_constant_override("v_separation", 8 if land else 10)
+	vb.add_child(grid)
+	var bh := 48.0 if land else 58.0
+	var bfs := 18 if land else 20
+	var b_spot := _button(grid, "Etapa: %s ⇄" % cfg.name, func(): _cycle_spot(), false, false, bh, bfs)
 	b_spot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var b_cust := _button(row, "Surfista: %s" % g.player_name(), func(): _show_customize(), false, false, 52.0 if land else 62.0, 19 if land else 21)
+	var b_mode := _button(grid, "Modo: %s ⇄" % ("Circuito Puro" if pure else "Arcade"), func(): _toggle_game_mode(), false, false, bh, bfs)
+	b_mode.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var b_cust := _button(grid, "Surfista: %s" % g.player_name(), func(): _show_customize(), false, false, bh, bfs)
 	b_cust.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if land:
-		var b_help := _button(row, "Como jogar", func(): _show_help(), false, false, 52.0, 19)
-		b_help.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	else:
-		_button(vb, "Como jogar", func(): _show_help(), false, false, 56.0, 21)
+	var b_help := _button(grid, "Como jogar", func(): _show_help(), false, false, bh, bfs)
+	b_help.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 func _show_customize() -> void:
 	var land := _is_landscape()
@@ -433,7 +444,7 @@ func _show_pause() -> void:
 	var land := _is_landscape()
 	var vb := _panel("pause", true)
 	_text(vb, "PAUSA", 40 if land else 48, Color("#ffd35a"), true)
-	_text(vb, "%s · %s · Onda %d de %d" % [g.spot_cfg().name, Game.ROUNDS[g.rnd], g.heat_wave, Game.HEAT_WAVES], 19 if land else 22, Color("#7ff0dd"))
+	_text(vb, "%s · %s · %s · Onda %d/%d" % [g.spot_cfg().name, ("Circuito Puro" if g.pure_surf() else "Arcade"), Game.ROUNDS[g.rnd], g.heat_wave, Game.HEAT_WAVES], 19 if land else 22, Color("#7ff0dd"))
 	if not g.mission.is_empty():
 		_text(vb, "Missão: %s\n%s" % [g.mission.txt, g.mission_how(kb_mode)], 17 if land else 19, Color("#cfe6e4"))
 	_button(vb, "Continuar", func(): _toggle_pause(), true, false, 60.0 if land else 78.0, 24 if land else 28)
@@ -461,9 +472,11 @@ func _show_help() -> void:
 	var vb := _panel("help")
 	_text(vb, "COMO JOGAR", 32 if land else 40, Color("#ffd35a"), true)
 	if kb_mode:
-		_text(vb, "• Remada: carrega depressa em Espaço quando o marcador entra na zona verde.\n• Na onda: ↓/S desce para ganhar balanço · ↑/W sobe à crista · →/D projeta na linha.\n• Manobras: bottom turn (vira no fundo), cutback (meio), batida (vira já na crista), floater (plana na crista e desce).\n• Tubo: segura ←/A (ou fica alto na parede) para travar e desce antes de fechar.\n• Aéreo: sobe com velocidade e carrega E (ou R para 360) · Câmara Auto/POV: C.\n• Golpe (Espaço): pontapé em tubarões/orcas ou empurrão a rivais · Som: M.", 17 if land else 20, Color("#cfe6e4"))
+		var last_kb := "• Prioridade (Circuito Puro): contorna surfistas sem choque · Câmara Auto/POV: C · Som: M." if g.pure_surf() else "• Golpe (Espaço): pontapé em tubarões/orcas ou empurrão a rivais · Câmara: C · Som: M."
+		_text(vb, "• Remada: carrega depressa em Espaço quando o marcador entra na zona verde.\n• Na onda: ↓/S desce para ganhar balanço · ↑/W sobe à crista · →/D projeta na linha.\n• Manobras: bottom turn (vira no fundo), cutback (meio), batida (vira já na crista), floater (plana na crista e desce).\n• Tubo: segura ←/A (ou fica alto na parede) para travar e desce antes de fechar.\n• Aéreo: sobe com velocidade e carrega E (ou R para 360).\n" + last_kb, 17 if land else 20, Color("#cfe6e4"))
 	else:
-		_text(vb, "• Remada: toca depressa quando o marcador entra na zona verde.\n• Mão esquerda: arrasta para baixo (ganha balanço), para cima (crista) e para trás (trava para o tubo).\n• Manobras: bottom turn (vira no fundo), cutback (meio), batida (puxa logo na crista), floater (plana na crista e desce).\n• Tubo: mantém-te alto na parede (ou puxa para trás) e desce antes que feche (em Auto a câmara entra em GoPro POV!).\n• Aéreo (mão direita): sobe com velocidade e toca em Aéreo (ou arrasta no botão Aéreo para 360!).\n• Golpe (botão Golpe) · Câmara: botão CÂM no topo alterna entre Realizador e GoPro POV 1.ª pessoa!", 17 if land else 20, Color("#cfe6e4"))
+		var last_tc := "• Prioridade (Circuito Puro): contorna surfistas sem interferência · Botão CÂM no topo: Realizador vs GoPro POV!" if g.pure_surf() else "• Golpe (botão Golpe) em tubarões/orcas · Botão CÂM no topo: Realizador vs GoPro POV 1.ª pessoa!"
+		_text(vb, "• Remada: toca depressa quando o marcador entra na zona verde.\n• Mão esquerda: arrasta para baixo (ganha balanço), para cima (crista) e para trás (trava para o tubo).\n• Manobras: bottom turn (vira no fundo), cutback (meio), batida (puxa logo na crista), floater (plana na crista e desce).\n• Tubo: mantém-te alto na parede (ou puxa para trás) e desce antes que feche (em Auto a câmara entra em GoPro POV!).\n• Aéreo (mão direita): sobe com velocidade e toca em Aéreo (ou arrasta no botão Aéreo para 360!).\n" + last_tc, 17 if land else 20, Color("#cfe6e4"))
 	_button(vb, "Entrar na água", func(): _close_menu(); started = true, true, false, 58.0 if land else 84.0, 24 if land else 28)
 	var slbl := "Som: Desligado (ligar)" if (sound and sound.muted) else "Som: Ligado (silenciar)"
 	if land:
@@ -646,7 +659,7 @@ func _unhandled_input(e: InputEvent) -> void:
 				air_idx = -1; air_fired = false
 				return
 			if touch_down and e.index == steer_idx:
-				if touch.mv < 16.0 and Time.get_ticks_msec() - touch.t0 < 230: g.strike()
+				if not g.pure_surf() and touch.mv < 16.0 and Time.get_ticks_msec() - touch.t0 < 230: g.strike()
 				elif g.s.air <= 0.0 and air_buf_t <= 0.0:
 					# classic one-thumb gesture: sideways flick asks for 360, or release while climbing with speed at crest
 					var perp: float = absf(touch.vel.dot(Vector2(-touch.u.y, touch.u.x)))
@@ -670,9 +683,12 @@ func _unhandled_input(e: InputEvent) -> void:
 			touch.braking = delta.dot(touch.bd) > 44.0
 	elif e is InputEventKey and e.pressed and not e.echo:
 		match e.keycode:
-			KEY_SPACE: g.strike()
-			KEY_E, KEY_SHIFT: g.try_air()
-			KEY_R, KEY_CTRL: g.try_air(true)
+			KEY_SPACE:
+				if g.ph == "forma": g.paddle()
+				elif g.pure_surf(): _trigger_air(false)
+				else: g.strike()
+			KEY_E, KEY_SHIFT: _trigger_air(false)
+			KEY_R, KEY_CTRL: _trigger_air(true)
 
 func _keys() -> void:
 	var kx := 0.0
