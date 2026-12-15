@@ -120,6 +120,7 @@ func _ready() -> void:
 	g.kb_hint = kb_mode
 	cam_mode = g.cam_pref
 	cam_p = SHOTS.lateral.duplicate()
+	var open_custom := false
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="): shot_path = a.substr(7)
 		if a.begins_with("--frames="): shot_frames = int(a.substr(9))
@@ -128,6 +129,7 @@ func _ready() -> void:
 		if a.begins_with("--mode="): g.set_game_mode(a.substr(7))
 		if a.begins_with("--cam="): cam_mode = a.substr(6)
 		if a.begins_with("--style="): g.profile.style = int(a.substr(8)); _rebuild_player_surfer()
+		if a == "--custom": open_custom = true
 		if a.begins_with("--when="): shot_when = a.substr(7)
 		if a.begins_with("--wipe="): wipe_kind = a.substr(7)
 		if a.begins_with("--closeup="):
@@ -139,6 +141,7 @@ func _ready() -> void:
 	last_land = _is_landscape()
 	get_viewport().size_changed.connect(_on_vp_resized)
 	if autoplay != "": started = true; g.save_records = false
+	elif open_custom: _show_customize()
 	else: _show_start()
 	V = _snap()
 
@@ -860,7 +863,7 @@ func _render(dt: float) -> void:
 	var pad := 0.0; var push := 0.0; var head := NAN
 	var ride_va: float = s.ang * 0.8 - 0.15
 	if customizing:
-		pad = 0.0; push = 0.0; head = -0.25
+		pad = 0.0; push = 0.0; head = 0.10
 	elif V.ph == "forma": pad = 1.0; head = PI * 0.5
 	elif V.ph == "drop":
 		push = clampf(V.ph_t / 0.35, 0.0, 1.0)
@@ -901,7 +904,7 @@ func _render(dt: float) -> void:
 	var fp_want := (shot == "pov" or cam_mode == "pov") and not customizing and not wiping
 	var ref_cam := Vector3.ZERO if fp_want else (cam.global_position if cam_pos != Vector3.ZERO else Vector3(X0 + 18.0, 6.0, 5.0))
 	if fp_want: ref_cam = Wave.point(X0)
-	surfer.pose(X0, 0.0, s.ang, air * 2.2 + flt_lift + pump_hop + s_hop, spin, 1.0 if V.tube else (0.25 if air > 0.0 else 0.42 + turn), V.tube,
+	surfer.pose(X0, 0.0, s.ang, air * 2.2 + flt_lift + pump_hop + s_hop, spin, 0.22 if customizing else (1.0 if V.tube else (0.25 if air > 0.0 else 0.34 + turn)), V.tube,
 		clampf(s.ang * 1.2 + s.accs / 7000.0, -1, 1), t, pad, ref_cam, head, push, kick, s.alt,
 		{"comp": comp_s, "carve": carve_s, "stall": s.get("stall", 0.0), "pad_ph": pad_ph, "pump_c": pump_c, "pump_pitch": pump_pitch, "claim": claim})
 	var fp_now := shot == "pov" and not customizing and not wiping

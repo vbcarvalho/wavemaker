@@ -86,16 +86,16 @@ void fragment() {
 	// Erase carved comic-book chest cross & sallow grey-olive shadows into healthy sun-kissed bronze
 	vec3 skin_rgb = alb.rgb;
 	float s_lum = dot(skin_rgb, vec3(0.299, 0.587, 0.114));
-	vec3 bronze = vec3(0.81, 0.56, 0.42);
-	vec3 skin_warm = mix(bronze, skin_rgb * vec3(1.10, 1.00, 0.92) + vec3(0.06, 0.03, 0.015), 0.68);
-	float dark_groove = smoothstep(0.50, 0.20, s_lum);
-	float cool_olive = smoothstep(0.16, 0.02, skin_rgb.r - skin_rgb.b);
-	float fix_k = clamp(max(dark_groove * 0.84, cool_olive * 0.52), 0.0, 0.94);
+	vec3 bronze = vec3(0.75, 0.51, 0.37);
+	vec3 skin_warm = mix(bronze, skin_rgb * vec3(1.08, 0.99, 0.91) + vec3(0.04, 0.02, 0.01), 0.72);
+	float dark_groove = smoothstep(0.48, 0.18, s_lum);
+	float cool_olive = smoothstep(0.15, 0.02, skin_rgb.r - skin_rgb.b);
+	float fix_k = clamp(max(dark_groove * 0.82, cool_olive * 0.50), 0.0, 0.92);
 	if (is_fem < 0.5 && bz > -0.04 && bxy.y > 1.04 && bxy.y < 1.46 && abs(bxy.x) < 0.24) {
 		float chest_w = smoothstep(1.04, 1.12, bxy.y) * (1.0 - smoothstep(1.38, 1.46, bxy.y));
-		fix_k = max(fix_k, chest_w * (0.68 + 0.30 * smoothstep(0.58, 0.24, s_lum)));
+		fix_k = max(fix_k, chest_w * (0.64 + 0.30 * smoothstep(0.56, 0.22, s_lum)));
 	}
-	skin_rgb = mix(skin_warm, bronze * (0.88 + 0.18 * smoothstep(0.14, 0.58, s_lum)), fix_k);
+	skin_rgb = mix(skin_warm, bronze * (0.86 + 0.20 * smoothstep(0.14, 0.58, s_lum)), fix_k);
 	float m_clamp = clamp(mask, 0.0, 1.0);
 	vec3 base_c = mix(skin_rgb, cloth, m_clamp);
 	if (tube_sh > 0.01) {
@@ -110,7 +110,7 @@ void fragment() {
 	SPECULAR = 0.48;
 	RIM = 0.24 + 0.26 * tube_sh;
 	RIM_TINT = 0.48;
-	EMISSION = skin_rgb * vec3(0.18, 0.095, 0.055) * (1.0 - m_clamp) * (1.0 - tube_sh * 0.65);
+	EMISSION = skin_rgb * vec3(0.09, 0.045, 0.025) * (1.0 - m_clamp) * (1.0 - tube_sh * 0.65);
 	METALLIC = 0.0;
 }"""
 	return _swim_shader
@@ -524,27 +524,27 @@ func apply(J: Dictionary, f: Vector3, up0: Vector3, ch0: Vector3, G: float, pad 
 		var carry: Basis = bu * rest[ua].basis.inverse()
 		var bl := _aim(carry * rest[la].basis, r[1] - r[0])
 		glob[la] = Transform3D(bl, r[0])
-		var wrist_rot := Basis(Vector3.RIGHT, lerpf(0.18, 0.06, pad)) * Basis(Vector3.UP, (0.14 if side == "l" else -0.14) * (1.0 - pad))
+		var wrist_rot := Basis(Vector3.RIGHT, lerpf(0.04, 0.02, pad)) * Basis(Vector3.UP, (0.06 if side == "l" else -0.06) * (1.0 - pad))
 		glob[ha] = Transform3D(bl * rest[la].basis.inverse() * rest[ha].basis * wrist_rot, r[1])
-		var fist := claim * (1.0 if is_front else 0.25)
-		var c1 := lerpf(0.36, 0.16, pad) + fist * 0.62
-		var c2 := lerpf(0.50, 0.22, pad) + fist * 0.72
-		var c3 := lerpf(0.30, 0.14, pad) + fist * 0.56
+		var fist := claim * (1.0 if is_front else 0.15)
+		var c1 := lerpf(0.14, 0.12, pad) + fist * 0.84
+		var c2 := lerpf(0.20, 0.16, pad) + fist * 0.92
+		var c3 := lerpf(0.14, 0.10, pad) + fist * 0.72
 		for fn in ["index", "middle", "ring", "pinky"]:
-			var sp := 0.08 if fn == "pinky" else (0.04 if fn == "ring" else 0.0)
+			var sp := 0.06 if fn == "pinky" else (0.03 if fn == "ring" else 0.0)
 			for ji in 3:
 				var jnm := "%s_0%d_%s" % [fn, ji + 1, side]
 				if B.has(jnm):
 					var bi: int = B[jnm]
 					var ang: float = float([c1 + sp, c2 + sp, c3][ji])
 					sk.set_bone_pose_rotation(bi, (restl[bi].basis * Basis(Vector3.RIGHT, ang)).get_rotation_quaternion())
-		var t_ang := lerpf(0.24, 0.10, pad) + fist * 0.34
+		var t_ang := fist * 0.38
 		var t_sgn := 1.0 if side == "l" else -1.0
 		for ji in 3:
 			var tnm := "thumb_0%d_%s" % [ji + 1, side]
 			if B.has(tnm):
 				var ti: int = B[tnm]
-				var rot_b := Basis(Vector3.BACK, t_sgn * t_ang * (0.75 if ji == 0 else 0.55))
+				var rot_b := Basis(Vector3.BACK, t_sgn * t_ang * (0.65 if ji == 0 else 0.45)) if t_ang > 0.01 else Basis.IDENTITY
 				sk.set_bone_pose_rotation(ti, (restl[ti].basis * rot_b).get_rotation_quaternion())
 	# write local poses, parents first (indices are already in that order)
 	var ids := glob.keys(); ids.sort()

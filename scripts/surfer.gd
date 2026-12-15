@@ -173,17 +173,17 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 	J.Fb = at.call(B2, -0.62, 0, 0); J.Ff = at.call(B2, 0.42, 0, 0)
 	J.Kf = at.call(B2, 0.3 + 0.05 * c, 0.5 - 0.22 * c, 0.22 + 0.2 * c)
 	J.Kb = at.call(B2, -0.18 + 0.1 * c, 0.46 - 0.22 * c, 0.18 + 0.16 * c)
-	J.Hm = at.call(B2, hx, hh, -0.08 - 0.05 * c); J.Hb = at.call(J.Hm, -0.12, 0, 0); J.Hf = at.call(J.Hm, 0.12, 0, 0)
-	J.Sm = at.call(J.Hm, 0.04 + 0.1 * carve * (1.0 - claim), 0.60 - 0.12 * c + 0.05 * claim, 0.18 + 0.28 * c + 0.12 * absf(carve) + lean * 0.08 * (1.0 - claim))
-	var rot := 0.3 * carve * (1.0 - claim); var sh := (f * cos(rot) + ch * sin(rot)) * 0.17 * G
+	J.Hm = at.call(B2, hx, hh, -0.04 - 0.05 * c); J.Hb = at.call(J.Hm, -0.12, 0, 0); J.Hf = at.call(J.Hm, 0.12, 0, 0)
+	J.Sm = at.call(J.Hm, 0.06 + 0.10 * carve * (1.0 - claim), 0.62 - 0.10 * c + 0.05 * claim, 0.06 + 0.18 * c + 0.09 * absf(carve) + lean * 0.06 * (1.0 - claim))
+	var rot := (0.24 + 0.28 * carve) * (1.0 - claim); var sh := (f * cos(rot) + ch * sin(rot)) * 0.17 * G
 	J.Sf = J.Sm + sh; J.Sb = J.Sm - sh
-	J.Nk = at.call(J.Sm, 0.04, 0.12, 0.04); J.Hd = at.call(J.Sm, 0.10, 0.29, 0.08)
+	J.Nk = at.call(J.Sm, 0.04, 0.12, 0.02); J.Hd = at.call(J.Sm, 0.08, 0.29, 0.04)
 	var wd := maxf(carve, 0.0); var wu := maxf(-carve, 0.0); var wg := 1.0 - maxf(wd, wu)
-	var nf := Vector3(sin(tt * 0.9) * 0.05, sin(tt * 1.3 + 1.0) * 0.05, sin(tt * 0.7 + 2.0) * 0.04)
-	var nr := Vector3(sin(tt * 0.8 + 3.0) * 0.05, sin(tt * 1.1 + 2.0) * 0.06, sin(tt * 0.6 + 1.0) * 0.04)
-	# front hand: relaxed bent elbow (~110 deg) leading down the line or reaching low in turns
-	J.Wf = at.call(J.Sf, 0.28 * wg + 0.38 * wd + 0.22 * wu + nf.x, -0.22 * wg - 0.06 * wd - 0.32 * wu + nf.y, 0.18 * wg + 0.10 * wd - 0.05 * wu + nf.z)
-	J.Ef = J.Sf.lerp(J.Wf, 0.48) + ch * 0.11 * G - upv * 0.13 * G - f * 0.04 * G
+	var nf := Vector3(sin(tt * 0.9) * 0.04, sin(tt * 1.3 + 1.0) * 0.04, sin(tt * 0.7 + 2.0) * 0.03)
+	var nr := Vector3(sin(tt * 0.8 + 3.0) * 0.04, sin(tt * 1.1 + 2.0) * 0.04, sin(tt * 0.6 + 1.0) * 0.03)
+	# classic relaxed pro-surfer wing stance: chest open, arms angled naturally downward (~25 deg) with soft ~135 deg elbows
+	J.Wf = at.call(J.Sf, 0.40 * wg + 0.44 * wd + 0.30 * wu + nf.x, -0.18 * wg - 0.16 * wd - 0.28 * wu + nf.y, 0.14 * wg + 0.16 * wd - 0.04 * wu + nf.z)
+	J.Ef = J.Sf.lerp(J.Wf, 0.50) - ch * 0.05 * G - upv * 0.11 * G - f * 0.03 * G
 	if kick > 0.0:
 		if alt == 1:
 			# a side kick with the front leg, arms out for balance
@@ -192,9 +192,9 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 		else:
 			# a swinging slap with the front arm
 			J.Ef = J.Ef.lerp(at.call(J.Sf, 0.2, 0.25, 0.45), kick); J.Wf = J.Wf.lerp(at.call(J.Sf, 0.35, 0.1, 0.95), kick)
-	# back hand: relaxed behind with bent elbow, raised for balance in turns, or dragging the wall in barrels
-	var free_wb: Vector3 = at.call(J.Sb, -0.26 * wg - 0.20 * wd - 0.34 * wu + nr.x, -0.22 * wg + 0.12 * wd + 0.20 * wu + nr.y, 0.20 * wg + 0.28 * wd + 0.14 * wu + nr.z)
-	var free_eb: Vector3 = J.Sb.lerp(free_wb, 0.48) + ch * 0.11 * G - upv * 0.11 * G + f * 0.03 * G
+	# back hand: lowered & swept open behind hip/heelside so chest stays open without T-pose arms
+	var free_wb: Vector3 = at.call(J.Sb, -0.38 * wg - 0.34 * wd - 0.38 * wu + nr.x, -0.14 * wg + 0.12 * wd + 0.18 * wu + nr.y, -0.18 * wg - 0.18 * wd - 0.14 * wu + nr.z)
+	var free_eb: Vector3 = J.Sb.lerp(free_wb, 0.50) - ch * 0.05 * G - upv * 0.10 * G + f * 0.03 * G
 	var wall_eb: Vector3 = at.call(J.Sb, -0.08, -0.22, 0.05) - n * 0.3 * G
 	var wall_wb: Vector3 = at.call(J.Sb, -0.2, -0.55, 0.05) - n * 0.75 * G
 	wall_touch = clampf(maxf(1.0 if tube else 0.0, float(mv.get("stall", 0.0))) * (1.0 - claim), 0.0, 1.0)
