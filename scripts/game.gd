@@ -48,20 +48,18 @@ const SPOTS := {
 const SPOT_ORDER := ["pipeline", "supertubos", "nazare"]
 
 const STYLES := [
-	{"n": "Remy · Desportivo", "id": "remy", "fem": false, "long": true},
-	{"n": "Bryce · Calções & T-shirt", "id": "bryce", "fem": false, "long": false},
-	{"n": "Sophie · Urbana", "id": "sophie", "fem": true, "long": true},
-	{"n": "Kate · Desportiva", "id": "kate", "fem": true, "long": false},
-	{"n": "Adam · Casual", "id": "adam", "fem": false, "long": false},
-	{"n": "Joe · Executivo", "id": "joe", "fem": false, "long": false},
+	{"n": "Remy · Lycra & Calções", "id": "remy", "fem": false, "long": true},
+	{"n": "Bryce · Calções & Rashguard", "id": "bryce", "fem": false, "long": false},
+	{"n": "Kate · Fato Neoprene 3/2", "id": "kate", "fem": true, "long": false},
+	{"n": "Sophie · Fato Curto", "id": "sophie", "fem": true, "long": true},
+	{"n": "Adam · Fato Nazaré 4/3", "id": "adam", "fem": false, "long": false},
 ]
 const JERSEYS := [
-	{"n": "Original", "c": "#ffffff"},
 	{"n": "Coral", "c": "#ff5a3c"},
-	{"n": "Ouro", "c": "#f4b400"},
 	{"n": "Azul Atlântico", "c": "#1e88e5"},
-	{"n": "Esmeralda", "c": "#1fa463"},
 	{"n": "Turquesa", "c": "#00b8a9"},
+	{"n": "Esmeralda", "c": "#1fa463"},
+	{"n": "Ouro", "c": "#f4b400"},
 	{"n": "Rosa Tropical", "c": "#eb4d88"},
 	{"n": "Preto Oceano", "c": "#1d252c"},
 ]

@@ -12,7 +12,7 @@ var t := 0.0
 var scroll := 0.0
 var pool := {}          # hazard id -> Node3D
 var others := {}        # other surfer id -> Surfer
-var rival_pool := {"bryce": [], "sophie": [], "kate": []}
+var rival_pool := {"bryce": [], "kate": [], "sophie": [], "adam": [], "remy": []}
 var hud: Hud
 var sound: Sound
 var ui: Control
@@ -190,7 +190,7 @@ func _prewarm_rivals() -> void:
 	(rival_pool["bryce"] as Array).append(sf)
 
 func _acquire_rival(id: int) -> Surfer:
-	var cids := ["bryce", "sophie", "kate"]
+	var cids := ["bryce", "kate", "sophie", "adam", "remy"]
 	var cid: String = cids[posmod(id, cids.size())]
 	var arr: Array = rival_pool[cid]
 	var sf: Surfer = arr.pop_back() if not arr.is_empty() else Surfer.new({}, true, cid in ["sophie", "kate"], false, cid)
@@ -433,7 +433,7 @@ func _show_customize() -> void:
 		g.profile.hair = (int(g.profile.hair) + 1) % Game.HAIRS.size()
 		g.save_state(); _rebuild_player_surfer(); _show_customize(), false, false, ch, cfsz)
 	b2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var b3 := _button(grid, "Traje\n%s" % jr_d.n, func():
+	var b3 := _button(grid, "Fato / Calções\n%s" % jr_d.n, func():
 		g.profile.jersey = (int(g.profile.jersey) + 1) % Game.JERSEYS.size()
 		g.save_state(); _rebuild_player_surfer(); _show_customize(), false, false, ch, cfsz)
 	b3.size_flags_horizontal = Control.SIZE_EXPAND_FILL
