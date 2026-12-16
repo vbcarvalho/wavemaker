@@ -150,6 +150,7 @@ var ph := "forma"
 var ph_t := 0.0
 var catch_v := 0.0
 var stroke := 0.0
+var pad_target := 0.0
 var perfect_t := 0.0
 var ann := {}
 var texts := []      # floating texts {x, y, m, c, l, big}
@@ -326,7 +327,7 @@ func say(m: String, sub := "", dur := 2.6, c := Color.WHITE) -> void:
 
 # ------------------------------------------------------------------ wave life
 func start_forming() -> void:
-	hk = 0.3; lipk = 0.0; brkk = 0.0; ph = "forma"; ph_t = 0.0; catch_v = 0.0
+	hk = 0.3; lipk = 0.0; brkk = 0.0; ph = "forma"; ph_t = 0.0; catch_v = 0.0; stroke = 0.0; pad_target = 0.0
 	var big_w := Game.base_face > 300.0
 	s.x = C + (26.0 if big_w else 75.0); s.tx = s.x; s.vx = 0.0; s.spd = 150.0; s.air = 0.0; s.wipe_t = 0.0; s.pop_t = 0.0
 	s.stall = 0.0; s.pocket_t = 0.0; s.brake = false; s.drive = false; s.floater = false; s.saida_k = ""; gap = 240.0
@@ -337,6 +338,7 @@ func start_forming() -> void:
 func paddle() -> void:
 	if ph != "forma" or pause or not run: return
 	stroke = 0.35
+	pad_target += 0.5
 	var good := hk >= 0.5
 	catch_v += 0.16 if good else 0.07
 	events.append({"e": "paddle", "good": good, "v": minf(1.0, catch_v)})

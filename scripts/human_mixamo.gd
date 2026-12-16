@@ -559,9 +559,11 @@ func apply_pose(base: Vector3, f: Vector3, nb: Vector3, upv: Vector3, ch: Vector
 		_rot_bone("mixamorig_RightFoot", Vector3.RIGHT, 0.20)
 
 		var ph0 := pad_ph if pad_ph >= 0.0 else tt * 0.95
-		var torso_roll := sin(ph0 * TAU) * 0.18 * (1.0 - push)
-		_rot_bone("mixamorig_Spine1", Vector3.UP, torso_roll * 0.55)
-		_rot_bone("mixamorig_Spine2", Vector3.UP, torso_roll * 0.45)
+		var act_k := clampf(ph0 * 4.5, 0.0, 1.0)
+		var torso_roll := (sin(ph0 * TAU) * 0.22 * act_k + sin(tt * 1.4) * 0.04 * (1.0 - act_k)) * (1.0 - push)
+		_rot_bone("mixamorig_Spine", Vector3.UP, torso_roll * 0.22)
+		_rot_bone("mixamorig_Spine1", Vector3.UP, torso_roll * 0.42)
+		_rot_bone("mixamorig_Spine2", Vector3.UP, torso_roll * 0.46)
 		sk.force_update_all_bone_transforms()
 
 		for side_i in 2:
@@ -570,26 +572,35 @@ func apply_pose(base: Vector3, f: Vector3, nb: Vector3, upv: Vector3, ch: Vector
 			var u := fposmod(ph0 + (0.0 if side_i == 0 else 0.5), 1.0)
 			var u_arm: Vector3; var u_fore: Vector3; var u_hand: Vector3; var u_palm: Vector3
 			if u < 0.56:
-				# Freestyle underwater catch & deep pull strictly OUTSIDE board rails, palm kept facing water/down (+Z)
+				# Freestyle underwater catch & deep high-elbow pull (palm facing back & down into water)
 				var k := u / 0.56
-				u_arm = Vector3(sg * (0.64 + 0.14 * sin(k * PI)), lerpf(0.84, -0.64, k), 0.22 + 0.54 * sin(k * PI))
-				u_fore = Vector3(sg * (0.62 + 0.08 * sin(k * PI)), lerpf(0.68, -0.90, k), lerpf(0.42, 0.26, k) + 0.60 * sin(k * PI))
-				u_hand = Vector3(u_fore.x * 0.92, u_fore.y - 0.16, u_fore.z + 0.22)
-				u_palm = Vector3(0.0, -0.35, 0.94)
+				u_arm = Vector3(sg * (0.44 + 0.14 * sin(k * PI)), lerpf(0.90, -0.68, k), 0.14 + 0.58 * sin(k * PI))
+				u_fore = Vector3(sg * (0.32 + 0.10 * sin(k * PI)), lerpf(0.86, -0.82, k), lerpf(0.30, 0.18, k) + 0.80 * sin(k * PI))
+				u_hand = Vector3(sg * 0.22, lerpf(0.55, -0.95, k), 0.45 + 0.35 * sin(k * PI))
+				u_palm = Vector3(0.0, -0.62, 0.78)
 			else:
-				# High-elbow over-water freestyle recovery outside rails, palm rotated flat downward toward water
+				# True bent-elbow S-recovery above water (elbow high -Z, forearm & palm relaxed down toward nose)
 				var k := (u - 0.56) / 0.44
 				var ks := smoothstep(0.0, 1.0, k)
-				u_arm = Vector3(sg * (0.66 + 0.20 * sin(k * PI)), lerpf(-0.64, 0.84, ks), -0.16 - 0.50 * sin(k * PI))
-				u_fore = Vector3(sg * (0.64 + 0.14 * sin(k * PI)), lerpf(-0.62, 0.88, ks), -0.06 - 0.22 * sin(k * PI))
-				u_hand = u_fore + Vector3(0.0, 0.12, 0.12)
-				u_palm = Vector3(0.0, 0.0, 1.0)
+				u_arm = Vector3(sg * (0.76 + 0.16 * sin(k * PI)), lerpf(-0.62, 0.78, ks), -0.14 - 0.68 * sin(k * PI))
+				u_fore = Vector3(sg * (0.34 + 0.10 * sin(k * PI)), lerpf(-0.36, 0.90, ks), 0.18 - 0.06 * sin(k * PI))
+				u_hand = Vector3(sg * 0.28, lerpf(0.10, 0.88, ks), 0.35)
+				u_palm = Vector3(0.0, -0.10, 0.99)
+			if act_k < 0.999:
+				# Poised floating rest beside rails before first tap
+				u_arm = Vector3(sg * 0.40, 0.66, 0.28).lerp(u_arm, act_k)
+				u_fore = Vector3(sg * 0.28, 0.80, 0.34).lerp(u_fore, act_k)
+				u_hand = Vector3(sg * 0.24, 0.84, 0.30).lerp(u_hand, act_k)
+				u_palm = Vector3(0.0, -0.08, 1.0).lerp(u_palm, act_k).normalized()
 			if push > 0.02:
 				var pk := clampf(push, 0.0, 1.0)
-				u_arm = u_arm.lerp(Vector3(sg * 0.56, -0.30, 0.70), pk)
-				u_fore = u_fore.lerp(Vector3(sg * -0.14, 0.18, 0.94), pk)
-				u_hand = u_hand.lerp(Vector3(sg * 0.12, 0.90, 0.08), pk)
+				u_arm = u_arm.lerp(Vector3(sg * 0.44, -0.20, 0.60), pk)
+				u_fore = u_fore.lerp(Vector3(sg * -0.20, 0.08, 0.94), pk)
+				u_hand = u_hand.lerp(Vector3(sg * 0.08, 0.92, 0.08), pk)
 				u_palm = u_palm.lerp(Vector3(0.0, 0.0, 1.0), pk).normalized()
+			var sh_reach := (0.22 + 0.32 * cos(u * TAU)) * act_k * (1.0 - push)
+			_aim_bone("mixamorig_%sShoulder" % sn, "mixamorig_%sArm" % sn, Vector3(sg * 0.88, sh_reach, 0.05 * sin(u * TAU) * act_k), 0.75)
+			sk.force_update_all_bone_transforms()
 			_aim_bone("mixamorig_%sArm" % sn, "mixamorig_%sForeArm" % sn, u_arm, 0.95)
 			sk.force_update_all_bone_transforms()
 			_aim_bone("mixamorig_%sForeArm" % sn, "mixamorig_%sHand" % sn, u_fore, 0.95)

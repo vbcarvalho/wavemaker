@@ -843,6 +843,7 @@ func _snap() -> Dictionary:
 	for p in g.pods: pds.append({"id": p.id, "x": p.x, "y": p.y, "t": p.t})
 	var wake := 2 if (s.spd >= g.air_360_spd() or (g.chain >= 2 and g.chain_t > 0.0)) else (1 if s.spd >= g.air_spd() else 0)
 	return {"t": g.t, "ph": g.ph, "ph_t": g.ph_t, "gap": g.gap, "hk": g.hk, "lipk": g.lipk, "brkk": g.brkk, "tube": g.tube, "tube_t": g.tube_time, "trx": g.trx(),
+		"stroke": g.stroke, "catch_v": g.catch_v, "pad_target": g.pad_target,
 		"s": {"x": s.x, "ang": s.ang, "air": s.air, "airD": s.airD, "air360": s.air360, "accs": s.accs, "vx": s.vx, "spd": s.spd, "wipe_t": s.wipe_t,
 			"wipe_d": s.wipe_d, "wipe_k": s.wipe_k, "pop_t": s.get("pop_t", 0.0), "esc": s.esc, "sk": s.sk, "alt": s.alt, "inv": s.inv,
 			"stall": s.get("stall", 0.0), "floater": s.get("floater", false), "saida_k": s.get("saida_k", ""), "wake": wake}, "ob": obs, "pods": pds}
@@ -903,9 +904,17 @@ func _render(dt: float) -> void:
 	var spin := 0.0
 	if s.air > 0.0: spin = (1.0 - s.air / s.airD) * TAU * (2.0 if s.air360 else 1.0)
 	var flt_lift := 0.16 if (s.get("floater", false) and air <= 0.0) else 0.0
-	var strk_k := clampf(float(V.get("stroke", 0.0)) / 0.35, 0.0, 1.0)
-	if pad > 0.0:
-		pad_ph += dt * (0.68 + 1.55 * strk_k + 0.48 * float(V.get("catch_v", 0.0)))
+	var pad_tgt: float = float(V.get("pad_target", 0.0))
+	var pad_err := 0.0
+	if V.ph == "forma" and pad_tgt <= 0.001:
+		pad_ph = 0.0
+	elif pad > 0.0:
+		if pad_tgt < pad_ph - 0.25:
+			pad_ph = pad_tgt
+		pad_err = maxf(0.0, pad_tgt - pad_ph)
+		if pad_err > 0.001:
+			pad_ph += minf(pad_err, dt * clampf(1.85 + pad_err * 3.8, 1.85, 7.5))
+	var strk_k := clampf(maxf(float(V.get("stroke", 0.0)) / 0.35, pad_err * 2.0), 0.0, 1.0)
 	# rhythmic "saltinhos" (pumping hops) when generating speed down the wave face
 	var pump_hop := 0.0; var pump_c := 0.0; var pump_pitch := 0.0
 	var p_want := 0.0
