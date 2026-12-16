@@ -155,56 +155,56 @@ void fragment(){
 	base = mix(base, top_col, smoothstep(0.32, 0.98, hr));
 
 	// Subsurface scattering through the pitching lip & crest + saturated emerald Green Room inside the barrel
-	float thin = max(attr.x * 0.92, smoothstep(0.54, 1.0, hr) * 0.34);
+	float thin = max(attr.x * 0.94, smoothstep(0.50, 1.0, hr) * 0.38);
 	float back = pow(clamp(dot(-v, sn) * 0.5 + 0.5, 0.0, 1.0), 2.4);
-	float sun_thru = pow(max(dot(-v, sn), 0.0), 3.8);
-	vec3 sss = (glow_col * (0.28 + 0.72 * back) + vec3(0.20, 0.28, 0.12) * sun_thru) * thin;
+	float sun_thru = pow(max(dot(-v, sn), 0.0), 3.6);
+	vec3 sss = (glow_col * (0.30 + 0.74 * back) + vec3(0.16, 0.26, 0.14) * sun_thru) * thin;
 	vec3 col = base + sss;
 	if (ins > 0.5) {
-		col = mix(col * 0.72, glow_col * 0.62 + mid_col * 0.42, 0.46);
+		col = mix(col * 0.72, glow_col * 0.65 + mid_col * 0.40, 0.48);
 	}
 	if (attr.z > 0.01) {
-		vec3 room_c = mix(deep_col * 0.62 + mid_col * 0.35, glow_col * 0.66, 0.35 + 0.40 * hr);
-		float ribs = pow(ridge(vec2(wp.x * 2.2 + wp.y * 1.3, (wp.z + scroll) * 0.55)), 2.6) * 0.18 * det;
-		col = mix(col, room_c + glow_col * ribs, attr.z * 0.62);
+		vec3 room_c = mix(deep_col * 0.58 + mid_col * 0.36, glow_col * 0.68, 0.38 + 0.42 * hr);
+		float ribs = pow(ridge(vec2(wp.x * 2.8 + wp.y * 1.4, (wp.z + scroll) * 0.65)), 2.8) * 0.20 * det;
+		col = mix(col, room_c + glow_col * ribs, attr.z * 0.65);
 	}
 
-	// Shallow-water solar caustics dancing in the translucent trough & lower face
-	if (part == 0 && hr < 0.34 && attr.y < 0.45) {
-		highp vec2 cq = vec2(wp.x * 1.45 - tim * 0.55, (wp.z + scroll) * 0.82 + tim * 0.32);
-		float caust = lace_web(cq) * (1.0 - smoothstep(0.04, 0.34, hr)) * (1.0 - attr.z) * det;
-		col += (glow_col * 0.65 + vec3(0.35, 0.36, 0.20)) * caust * 0.34;
+	// Subtle sunlit shallow-water shimmer only at the very bottom trough (clean, film-like wave wall above)
+	if (part == 0 && hr < 0.16 && attr.y < 0.40) {
+		highp vec2 cq = vec2(wp.x * 1.65 - tim * 0.55, (wp.z + scroll) * 0.90 + tim * 0.30);
+		float caust = lace_web(cq) * (1.0 - smoothstep(0.02, 0.16, hr)) * (1.0 - attr.z) * det;
+		col += (glow_col * 0.62 + vec3(0.18, 0.24, 0.22)) * caust * 0.20;
 	}
 
-	// Fresnel sky reflection + dual-lobe liquid sheen & dancing sun-glitter diamonds
-	col = mix(col, refl, F * (0.82 - 0.24 * attr.z));
+	// Fresnel sky reflection + sleek glassy liquid sheen & crisp sun glitter
+	col = mix(col, refl, F * (0.80 - 0.22 * attr.z));
 	highp vec3 hv = normalize(sn + v);
-	float spec_broad = pow(max(dot(n, hv), 0.0), 46.0) * 0.28;
-	float spec_glint = pow(max(dot(n_glint, hv), 0.0), 240.0) * 2.35 * det;
-	col += vec3(1.0, 0.96, 0.88) * (spec_broad + spec_glint) * (1.0 - 0.65 * attr.z);
+	float spec_broad = pow(max(dot(n, hv), 0.0), 54.0) * 0.26;
+	float spec_glint = pow(max(dot(n_glint, hv), 0.0), 260.0) * 2.15 * det;
+	col += vec3(0.97, 0.99, 1.0) * (spec_broad + spec_glint) * (1.0 - 0.65 * attr.z);
 
-	// Cellular drawn-up sea-foam lace on the wave face (replaces synthetic sine bands)
+	// Fine stretched liquid water draw-lines flowing smoothly up the wave face (film-like, zero boxy caustic grid)
 	if (part != 2 && attr.y < 0.85) {
-		highp vec2 lq = vec2(wp.x * 1.35 - tim * 0.62 + b0 * 1.4, (wp.z + scroll) * 0.62 + wp.y * 0.35);
-		float web = lace_web(lq);
-		float streak = smoothstep(0.54, 0.82, vn(vec2(wp.x * 3.2 - tim * 0.8, (wp.z + scroll) * 0.28))) * 0.45;
-		float draw_mask = smoothstep(0.02, 0.22, hr) * (1.0 - smoothstep(0.82, 1.04, hr)) * det * (1.0 - 0.55 * attr.z);
-		float lace_a = clamp((web * 0.85 + streak * web) * draw_mask * 0.52, 0.0, 0.65);
-		col = mix(col, vec3(0.88, 0.96, 0.97), lace_a);
+		highp vec2 dq = vec2(wp.x * 4.8 - tim * 0.88 + b0 * 0.65, (wp.z + scroll) * 0.26 + wp.y * 0.22);
+		float draw_streak = smoothstep(0.56, 0.88, vn(dq)) * smoothstep(0.32, 0.78, vn(dq * vec2(0.55, 2.2) + vec2(1.7, 4.3)));
+		float lip_foam_bleed = smoothstep(0.76, 1.02, hr) * ridge(vec2(wp.x * 2.8, (wp.z + scroll) * 1.15 - tim * 0.35)) * 0.34;
+		float draw_mask = smoothstep(0.04, 0.22, hr) * det * (1.0 - 0.50 * attr.z);
+		float streak_a = clamp((draw_streak * 0.17 + lip_foam_bleed * 0.42) * draw_mask, 0.0, 0.44);
+		col = mix(col, mix(top_col * 1.18 + vec3(0.18), vec3(0.92, 0.98, 1.0), 0.55), streak_a);
 	}
 
-	// Volumetric 3D self-shadowed billowing whitewater & cellular sea-foam margin
-	highp vec2 fq = vec2(wp.x * 2.0 + tim * 0.22, (wp.z + scroll) * 1.25 + wp.y * 1.35 - tim * 0.68);
+	// Volumetric 3D self-shadowed pure-white billowing whitewater & crisp aerated foam margin
+	highp vec2 fq = vec2(wp.x * 2.1 + tim * 0.22, (wp.z + scroll) * 1.30 + wp.y * 1.40 - tim * 0.68);
 	highp float fnz = fbm(fq);
-	highp float flace = ridge(fq * 2.3);
+	highp float flace = ridge(fq * 2.4);
 	float fm_raw = attr.y + (fnz - 0.48) * 0.68 + (flace - 0.5) * 0.22;
 	float fm = smoothstep(0.36, 0.58, fm_raw);
 	float fm_edge = smoothstep(0.22, 0.40, fm_raw) * (1.0 - fm) * flace * det;
-	float pillow_lit = clamp(0.45 + 0.55 * max(dot(n, sn), 0.0) + (fnz - 0.45) * 0.65, 0.0, 1.15);
-	vec3 foam_shadow = mix(mid_col * 0.55 + vec3(0.42, 0.54, 0.60), vec3(0.76, 0.87, 0.91), 0.62);
-	vec3 foam_sun = vec3(1.0, 0.99, 0.97);
-	vec3 fc = mix(foam_shadow, foam_sun, clamp(pillow_lit, 0.0, 1.0)) + vec3(0.06, 0.06, 0.05) * flace * attr.y;
-	col = mix(col, vec3(0.90, 0.96, 0.98), fm_edge * 0.72);
+	float pillow_lit = clamp(0.46 + 0.54 * max(dot(n, sn), 0.0) + (fnz - 0.45) * 0.65, 0.0, 1.15);
+	vec3 foam_shadow = mix(mid_col * 0.45 + vec3(0.44, 0.58, 0.66), vec3(0.78, 0.90, 0.96), 0.66);
+	vec3 foam_sun = vec3(1.0, 1.0, 1.0);
+	vec3 fc = mix(foam_shadow, foam_sun, clamp(pillow_lit, 0.0, 1.0)) + vec3(0.05, 0.06, 0.07) * flace * attr.y;
+	col = mix(col, vec3(0.92, 0.98, 1.0), fm_edge * 0.72);
 	col = mix(col, fc, fm);
 	// Soft highlight shoulder compression so sunlit crests stay rich turquoise instead of clamping to flat white
 	col = col / (vec3(1.0) + max(col - vec3(0.70), vec3(0.0)) * 0.62);

@@ -51,8 +51,8 @@ void fragment(){
 	float al = edge * vc.a;
 	if (al < 0.012) discard;
 	float sun_lit = clamp(0.48 + c.y * 1.15 + (nz - 0.45) * 0.45, 0.0, 1.0);
-	vec3 shd_col = vec3(0.74, 0.87, 0.93);
-	vec3 sun_col = vec3(1.03, 1.01, 0.98);
+	vec3 shd_col = vec3(0.76, 0.89, 0.96);
+	vec3 sun_col = vec3(1.02, 1.02, 1.03);
 	ALBEDO = vc.rgb * mix(shd_col, sun_col, sun_lit);
 	ALPHA = al;
 }"""
@@ -87,46 +87,47 @@ static func lip_at(z: float) -> Dictionary:
 ## procedural whitewater every frame (deterministic, no state)
 func wave_foam(t: float) -> void:
 	var zf := Wave.zf; var dr := Wave.dir
-	var hs := Wave.HW / 11.0
+	var hs := Wave.HW / 7.2
+	var hs_l := Wave.HW / 11.0
 	for i in 320:
 		var zi := zf + (-3.2 + 4.6 * hh(i)) * dr
 		var L := lip_at(zi)
 		if L.w < 0.6: continue
 		var p := fposmod(t * 0.75 + hh(i + 7), 1.0)
-		add(Vector3(L.Lr + (hh(i + 3) - 0.5) * 3.0 * hs * (0.6 + p), L.ty + p * (2.0 + 5.0 * hh(i + 5)) * hs * (1.1 - 0.5 * p) + 0.2, zi), (1.4 + 3.2 * p) * lerpf(1.0, hs, 0.6), 0.9 * (1.0 - p * p))
+		add(Vector3(L.Lr + (hh(i + 3) - 0.5) * 2.4 * hs * (0.6 + p), L.ty + p * (1.8 + 4.0 * hh(i + 5)) * hs_l * (1.1 - 0.5 * p) + 0.16, zi), (1.1 + 2.5 * p) * lerpf(1.0, hs, 0.55), 0.9 * (1.0 - p * p))
 	var nw := int(440 * Wave.brkk)
-	var xspan := maxf(11.0, Wave.XW - 0.6)
+	var xspan := maxf(6.4, Wave.XW - 0.4)
 	for i in nw:
-		var d := pow(hh(i + 101), 1.25) * 62.0; var zi := zf - (0.4 + d) * dr; var X := -0.6 * hs + (xspan + 0.6 * hs) * hh(i + 202)
+		var d := pow(hh(i + 101), 1.25) * 58.0; var zi := zf - (0.4 + d) * dr; var X := -0.45 * hs + (xspan + 0.45 * hs) * hh(i + 202)
 		var w_y := Wave.h(X, zi)
-		add(Vector3(X + sin(t * 1.6 + i) * 0.25, w_y + 0.35 + 2.1 * hs * hh(i + 303) * (1.0 - clampf(X / Wave.XW, 0.0, 1.0)) * (1.0 - d / 78.0) + 0.30 * sin(t * 2.2 + i * 1.7), zi), (1.9 + 2.5 * hh(i + 404)) * lerpf(1.0, hs, 0.55), 0.58 + 0.22 * hh(i + 505))
+		add(Vector3(X + sin(t * 1.6 + i) * 0.20, w_y + 0.25 + 1.55 * hs * hh(i + 303) * (1.0 - clampf(X / Wave.XW, 0.0, 1.0)) * (1.0 - d / 78.0) + 0.22 * sin(t * 2.2 + i * 1.7), zi), (1.4 + 2.0 * hh(i + 404)) * lerpf(1.0, hs, 0.52), 0.58 + 0.22 * hh(i + 505))
 	var nc := int(160 * Wave.brkk)
 	for i in nc:
-		var d := pow(hh(i + 1401), 1.15) * 58.0; var zi := zf - (0.3 + d) * dr
+		var d := pow(hh(i + 1401), 1.15) * 54.0; var zi := zf - (0.3 + d) * dr
 		var p := fposmod(t * 0.65 + hh(i + 1413), 1.0)
-		var Xc := lerpf(-1.2, 2.6, hh(i + 1427)) * hs
-		add(Vector3(Xc, Wave.h(Xc, zi) + (0.4 + 2.4 * p * (1.0 - 0.45 * p)) * hs * (1.0 - d / 80.0), zi), (2.2 + 2.8 * hh(i + 1439)) * lerpf(1.0, hs, 0.58), (0.62 + 0.22 * hh(i + 1451)) * (1.0 - p * 0.65))
+		var Xc := lerpf(-0.9, 2.0, hh(i + 1427)) * hs
+		add(Vector3(Xc, Wave.h(Xc, zi) + (0.32 + 1.8 * p * (1.0 - 0.45 * p)) * hs * (1.0 - d / 80.0), zi), (1.7 + 2.2 * hh(i + 1439)) * lerpf(1.0, hs, 0.55), (0.62 + 0.22 * hh(i + 1451)) * (1.0 - p * 0.65))
 	for i in 200:
 		var zi := zf + (0.3 + 9.0 * hh(i + 606)) * dr; var L := lip_at(zi)
 		if L.w < 0.25: continue
 		var u := 0.82 + 0.18 * hh(i + 707); var q := _bez(L, u)
-		add(Vector3(q.x + (hh(i + 808) - 0.5) * 0.4, q.y + (hh(i + 909) - 0.3) * 0.4, zi), 0.4 + 0.6 * hh(i), 0.55 * L.w)
+		add(Vector3(q.x + (hh(i + 808) - 0.5) * 0.3, q.y + (hh(i + 909) - 0.3) * 0.3, zi), 0.32 + 0.48 * hh(i), 0.55 * L.w)
 	for i in 520:
 		var zi := zf + (-6.0 + 52.0 * hh(i + 1001)) * dr; var L := lip_at(zi); var p := fposmod(t * 0.45 + hh(i + 1102), 1.0)
 		var near := clampf(1.0 - ((zi - zf) * dr) / 32.0, 0.25, 1.0)
-		add(Vector3(-0.2 - p * 8.2 + (hh(i + 1203) - 0.5) * 2.0, L.H + 0.18 + p * 2.5 * near, zi + (hh(i + 1304) - 0.5) * 1.2), (0.8 + 2.3 * p) * lerpf(1.0, hs, 0.35), 0.26 * (1.0 - p) * near)
-	# Barrel spit ("bafo do tubo"): pressurized mist jetting forward out of the hollow tube mouth
+		add(Vector3(-0.18 - p * 6.5 + (hh(i + 1203) - 0.5) * 1.5, L.H + 0.14 + p * 1.9 * near, zi + (hh(i + 1304) - 0.5) * 1.0), (0.65 + 1.85 * p) * lerpf(1.0, hs, 0.35), 0.26 * (1.0 - p) * near)
+	# Barrel spit ("bafo do tubo"): pressurized pure-white mist jetting forward out of the hollow tube mouth
 	if Wave.lipk > 0.45 and Wave.brkk > 0.25:
 		var spit_k := clampf((Wave.lipk - 0.45) / 0.55, 0.0, 1.0) * Wave.brkk
-		for i in 85:
+		for i in 105:
 			var p := fposmod(t * 1.35 + hh(i + 2201), 1.0)
-			var zi := zf + (0.4 + p * 10.5 + hh(i + 2213) * 2.2) * dr
+			var zi := zf + (0.4 + p * 9.0 + hh(i + 2213) * 2.0) * dr
 			var L0 := lip_at(zf + 0.8 * dr)
 			var ang_s := hh(i + 2229) * TAU
-			var rad_s := (0.4 + 1.8 * p) * hs * hh(i + 2243)
+			var rad_s := (0.3 + 1.45 * p) * hs * hh(i + 2243)
 			var sx: float = float(L0.Lr) * 0.52 + cos(ang_s) * rad_s
-			var sy: float = maxf(Wave.h(maxf(0.0, sx), zi) + 0.3, float(L0.H) * 0.46 + sin(ang_s) * rad_s * 0.75 + p * 0.8 * hs)
-			add(Vector3(sx, sy, zi), (1.1 + 2.6 * p) * lerpf(1.0, hs, 0.5), 0.36 * spit_k * (1.0 - p * p))
+			var sy: float = maxf(Wave.h(maxf(0.0, sx), zi) + 0.25, float(L0.H) * 0.46 + sin(ang_s) * rad_s * 0.75 + p * 0.65 * hs)
+			add(Vector3(sx, sy, zi), (0.85 + 2.1 * p) * lerpf(1.0, hs, 0.45), 0.40 * spit_k * (1.0 - p * p))
 
 func _bez(L: Dictionary, u: float) -> Vector2:
 	var H: float = L.H; var Lr: float = L.Lr; var ty: float = L.ty; var w: float = L.w * (1.0 - 0.55 * L.b)

@@ -3,12 +3,13 @@ extends Node3D
 ## Articulated surfer + board built from simple meshes and posed procedurally every frame.
 
 const MixamoHuman = preload("res://scripts/human_mixamo.gd")
-const G := 0.8
+const G := 1.0
 var parts := {}
 var board: MeshInstance3D
 var human: Human
 var mixamo: MixamoHuman
-var colors := {"board": Color("#f6f1e4"), "rail": Color("#e0663a"), "top": Color("#ff5a3c"), "shorts": Color("#1c2a44"), "skin": Color("#d9946b"), "hair": Color("#2a1d14")}
+var is_fem := false
+var colors := {"board": Color("#f6f1e4"), "rail": Color("#e0663a"), "top": Color("#ff5a3c"), "shorts": Color("#1c2a44"), "skin": Color("#d9946b"), "hair": Color("#2a1d14"), "wood": false, "bkind": "short"}
 # last pose, used for spray and the camera
 var base := Vector3.ZERO
 var fwd := Vector3.FORWARD
@@ -23,8 +24,9 @@ static var _cyl: CylinderMesh
 static var _cyl_up: CylinderMesh     # thicker at the top end (thighs, shins)
 static var _cyl_dn: CylinderMesh     # thicker at the bottom end (arms)
 static var _sph: SphereMesh
-static var _board_mesh: ArrayMesh
+static var _board_meshes := {}
 static var _mats := {}
+static var _wood_shader: Shader
 
 static func mat(c: Color, rough := 0.55, spec := 0.55) -> StandardMaterial3D:
 	var k := "%s:%.2f:%.2f" % [c.to_html(), rough, spec]
@@ -36,9 +38,10 @@ static func mat(c: Color, rough := 0.55, spec := 0.55) -> StandardMaterial3D:
 	return _mats[k]
 
 func _init(cols := {}, use_human := true, female := false, long_hair := false, char_id := "") -> void:
+	is_fem = female
 	for k in cols: colors[k] = cols[k]
-	if _board_mesh == null: _board_mesh = Surfer.build_board_mesh()
-	board = MeshInstance3D.new(); board.mesh = _board_mesh; add_child(board)
+	var bk := str(colors.get("bkind", "short"))
+	board = MeshInstance3D.new(); board.mesh = Surfer.get_board_mesh(bk); add_child(board)
 	if use_human and char_id != "" and ResourceLoader.exists(MixamoHuman.MODELS.get(char_id, "")):
 		mixamo = MixamoHuman.new(char_id); add_child(mixamo)
 	elif use_human and ResourceLoader.exists(Human.SCENE):
@@ -61,9 +64,28 @@ func _init(cols := {}, use_human := true, female := false, long_hair := false, c
 		_add("hair", _sph, colors.hair)
 	set_palette(colors)
 
+static func _wood_mat(c: Color) -> ShaderMaterial:
+	if _wood_shader == null:
+		_wood_shader = Shader.new()
+		_wood_shader.code = """shader_type spatial;
+uniform vec3 base_col : source_color = vec3(0.79, 0.55, 0.32);
+varying vec3 bp;
+void vertex(){ bp = VERTEX; }
+void fragment(){
+	float grain = sin(bp.x * 62.0 + sin(bp.z * 3.8) * 1.4) * 0.5 + 0.5;
+	float ring = sin(bp.x * 18.0 + bp.z * 1.2) * 0.5 + 0.5;
+	vec3 col = mix(base_col * 0.74, base_col * 1.14, clamp(grain * 0.65 + ring * 0.35, 0.0, 1.0));
+	ALBEDO = col; ROUGHNESS = 0.24; SPECULAR = 0.72; RIM = 0.14;
+}"""
+	var m := ShaderMaterial.new(); m.shader = _wood_shader; m.set_shader_parameter("base_col", c)
+	return m
+
 func set_palette(cols: Dictionary) -> void:
 	for k in cols: colors[k] = cols[k]
-	board.set_surface_override_material(0, Surfer.mat(colors.board, 0.20, 0.80))
+	var bk := str(colors.get("bkind", "short"))
+	if board: board.mesh = Surfer.get_board_mesh(bk)
+	var is_w := bool(colors.get("wood", false))
+	board.set_surface_override_material(0, Surfer._wood_mat(colors.board) if is_w else Surfer.mat(colors.board, 0.20, 0.80))
 	board.set_surface_override_material(1, Surfer.mat(colors.rail, 0.26, 0.74))
 	if mixamo:
 		mixamo.set_style(colors.top, colors.hair)
@@ -89,17 +111,43 @@ func set_first_person(fp: bool, stand_mode := false) -> void:
 func _add(k: String, m: Mesh, c: Color) -> void:
 	var mi := MeshInstance3D.new(); mi.mesh = m; mi.material_override = Surfer.mat(c); add_child(mi); parts[k] = mi
 
-static func build_board_mesh() -> ArrayMesh:
-	var N := 20; var LB := 2.3; var BL := -1.05; var pts := PackedVector2Array()
+static func get_board_mesh(kind := "short") -> ArrayMesh:
+	var k := kind if kind in ["short", "fish", "long", "gun"] else "short"
+	if not _board_meshes.has(k):
+		_board_meshes[k] = build_board_mesh(k)
+	return _board_meshes[k]
+
+static func build_board_mesh(kind := "short") -> ArrayMesh:
+	var N := 24
+	var LB := 1.98; var BL := -0.92; var max_w := 0.285; var th := 0.068
+	var nose_u := 0.42; var tail_notch := 0.0
+	match kind:
+		"fish":
+			LB = 1.86; BL = -0.86; max_w = 0.325; th = 0.072; nose_u = 0.35; tail_notch = 0.14
+		"long":
+			LB = 2.62; BL = -1.24; max_w = 0.335; th = 0.078; nose_u = 0.48
+		"gun":
+			LB = 2.50; BL = -1.16; max_w = 0.260; th = 0.072; nose_u = 0.45
+	var pts := PackedVector2Array()
 	var hw := func(l: float) -> float:
 		var q := clampf((l - BL) / LB, 0.0, 1.0)
-		return 0.29 * sqrt(maxf(0.0, 1.0 - pow((q - 0.42) / 0.58, 2.0))) if q > 0.42 else 0.29 * (1.0 - 0.5 * pow((0.42 - q) / 0.42, 2.0))
+		if kind == "long":
+			if q > 0.50: return max_w * sqrt(maxf(0.02, 1.0 - pow((q - 0.50) / 0.50, 2.2)))
+			return max_w * (1.0 - 0.34 * pow((0.50 - q) / 0.50, 1.85))
+		elif kind == "fish":
+			if q > nose_u: return max_w * sqrt(maxf(0.0, 1.0 - pow((q - nose_u) / (1.0 - nose_u), 2.0)))
+			return max_w * (1.0 - 0.32 * pow((nose_u - q) / nose_u, 2.0))
+		elif kind == "gun":
+			if q > nose_u: return max_w * pow(maxf(0.0, 1.0 - pow((q - nose_u) / (1.0 - nose_u), 1.8)), 0.72)
+			return max_w * (1.0 - 0.72 * pow((nose_u - q) / nose_u, 1.75))
+		return max_w * sqrt(maxf(0.0, 1.0 - pow((q - nose_u) / (1.0 - nose_u), 2.0))) if q > nose_u else max_w * (1.0 - 0.52 * pow((nose_u - q) / nose_u, 2.0))
 	for i in N + 1:
 		var l := BL + LB * i / N; pts.append(Vector2(hw.call(l), l))
+	if tail_notch > 0.0:
+		pts.append(Vector2(0.0, BL + tail_notch))
 	for i in range(N, -1, -1):
 		var l := BL + LB * i / N; pts.append(Vector2(-hw.call(l), l))
 	var tri := Geometry2D.triangulate_polygon(pts)
-	var th := 0.07
 	var m := ArrayMesh.new()
 	# Surface 0: board deck
 	var st0 := SurfaceTool.new(); st0.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -107,7 +155,7 @@ static func build_board_mesh() -> ArrayMesh:
 		for id in [tri[i], tri[i + 1], tri[i + 2]]:
 			var p: Vector2 = pts[id]; st0.set_normal(Vector3.UP); st0.add_vertex(Vector3(p.x, th, p.y))
 	st0.commit(m)
-	# Surface 1: bottom, rails and center stringer
+	# Surface 1: bottom, rails, center stringer and shape-specific fins
 	var st1 := SurfaceTool.new(); st1.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in range(0, tri.size(), 3):
 		for id in [tri[i], tri[i + 2], tri[i + 1]]:
@@ -117,9 +165,9 @@ static func build_board_mesh() -> ArrayMesh:
 		var n := Vector3(b.y - a.y, 0, -(b.x - a.x)).normalized()
 		for v in [Vector3(a.x, 0, a.y), Vector3(b.x, 0, b.y), Vector3(b.x, th, b.y), Vector3(a.x, 0, a.y), Vector3(b.x, th, b.y), Vector3(a.x, th, a.y)]:
 			st1.set_normal(n); st1.add_vertex(v)
-	for v in [Vector3(-0.012, th + 0.003, BL + 0.1), Vector3(0.012, th + 0.003, BL + 0.1), Vector3(0.012, th + 0.003, BL + LB - 0.08), Vector3(-0.012, th + 0.003, BL + 0.1), Vector3(0.012, th + 0.003, BL + LB - 0.08), Vector3(-0.012, th + 0.003, BL + LB - 0.08)]:
+	var st_z0 := BL + tail_notch + 0.08
+	for v in [Vector3(-0.011, th + 0.003, st_z0), Vector3(0.011, th + 0.003, st_z0), Vector3(0.011, th + 0.003, BL + LB - 0.08), Vector3(-0.011, th + 0.003, st_z0), Vector3(0.011, th + 0.003, BL + LB - 0.08), Vector3(-0.011, th + 0.003, BL + LB - 0.08)]:
 		st1.set_normal(Vector3.UP); st1.add_vertex(v)
-	# Sculpted 3D thruster tri-fin set (center fin + 2 canted side fins) underneath the tail
 	var add_fin := func(fx: float, fz0: float, chord: float, depth: float, rake: float, cant: float) -> void:
 		var th_f := 0.0055
 		var p_le := Vector3(fx, 0.005, fz0 + chord)
@@ -133,9 +181,15 @@ static func build_board_mesh() -> ArrayMesh:
 			var tri2 := [p_te + off, p_mid + off, p_tip * 1.0] if sg_f > 0.0 else [p_te + off, p_tip * 1.0, p_mid + off]
 			for fv in tri1: st1.set_normal(n_f); st1.add_vertex(fv)
 			for fv in tri2: st1.set_normal(n_f); st1.add_vertex(fv)
-	add_fin.call(0.0, BL + 0.13, 0.15, 0.135, 0.045, 0.0)
-	add_fin.call(0.155, BL + 0.25, 0.14, 0.122, 0.040, 0.018)
-	add_fin.call(-0.155, BL + 0.25, 0.14, 0.122, 0.040, -0.018)
+	if kind == "fish":
+		add_fin.call(0.185, BL + 0.22, 0.19, 0.145, 0.055, 0.020)
+		add_fin.call(-0.185, BL + 0.22, 0.19, 0.145, 0.055, -0.020)
+	elif kind == "long":
+		add_fin.call(0.0, BL + 0.24, 0.19, 0.225, 0.085, 0.0)
+	else:
+		add_fin.call(0.0, BL + 0.13, 0.15, 0.135, 0.045, 0.0)
+		add_fin.call(0.15, BL + 0.25, 0.14, 0.122, 0.040, 0.018)
+		add_fin.call(-0.15, BL + 0.25, 0.14, 0.122, 0.040, -0.018)
 	st1.commit(m)
 	return m
 
@@ -184,7 +238,7 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 	if mixamo:
 		var wall_k := clampf(maxf(1.0 if tube else 0.0, float(mv.get("stall", 0.0))) * (1.0 - claim), 0.0, 1.0)
 		wall_touch = wall_k
-		var hands: Array[Vector3] = mixamo.apply_pose(B, f, nb, upv, ch, G, tt, pad, push, lift, carve, comp, c, wall_k, claim, float(mv.get("strk_k", 0.0)), bool(mv.get("wipe", false)), float(mv.get("pad_ph", tt * 0.95)))
+		var hands: Array[Vector3] = mixamo.apply_pose(B, f, nb, upv, ch, G, tt, pad, push, lift, carve, comp, c, wall_k, claim, float(mv.get("strk_k", 0.0)), bool(mv.get("wipe", false)), float(mv.get("pad_ph", tt * 0.95)), float(mv.get("air_k", 0.0)))
 		pad_hands[0] = hands[0]; pad_hands[1] = hands[1]
 		var fl_h := (ch.cross(upv).dot(f)) >= 0.0
 		drag_hand = hands[1] if fl_h else hands[0]

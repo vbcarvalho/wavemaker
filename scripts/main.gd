@@ -51,27 +51,32 @@ var kb_mode := false
 
 # director's camera
 const SHOTS := {
-	"lateral": [19.0, 6.5, 5.0, -1.0, 2.0],
-	"close": [10.0, 4.0, 5.0, -0.5, 0.5],
-	"tubo": [8.0, 2.4, 13.0, -0.8, -6.0],
-	"aereo": [9.0, 0.8, 6.5, -0.6, 0.0],
-	"wipe": [3.1, 1.35, 2.7, 0.0, 0.0],
-	"saida": [6.2, 2.5, -3.2, -0.2, 0.2],
-	"golpe": [6.5, 3.0, 5.5, 0.0, 1.5],
-	"drone": [4.0, 24.0, -5.0, 1.0, 7.0],
-	"replay": [8.0, 2.0, -6.0, -0.5, 2.0]}
+	"lateral": [17.0, 5.4, 4.4, -0.8, 1.8],
+	"close": [8.5, 3.2, 4.2, -0.4, 0.4],
+	"tubo": [6.8, 2.0, 11.2, -0.6, -5.0],
+	"housing": [4.2, 0.42, 4.8, -0.4, 1.2],
+	"tele": [28.0, 6.2, 9.5, -0.4, 1.5],
+	"aereo": [8.2, 0.9, 5.8, -0.5, 0.0],
+	"wipe": [2.8, 1.20, 2.4, 0.0, 0.0],
+	"saida": [5.6, 2.2, -2.9, -0.2, 0.2],
+	"golpe": [6.0, 2.6, 4.8, 0.0, 1.2],
+	"drone": [3.5, 19.0, -4.2, 0.8, 5.8],
+	"replay": [7.2, 1.8, -5.4, -0.4, 1.8]}
 var shot := "lateral"
-var cam_mode := "auto"   # "auto" (director + barrel POV) or "pov" (full GoPro 1st-person)
+var cam_mode := "auto"   # "auto" (director + water housing + tele + barrel POV), "pov", "housing", "tele"
 var shot_t := 0.0
 var cam_p := []
 var cam_pos := Vector3.ZERO
 var cam_look := Vector3.ZERO
+var cam_roll := 0.0
 var pov_dir := Vector3.ZERO
 var pov_up_s := Vector3.UP
 var golpe_t := 0.0
 var golpe_at := Vector3.ZERO
 var drone_t := 0.0
 var drone_cd := 12.0
+var tele_t := 0.0
+var tele_cd := 18.0
 var slow_until := 0
 var ko_prev := {}
 var wipe_prev := 0.0
@@ -116,6 +121,7 @@ func _ready() -> void:
 	hud = Hud.new(); hud.main = self; hud.font_disp = font_disp; hud.font_bold = font_bold
 	hud.set_anchors_preset(Control.PRESET_FULL_RECT); hud.mouse_filter = Control.MOUSE_FILTER_IGNORE; ui.add_child(hud)
 	sound = Sound.new(); add_child(sound)
+	sound.music_on = g.music_on
 	kb_mode = not DisplayServer.is_touchscreen_available()
 	g.kb_hint = kb_mode
 	cam_mode = g.cam_pref
@@ -128,7 +134,9 @@ func _ready() -> void:
 		if a.begins_with("--spot="): g.set_spot(a.substr(7))
 		if a.begins_with("--mode="): g.set_game_mode(a.substr(7))
 		if a.begins_with("--cam="): cam_mode = a.substr(6)
-		if a.begins_with("--style="): g.profile.style = int(a.substr(8)); _rebuild_player_surfer()
+		if a.begins_with("--style="): g.profile.style = clampi(int(a.substr(8)), 0, Game.STYLES.size() - 1); _rebuild_player_surfer()
+		if a.begins_with("--board="): g.profile.board_type = clampi(int(a.substr(8)), 0, Game.BOARD_TYPES.size() - 1); g.new_game(); _rebuild_player_surfer()
+		if a == "--nomusic": sound.music_on = false
 		if a == "--custom": open_custom = true
 		if a.begins_with("--when="): shot_when = a.substr(7)
 		if a.begins_with("--wipe="): wipe_kind = a.substr(7)
@@ -164,7 +172,7 @@ func _apply_spot() -> void:
 	var pal := scenery.set_spot(g.spot)
 	cur_glow = pal.glow_col
 	if fill_light:
-		fill_light.light_color = pal.glow_col.lerp(Color(0.76, 0.90, 0.96), 0.45)
+		fill_light.light_color = pal.glow_col.lerp(Color(0.94, 0.94, 0.93), 0.78)
 	if sky_mat:
 		sky_mat.sky_top_color = pal.sky_top
 		sky_mat.sky_horizon_color = pal.sky_hor
@@ -212,15 +220,15 @@ func _build_env() -> void:
 	var env := Environment.new()
 	var sky := Sky.new(); sky_mat = ProceduralSkyMaterial.new()
 	sky_mat.sky_top_color = Color(0.30, 0.56, 0.82); sky_mat.sky_horizon_color = Color(0.80, 0.89, 0.93)
-	sky_mat.ground_horizon_color = Color(0.66, 0.81, 0.88); sky_mat.ground_bottom_color = Color(0.24, 0.56, 0.68)
+	sky_mat.ground_horizon_color = Color(0.72, 0.84, 0.90); sky_mat.ground_bottom_color = Color(0.46, 0.62, 0.70)
 	sky.sky_material = sky_mat; env.sky = sky; env.background_mode = Environment.BG_SKY
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.ambient_light_energy = 0.76
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.ambient_light_energy = 0.78
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES; env.tonemap_exposure = 1.04
 	var we := WorldEnvironment.new(); we.environment = env; add_child(we)
 	var sun := DirectionalLight3D.new(); sun.light_color = Color(1.0, 0.96, 0.89); sun.light_energy = 1.34
 	sun.look_at_from_position(Vector3.ZERO, Vector3(-0.42, -0.74, -0.52)); add_child(sun)
-	# Subtle oceanic silver-aqua bounce light off the wave face without tinting skin green
-	fill_light = DirectionalLight3D.new(); fill_light.light_color = Color(0.68, 0.90, 0.94); fill_light.light_energy = 0.20
+	# Soft neutral-warm ocean bounce fill so shadowed skin stays healthy
+	fill_light = DirectionalLight3D.new(); fill_light.light_color = Color(0.92, 0.94, 0.95); fill_light.light_energy = 0.24
 	fill_light.shadow_enabled = false
 	fill_light.look_at_from_position(Vector3.ZERO, Vector3(-0.65, 0.48, -0.15)); add_child(fill_light)
 
@@ -447,8 +455,9 @@ func _show_customize() -> void:
 	var jr_d: Dictionary = Game.JERSEYS[int(g.profile.jersey)]
 	var hr_d: Dictionary = Game.HAIRS[int(g.profile.hair)]
 	var bd_d: Dictionary = Game.BOARDS[int(g.profile.board)]
-	var ch := 64.0 if land else 74.0
-	var cfsz := 17 if land else 18
+	var bt_d: Dictionary = g.player_board_type()
+	var ch := 60.0 if land else 70.0
+	var cfsz := 16 if land else 18
 
 	var b1 := _button(grid, "Modelo\n%s" % st_d.n, func():
 		g.profile.style = (int(g.profile.style) + 1) % Game.STYLES.size()
@@ -467,7 +476,11 @@ func _show_customize() -> void:
 		g.save_state(); _rebuild_player_surfer(); _show_customize(), false, false, ch, cfsz)
 	b4.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-	_button(vb, "Guardar e voltar", func(): g.new_game(); V = _snap(); _show_start(), true, false, 60.0 if land else 74.0, 23 if land else 26)
+	_button(vb, "Tipo de Prancha: %s  ·  %s" % [bt_d.n, bt_d.tag], func():
+		g.profile.board_type = (int(g.profile.board_type) + 1) % Game.BOARD_TYPES.size()
+		g.save_state(); _rebuild_player_surfer(); _show_customize(), false, false, 48.0 if land else 56.0, 17 if land else 18)
+
+	_button(vb, "Guardar e voltar", func(): g.new_game(); V = _snap(); _show_start(), true, false, 58.0 if land else 72.0, 22 if land else 25)
 
 func _toggle_pause() -> void:
 	if paused:
@@ -478,12 +491,23 @@ func _toggle_pause() -> void:
 		_show_pause()
 
 func _toggle_cam_mode() -> void:
-	cam_mode = "pov" if cam_mode != "pov" else "auto"
+	var order := ["auto", "pov", "housing", "tele"]
+	var i := order.find(cam_mode)
+	cam_mode = order[(i + 1) % order.size()]
 	g.cam_pref = cam_mode; g.save_state()
 	if started and menu == null and replay.is_empty():
-		var msg := "Câmara GoPro POV" if cam_mode == "pov" else "Câmara Realizador (Auto)"
-		var sub := "1.ª pessoa na onda inteira" if cam_mode == "pov" else "planos dinâmicos + POV nos tubos"
-		g.announce(msg, sub, 1.5, Color("#ffd35a") if cam_mode == "pov" else Color("#7ff0dd"))
+		var info: Array = {
+			"auto": ["Câmara Realizador (Auto)", "cortes dinâmicos · água · telefoto · POV", Color("#7ff0dd")],
+			"pov": ["Câmara GoPro POV", "1.ª pessoa na onda inteira", Color("#ffd35a")],
+			"housing": ["Câmara na Água (Housing)", "plano rasante junto ao tubo e lip", Color("#64e8ff")],
+			"tele": ["Telefoto da Praia", "lente longa · foco nas manobras e aéreos", Color("#ffa86a")]
+		}[cam_mode]
+		g.announce(info[0], info[1], 1.5, info[2])
+
+func _toggle_music() -> void:
+	g.music_on = not g.music_on
+	if sound: sound.music_on = g.music_on
+	g.save_state()
 
 func _toggle_haptic() -> void:
 	g.haptic_on = not g.haptic_on; g.save_state()
@@ -496,29 +520,33 @@ func _show_pause() -> void:
 	_text(vb, "%s · %s · %s · Onda %d/%d" % [g.spot_cfg().name, ("Circuito Puro" if g.pure_surf() else "Arcade"), Game.ROUNDS[g.rnd], g.heat_wave, Game.HEAT_WAVES], 19 if land else 22, Color("#7ff0dd"))
 	if not g.mission.is_empty():
 		_text(vb, "Missão: %s\n%s" % [g.mission.txt, g.mission_how(kb_mode)], 17 if land else 19, Color("#cfe6e4"))
-	_button(vb, "Continuar", func(): _toggle_pause(), true, false, 60.0 if land else 78.0, 24 if land else 28)
+	_button(vb, "Continuar", func(): _toggle_pause(), true, false, 60.0 if land else 76.0, 24 if land else 28)
 	var slbl := "Som: OFF" if (sound and sound.muted) else "Som: ON"
+	var mlbl := "Música: ON" if g.music_on else "Música: OFF"
 	var vlbl := "Vibração: ON" if g.haptic_on else "Vibração: OFF"
-	var clbl := "Câmara: POV GoPro" if cam_mode == "pov" else "Câmara: Auto (Realizador)"
+	var cnames := {"auto": "Auto (Realizador)", "pov": "POV GoPro", "housing": "Água (Housing)", "tele": "Telefoto"}
+	var clbl := "Câmara: %s" % cnames.get(cam_mode, "Auto")
 	if land:
 		var grid := GridContainer.new(); grid.columns = 2
 		grid.add_theme_constant_override("h_separation", 10); grid.add_theme_constant_override("v_separation", 8)
 		vb.add_child(grid)
-		var bc := _button(grid, clbl, func(): _toggle_cam_mode(); _show_pause(), false, false, 48.0, 17)
+		var bc := _button(grid, clbl, func(): _toggle_cam_mode(); _show_pause(), false, false, 46.0, 17)
 		bc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var bs := _button(grid, slbl, func(): sound.toggle_mute(); _show_pause(), false, false, 48.0, 17)
+		var bs := _button(grid, slbl, func(): sound.toggle_mute(); _show_pause(), false, false, 46.0, 17)
 		bs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var bv := _button(grid, vlbl, func(): _toggle_haptic(); _show_pause(), false, false, 48.0, 17)
+		var bm := _button(grid, mlbl, func(): _toggle_music(); _show_pause(), false, false, 46.0, 17)
+		bm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var bv := _button(grid, vlbl, func(): _toggle_haptic(); _show_pause(), false, false, 46.0, 17)
 		bv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var br := _button(grid, "Recomeçar %s" % g.spot_cfg().name, func():
-			paused = false; _close_menu(); g.new_game(); rec.clear(); best = {}; V = _snap(), false, false, 48.0, 17)
-		br.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	else:
-		_button(vb, clbl, func(): _toggle_cam_mode(); _show_pause(), false, false, 54.0, 20)
-		_button(vb, slbl, func(): sound.toggle_mute(); _show_pause(), false, false, 54.0, 20)
-		_button(vb, vlbl, func(): _toggle_haptic(); _show_pause(), false, false, 54.0, 20)
 		_button(vb, "Recomeçar %s" % g.spot_cfg().name, func():
-			paused = false; _close_menu(); g.new_game(); rec.clear(); best = {}; V = _snap(), false, false, 54.0, 20)
+			paused = false; _close_menu(); g.new_game(); rec.clear(); best = {}; V = _snap(), false, false, 46.0, 17)
+	else:
+		_button(vb, clbl, func(): _toggle_cam_mode(); _show_pause(), false, false, 50.0, 19)
+		_button(vb, mlbl, func(): _toggle_music(); _show_pause(), false, false, 50.0, 19)
+		_button(vb, slbl, func(): sound.toggle_mute(); _show_pause(), false, false, 50.0, 19)
+		_button(vb, vlbl, func(): _toggle_haptic(); _show_pause(), false, false, 50.0, 19)
+		_button(vb, "Recomeçar %s" % g.spot_cfg().name, func():
+			paused = false; _close_menu(); g.new_game(); rec.clear(); best = {}; V = _snap(), false, false, 50.0, 19)
 	_button(vb, "Menu inicial (etapa / surfista)", func():
 		paused = false; started = false; replay.clear(); rec.clear(); best = {}; g.new_game(); V = _snap(); _show_start(), false, false, 48.0 if land else 56.0, 19 if land else 21)
 
@@ -946,7 +974,7 @@ func _render(dt: float) -> void:
 	var pose_lean := (sin(t * 1.25 + 0.4) * 0.38) if idle_demo else clampf(s.ang * 1.2 + s.accs / 7000.0, -1, 1)
 	surfer.pose(X0, 0.0, pose_ang, air * 2.2 + flt_lift + pump_hop + s_hop + demo_lift, spin, (0.24 + 0.14 * demo_comp) if idle_demo else (1.0 if V.tube else (0.25 if air > 0.0 else 0.34 + turn)), V.tube,
 		pose_lean, t, pad, ref_cam, head, push, kick, s.alt,
-		{"comp": demo_comp if idle_demo else comp_s, "carve": demo_carve if idle_demo else carve_s, "stall": s.get("stall", 0.0), "pad_ph": pad_ph, "strk_k": strk_k, "pump_c": pump_c, "pump_pitch": pump_pitch, "claim": claim})
+		{"comp": demo_comp if idle_demo else comp_s, "carve": demo_carve if idle_demo else carve_s, "stall": s.get("stall", 0.0), "pad_ph": pad_ph, "strk_k": strk_k, "pump_c": pump_c, "pump_pitch": pump_pitch, "claim": claim, "air_k": air})
 	var fp_now := shot == "pov" and not customizing and not wiping
 	surfer.set_first_person(fp_now, pad < 0.20)
 	var Lp := Foam.lip_at(0.0)
@@ -985,7 +1013,7 @@ func _render(dt: float) -> void:
 	_hazards()
 	var emit := 0
 	var wk: int = int(s.get("wake", 0))
-	var spray_col := Color(1.0, 0.90, 0.56) if wk == 2 else (Color(0.68, 0.99, 0.93) if wk == 1 else Color.WHITE)
+	var spray_col := Color(0.92, 0.98, 1.0) if wk >= 1 else Color.WHITE
 	if V.ph == "forma" and not wiping:
 		var sp_cnt := 2 if strk_k > 0.15 else 1
 		for hi in 2:
@@ -994,7 +1022,7 @@ func _render(dt: float) -> void:
 				foam.hand_spray(Vector3(hp_w.x, Wave.h(maxf(0.0, hp_w.x), hp_w.z) + 0.06, hp_w.z), -surfer.fwd * (2.2 + 2.4 * strk_k) + Vector3.UP * (0.9 + 0.8 * strk_k), sp_cnt)
 		foam.rail_spray(dt, 0, surfer.base, Vector3.ZERO)
 	elif V.ph != "forma" and air <= 0.0 and not wiping:
-		emit = int((s.spd / 60.0 + turn * 14.0) * randf_range(0.5, 1.5)) + (4 if s.get("floater", false) else 0) + wk * 2
+		emit = int((s.spd / 55.0 + turn * 16.0) * randf_range(0.6, 1.5)) + (4 if s.get("floater", false) else 0) + wk * 4
 	var sideways := -1.0 if s.vx > 0.0 else 1.0
 	if V.ph != "forma" and air <= 0.0 and not wiping and surfer.wall_touch > 0.35:
 		foam.hand_spray(surfer.drag_hand, surfer.up * 1.2 - surfer.fwd * 1.8, 2 if surfer.wall_touch > 0.7 else 1)
@@ -1095,22 +1123,30 @@ func _choose_shot(dt: float) -> String:
 		return "lateral"
 	if not replay.is_empty():
 		if cam_mode == "pov" and s.wipe_t <= 0.0: return "pov"
-		if V.tube: return "pov"
+		if cam_mode == "housing" and s.wipe_t <= 0.0: return "housing"
+		if cam_mode == "tele" and s.wipe_t <= 0.0: return "tele"
+		if V.tube: return "pov" if float(V.get("tube_t", 0.0)) >= 0.45 else "housing"
 		if s.air > 0.0: return "aereo"
 		return "replay"
 	golpe_t = maxf(0.0, golpe_t - dt)
 	if golpe_t > 0.0: return "golpe"
 	if s.wipe_t > 0.0: return "wipe"
-	if V.ph == "saida": return "pov" if cam_mode == "pov" else "saida"
+	if V.ph == "saida": return cam_mode if cam_mode in ["pov", "tele"] else "saida"
 	if cam_mode == "pov": return "pov"
+	if cam_mode == "housing": return "housing"
+	if cam_mode == "tele": return "tele"
 	if V.ph != "ride": return "close"
 	if V.tube:
-		return "pov" if float(V.get("tube_t", 0.0)) >= 0.55 else "tubo"
+		return "pov" if float(V.get("tube_t", 0.0)) >= 0.55 else "housing"
 	if s.air > 0.0: return "aereo"
 	drone_t = maxf(0.0, drone_t - dt); drone_cd -= dt
+	tele_t = maxf(0.0, tele_t - dt); tele_cd -= dt
 	if drone_t > 0.0: return "drone"
+	if tele_t > 0.0: return "tele"
 	if drone_cd <= 0.0 and g.d.state == "flow" and autoplay == "":
-		drone_cd = randf_range(14.0, 22.0); drone_t = 3.5; return "drone"
+		drone_cd = randf_range(16.0, 24.0); drone_t = 3.2; return "drone"
+	if tele_cd <= 0.0 and g.d.state == "flow" and autoplay == "":
+		tele_cd = randf_range(14.0, 21.0); tele_t = 3.6; return "tele"
 	return "lateral"
 
 func _camera(X0: float, dt: float, pad := 0.0, s := {}, push := 0.0, strk_k := 0.0) -> void:
@@ -1161,23 +1197,33 @@ func _camera(X0: float, dt: float, pad := 0.0, s := {}, push := 0.0, strk_k := 0
 		cam.fov = lerpf(cam.fov, 78.0, minf(1.0, dt * 12.0) if prev_shot == "pov" else 1.0)
 		cam.look_at_from_position(cam_pos, cam_look, pov_up_s)
 		return
-	cam.fov = lerpf(cam.fov, 60.0, minf(1.0, dt * 10.0) if prev_shot != "pov" else 1.0)
+	var fov_want := 74.0 if shot == "housing" else (30.0 if shot == "tele" else 60.0)
+	if prev_shot == "pov" or prev_shot == "tele" or shot == "tele":
+		cam.fov = fov_want if (prev_shot == "pov" or (shot == "tele" and prev_shot != "tele") or (prev_shot == "tele" and shot != "tele")) else lerpf(cam.fov, fov_want, minf(1.0, dt * 10.0))
+	else:
+		cam.fov = lerpf(cam.fov, fov_want, minf(1.0, dt * 10.0))
 	var dr3 := Wave.dir
 	var target: Array = SHOTS[shot]
 	var rate := 2.2
-	if shot == "aereo" or shot == "wipe": rate = 3.8
-	elif shot == "saida": rate = 3.0
+	if shot == "aereo" or shot == "wipe" or shot == "housing": rate = 3.8
+	elif shot == "saida" or shot == "tele": rate = 3.4
 	if shot == "drone": rate = 1.2
 	for i in 5: cam_p[i] = lerpf(cam_p[i], target[i], minf(1.0, dt * rate))
 	var sp := Wave.point(X0)
 	var cp := cam_p
-	var ws := lerpf(1.0, Wave.HW / 11.0, 0.56) if shot in ["lateral", "drone", "close"] else (lerpf(1.0, Wave.HW / 11.0, 0.32) if shot in ["wipe", "saida"] else 1.0)
+	var ws := lerpf(1.0, Wave.HW / 6.8, 0.58) if shot in ["lateral", "drone", "close", "tele", "housing"] else (lerpf(1.0, Wave.HW / 6.8, 0.32) if shot in ["wipe", "saida"] else 1.0)
 	if shot == "replay":
 		# slow orbit around the surfer for replays
 		var a := -0.9 + shot_t * 0.3
-		cp = [9.0 + 1.5 * cos(a), 3.0, 8.0 * sin(a), -0.5, 0.0]
+		cp = [8.2 + 1.4 * cos(a), 2.5, 7.2 * sin(a), -0.4, 0.0]
 	var want := Vector3(sp.x + cp[0] * ws, sp.y * 0.5 + cp[1] * ws, cp[2] * ws * dr3)
-	var look := Vector3(sp.x + cp[3], sp.y * 0.6 + 0.6, cp[4] * dr3)
+	var look := Vector3(sp.x + cp[3], sp.y * 0.6 + 0.65, cp[4] * dr3)
+	if shot == "housing":
+		want.y = maxf(Wave.h(maxf(0.0, want.x), want.z) + 0.38, sp.y * 0.22 + 0.44)
+		look.y = sp.y * 0.56 + 0.80
+	elif shot == "tele":
+		want.y = maxf(Wave.h(maxf(0.0, want.x), want.z) + 1.6, want.y)
+		look.y = sp.y * 0.68 + 0.72
 	if shot == "wipe":
 		var w_tgt := wipe_at if wipe_at != Vector3.ZERO else sp
 		var orb := -0.35 + shot_t * 0.42
@@ -1194,27 +1240,35 @@ func _camera(X0: float, dt: float, pad := 0.0, s := {}, push := 0.0, strk_k := 0
 		var ca := t * 0.45
 		if _is_landscape():
 			# frame the 3D surfer in the left half while the customization studio sits on the right
-			want = sp + Vector3(3.6 + 0.35 * cos(ca), 1.18, 2.1 * sin(ca) + 1.3)
+			want = sp + Vector3(3.8 + 0.35 * cos(ca), 1.32, 2.2 * sin(ca) + 1.35)
 			var fwd_h := Vector3(sp.x - want.x, 0.0, sp.z - want.z).normalized()
 			var cam_right := fwd_h.cross(Vector3.UP)
-			look = sp + Vector3(0.0, 0.48, 0.0) + cam_right * 1.05
+			look = sp + Vector3(0.0, 0.66, 0.0) + cam_right * 1.12
 		else:
 			# hero preview in the upper half of the screen while the customization studio sits below
-			want = sp + Vector3(3.4 + 0.4 * cos(ca), 1.35, 2.3 * sin(ca) + 1.4)
-			look = sp + Vector3(0.0, -0.45, 0.0)
-	if shot == "aereo": look.y += 1.5
+			want = sp + Vector3(3.6 + 0.4 * cos(ca), 1.48, 2.4 * sin(ca) + 1.45)
+			look = sp + Vector3(0.0, -0.32, 0.0)
+	if shot == "aereo": look.y += 1.2
 	if shot == "golpe":
 		# frame the surfer and what was hit, with room above for it to fly
-		var mid := sp.lerp(golpe_at, 0.5) + Vector3(0, 1.8, 0)
+		var mid := sp.lerp(golpe_at, 0.5) + Vector3(0, 1.5, 0)
 		var sep := sp.distance_to(golpe_at)
-		look = mid; want = mid + Vector3(8.0 + sep, 2.0, (6.0 + sep * 0.5) * dr3)
+		look = mid; want = mid + Vector3(7.0 + sep, 1.8, (5.2 + sep * 0.5) * dr3)
 	if closeup != Vector3.ZERO:
-		want = surfer.base + closeup; look = surfer.base + Vector3(0, 0.55 if closeup_look_y == 0.0 else closeup_look_y, 0); cam_pos = want; cam_look = look
-	if cam_pos == Vector3.ZERO or prev_shot == "pov":
+		want = surfer.base + closeup; look = surfer.base + Vector3(0, 0.72 if closeup_look_y == 0.0 else closeup_look_y, 0); cam_pos = want; cam_look = look
+	if cam_pos == Vector3.ZERO or prev_shot == "pov" or prev_shot == "tele" or shot == "tele":
 		cam_pos = want; cam_look = look
-	var follow := 7.5 if shot == "wipe" else (1.0 if shot == "replay" else 4.0)
-	cam_pos = cam_pos.lerp(want, minf(1.0, dt * follow)); cam_look = cam_look.lerp(look, minf(1.0, dt * (10.0 if shot == "wipe" else 5.0)))
-	cam.look_at_from_position(cam_pos, cam_look)
+	var follow := 7.5 if shot == "wipe" else (1.0 if shot == "replay" else (9.0 if shot == "tele" else 4.2))
+	cam_pos = cam_pos.lerp(want, minf(1.0, dt * follow)); cam_look = cam_look.lerp(look, minf(1.0, dt * (10.0 if shot == "wipe" or shot == "tele" else 5.2)))
+	var want_roll := 0.0
+	if started and not customizing and closeup == Vector3.ZERO and not (shot in ["wipe", "drone", "replay"]):
+		var air_now := float(s.get("air", 0.0))
+		var cs_sgn := signf(carve_s) if absf(carve_s) > 0.1 else 1.0
+		want_roll = clampf(carve_s * 0.065 + (0.032 * cs_sgn if air_now > 0.0 else 0.0), -0.08, 0.08)
+	cam_roll = lerpf(cam_roll, want_roll, minf(1.0, dt * 6.0))
+	var look_dir := cam_look - cam_pos
+	var cam_up := Vector3.UP.rotated(look_dir.normalized(), cam_roll) if look_dir.length_squared() > 0.0001 else Vector3.UP
+	cam.look_at_from_position(cam_pos, cam_look, cam_up)
 
 ## screen position of a game point (x, y) lifted by h
 func screen(x: float, y: float, h := 0.0) -> Vector2:
@@ -1232,7 +1286,7 @@ func _test_shots() -> void:
 		match w[0]:
 			"drop": hit = g.ph == "drop" and g.ph_t >= float(w[1])
 			"forma": hit = g.ph == "forma" and g.hk >= float(w[1])
-			"tube": hit = g.tube and shot in ["tubo", "pov"] and shot_t >= float(w[1])
+			"tube": hit = g.tube and shot in ["tubo", "housing", "tele", "pov"] and shot_t >= float(w[1])
 			"air": hit = g.s.air > 0.0 and g.s.air <= g.s.airD * (1.0 - float(w[1]))
 			"wipe": hit = g.s.wipe_t > 0.0 and g.s.wipe_t <= g.s.wipe_d * (1.0 - float(w[1]))
 			"saida": hit = g.ph == "saida" and g.ph_t >= float(w[1])

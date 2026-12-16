@@ -10,6 +10,7 @@ var sfx := {}
 var ocean_p: AudioStreamPlayer
 var foam_p: AudioStreamPlayer
 var carve_p: AudioStreamPlayer
+var music_p: AudioStreamPlayer
 var pool_wet: Array[AudioStreamPlayer] = []
 var pool_dry: Array[AudioStreamPlayer] = []
 var wet_i := 0
@@ -18,6 +19,7 @@ var lpf: AudioEffectLowPassFilter
 var cutoff := 15500.0
 var reson := 0.52
 var muted := false
+var music_on := true
 var _seed := 1337
 
 func _ready() -> void:
@@ -26,6 +28,7 @@ func _ready() -> void:
 	ocean_p = _mk_loop(sfx.ocean, "Ocean", -12.0)
 	foam_p = _mk_loop(sfx.foam, "Ocean", -22.0)
 	carve_p = _mk_loop(sfx.carve_loop, "Ocean", -40.0)
+	music_p = _mk_loop(sfx.music, "Master", -15.0)
 	for i in 5: pool_wet.append(_mk_player("Ocean"))
 	for i in 4: pool_dry.append(_mk_player("Master"))
 
@@ -205,6 +208,48 @@ func _build_streams() -> void:
 		var f: float = notes[idx]
 		return (sin(TAU * f * t) + 0.3 * sin(TAU * f * 2.0 * t)) * exp(-lt * 6.5) * 0.4)
 
+	# 5. Seamless 126 BPM Indie / Synth-Wave surf groove (2 bars @ 16 kHz, Em -> C -> G -> D)
+	var mr := 16000
+	var beat := 60.0 / 126.0
+	var bar := beat * 4.0
+	var mn := int(roundi(mr * bar * 2.0))
+	var mf := 900
+	var mb := PackedFloat32Array(); mb.resize(mn + mf)
+	var roots := [82.41, 65.41, 98.00, 73.42] # E2, C2, G2, D2
+	var chords := [
+		[164.81, 196.00, 246.94, 293.66],
+		[130.81, 164.81, 196.00, 246.94],
+		[196.00, 246.94, 293.66, 369.99],
+		[146.83, 185.00, 220.00, 293.66],
+	]
+	var arp := [1.0, 1.5, 2.0, 1.5]
+	var h_lp := 0.0
+	for i in mn + mf:
+		var ti := float(i % mn) / float(mr)
+		var bt := ti / beat
+		var bar_p := ti / (bar * 0.5)
+		var ci := clampi(int(floorf(bar_p)), 0, 3)
+		var b_frac: float = bt - floorf(bt)
+		var b_t: float = b_frac * beat
+		# Driving 8th-note synth bass
+		var sub_frac := fmod(bt * 2.0, 1.0)
+		var bf: float = roots[ci]
+		var bass := (sin(TAU * bf * ti) * 0.72 + sin(TAU * bf * 2.0 * ti) * 0.24) * exp(-sub_frac * 2.2) * 0.34
+		# Warm dreamy synth chord + subtle arpeggio
+		var chd: Array = chords[ci]
+		var pad_v := 0.0
+		for cf in chd:
+			pad_v += sin(TAU * float(cf) * ti) * 0.085
+		var af := float(chd[int(bt * 2.0) % 4]) * float(arp[int(bt * 4.0) % 4])
+		var pluck := sin(TAU * af * ti) * exp(-fmod(bt * 2.0, 1.0) * 5.2) * 0.13
+		# Tight kick on beats & crisp off-beat hi-hat
+		var kick := sin(TAU * (120.0 * exp(-b_t * 28.0) + 46.0) * ti) * exp(-b_t * 17.0) * 0.44
+		var off_t := fmod(bt + 0.5, 1.0) * beat
+		var n := _rn(); h_lp += 0.32 * (n - h_lp)
+		var hat := (n - h_lp) * exp(-off_t * 48.0) * 0.16
+		mb[i] = clampf((bass + pad_v + pluck + kick + hat) * 0.85, -0.96, 0.96)
+	sfx.music = _wav(_seamless(mb, mn, mf), mr, true)
+
 func _synth(dur: float, fn: Callable) -> AudioStreamWAV:
 	var n := int(SR * dur)
 	var b := PackedFloat32Array(); b.resize(n)
@@ -267,17 +312,24 @@ func on_event(e: Dictionary) -> void:
 func update_mix(dt: float, V: Dictionary, active: bool, in_menu: bool, silent_test := false) -> void:
 	if silent_test or muted:
 		if ocean_p.playing: ocean_p.stop(); foam_p.stop(); carve_p.stop()
+		if music_p.playing: music_p.stop()
 		return
-	if not active:
-		if ocean_p.playing: ocean_p.stop(); foam_p.stop(); carve_p.stop()
-		return
-	if not ocean_p.playing:
-		ocean_p.play(); foam_p.play(); carve_p.play()
+	var want_music := music_on and not silent_test and not muted
+	if want_music and not music_p.playing: music_p.play()
+	elif not want_music and music_p.playing: music_p.stop()
 	var s: Dictionary = V.get("s", {})
 	var ph: String = V.get("ph", "forma")
 	var gap: float = V.get("gap", 240.0)
 	var in_tube: bool = V.get("tube", false)
 	var wiping: bool = s.get("wipe_t", 0.0) > 0.0
+	if want_music:
+		var m_db := -17.5 if in_menu else (-22.5 if (in_tube or wiping) else (-13.0 if ph == "ride" else -15.5))
+		music_p.volume_db = lerpf(music_p.volume_db, m_db, minf(1.0, dt * 4.5))
+	if not active:
+		if ocean_p.playing: ocean_p.stop(); foam_p.stop(); carve_p.stop()
+		return
+	if not ocean_p.playing:
+		ocean_p.play(); foam_p.play(); carve_p.play()
 	var air: bool = s.get("air", 0.0) > 0.0
 	var stall: float = s.get("stall", 0.0)
 
@@ -298,8 +350,8 @@ func update_mix(dt: float, V: Dictionary, active: bool, in_menu: bool, silent_te
 		lpf.cutoff_hz = cutoff; lpf.resonance = reson
 
 	# Ambient ocean & spatial chasing-foam proximity (deeper Atlantic rumble at Nazaré & heavy slab weight at Teahupo'o)
-	var big := Wave.HW > 16.0
-	var slab := Wave.HW > 12.8 and not big
+	var big := Wave.HW > 12.0
+	var slab := Wave.HW > 7.1 and not big
 	var menu_duck := -7.0 if in_menu else 0.0
 	ocean_p.volume_db = lerpf(ocean_p.volume_db, (-9.5 if big else (-10.4 if slab else -11.5)) + 2.5 * float(V.get("hk", 0.5)) + menu_duck, minf(1.0, dt * 5.0))
 	ocean_p.pitch_scale = lerpf(ocean_p.pitch_scale, 0.76 if big else (0.89 if slab else 1.0), minf(1.0, dt * 4.0))

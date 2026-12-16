@@ -25,49 +25,49 @@ static var base_face := 232.0
 const SPOTS := {
 	"pipeline": {
 		"id": "pipeline", "name": "Pipeline", "sub": "Oahu, Havai · Tubos ocos no recife", "tag": "Esq · Tubos de recife",
-		"champ": "CAMPEÃO DE PIPELINE!", "hw": 11.0, "xw": 12.0, "exp": 4.5, "dir": 1.0, "face": 232.0,
+		"champ": "CAMPEÃO DE PIPELINE!", "hw": 6.6, "xw": 7.2, "exp": 4.5, "dir": 1.0, "face": 232.0,
 		"wave_s": 22.0, "cruise": 140.0, "pump": 0.90, "curl": 1.0, "grav": 0.0, "climb_k": 1.0, "max_spd": 340.0, "tube_m": 1.0, "air_m": 1.0, "mu0": 3.8,
 		"rivals": ["Kai", "Leilani", "Noa", "Mia", "Joel", "Malia", "Koa"],
 		"intro": "Pipeline. Vou ver como surfas antes de apertar.",
 	},
 	"ericeira": {
 		"id": "ericeira", "name": "Ericeira · Coxos", "sub": "Ericeira, Portugal · Point-break rápido de recife", "tag": "Dir · Point-break & floaters",
-		"champ": "CAMPEÃO DA ERICEIRA!", "hw": 9.8, "xw": 10.6, "exp": 3.75, "dir": -1.0, "face": 224.0,
+		"champ": "CAMPEÃO DA ERICEIRA!", "hw": 5.4, "xw": 6.4, "exp": 3.75, "dir": -1.0, "face": 224.0,
 		"wave_s": 24.5, "cruise": 152.0, "pump": 1.02, "curl": 0.98, "grav": 10.0, "climb_k": 1.05, "max_spd": 356.0, "tube_m": 1.0, "air_m": 1.06, "mu0": 3.9,
 		"rivals": ["Salvador", "Carolina", "Martim", "Beatriz", "Tomás", "Inês", "Duarte"],
 		"intro": "Coxos, Ericeira. Parede rápida e limpa — encadeia batidas, cutbacks e floaters!",
 	},
 	"supertubos": {
 		"id": "supertubos", "name": "Supertubos", "sub": "Peniche, Portugal · Tubos pesados no banco de areia", "tag": "Dir · Tubos quadrados",
-		"champ": "CAMPEÃO DE SUPERTUBOS!", "hw": 11.8, "xw": 11.4, "exp": 5.15, "dir": -1.0, "face": 226.0,
+		"champ": "CAMPEÃO DE SUPERTUBOS!", "hw": 6.8, "xw": 6.8, "exp": 5.15, "dir": -1.0, "face": 226.0,
 		"wave_s": 24.0, "cruise": 148.0, "pump": 0.96, "curl": 1.16, "grav": 18.0, "climb_k": 0.96, "max_spd": 358.0, "tube_m": 1.15, "air_m": 1.0, "mu0": 3.95,
 		"rivals": ["Frederico", "Yolanda", "Francisca", "Tiago", "Matilde", "Guilherme", "Camila"],
 		"intro": "Supertubos, Peniche. Tubos quadrados a correr para o Molhe Leste — encaixa fundo no tubo!",
 	},
 	"noronha": {
 		"id": "noronha", "name": "Fernando de Noronha", "sub": "Cacimba do Padre, Brasil · Tubos em água cristalina", "tag": "Esq · Tubos tropicais",
-		"champ": "CAMPEÃO DE NORONHA!", "hw": 10.6, "xw": 11.2, "exp": 4.65, "dir": 1.0, "face": 226.0,
+		"champ": "CAMPEÃO DE NORONHA!", "hw": 6.0, "xw": 6.6, "exp": 4.65, "dir": 1.0, "face": 226.0,
 		"wave_s": 23.0, "cruise": 146.0, "pump": 0.94, "curl": 1.04, "grav": 6.0, "climb_k": 1.02, "max_spd": 350.0, "tube_m": 1.08, "air_m": 1.04, "mu0": 3.95,
 		"rivals": ["Gabriel", "Tatiana", "Ítalo", "Luana", "Filipe", "Silvana", "Yago"],
 		"intro": "Cacimba do Padre, Fernando de Noronha. Tubos cristalinos com vista para os Dois Irmãos!",
 	},
 	"teahupoo": {
 		"id": "teahupoo", "name": "Teahupo'o", "sub": "Taiti, Polinésia · Slab mutante de recife raso", "tag": "Esq · Slab ultrapesado",
-		"champ": "CAMPEÃO DE TEAHUPO'O!", "hw": 13.6, "xw": 11.6, "exp": 5.75, "dir": 1.0, "face": 242.0,
-		"wave_s": 22.0, "cruise": 150.0, "pump": 0.92, "curl": 1.24, "grav": 26.0, "climb_k": 0.92, "max_spd": 368.0, "tube_m": 1.28, "air_m": 0.96, "mu0": 4.10,
+		"champ": "CAMPEÃO DE TEAHUPO'O!", "hw": 7.4, "xw": 7.2, "exp": 5.45, "dir": 1.0, "face": 242.0,
+		"wave_s": 22.0, "cruise": 150.0, "pump": 0.92, "curl": 1.24, "grav": 22.0, "climb_k": 0.92, "max_spd": 368.0, "tube_m": 1.28, "air_m": 0.96, "mu0": 4.10,
 		"rivals": ["Kauli", "Vahine", "Michel", "Taina", "Matahi", "Poerava", "Arii"],
-		"intro": "Teahupo'o, Taiti. Lábio mais grosso do planeta — entra fundo no barril e sobrevive ao fecho!",
+		"intro": "Teahupo'o, Taiti. Lábio espesso em recife raso — encaixa em pigdog e sobrevive ao fecho!",
 	},
 	"jbay": {
 		"id": "jbay", "name": "Jeffreys Bay · J-Bay", "sub": "África do Sul · Parede interminável de velocidade", "tag": "Dir · Combos & Aéreos",
-		"champ": "CAMPEÃO DE J-BAY!", "hw": 10.4, "xw": 11.6, "exp": 3.45, "dir": -1.0, "face": 244.0,
+		"champ": "CAMPEÃO DE J-BAY!", "hw": 5.8, "xw": 6.8, "exp": 3.45, "dir": -1.0, "face": 244.0,
 		"wave_s": 30.0, "cruise": 158.0, "pump": 1.08, "curl": 0.94, "grav": 14.0, "climb_k": 1.06, "max_spd": 374.0, "tube_m": 1.0, "air_m": 1.12, "mu0": 4.00,
 		"rivals": ["Jordy", "Bianca", "Matthew", "Sarah", "Mikey", "Tanika", "Ethan"],
 		"intro": "Supertubes, J-Bay. Onda longa e velocíssima — acelera na parede e dispara aéreos 360!",
 	},
 	"nazare": {
 		"id": "nazare", "name": "Nazaré", "sub": "Praia do Norte, Portugal · Ondas Gigantes do Canhão", "tag": "Dir · Ondas gigantes",
-		"champ": "CAMPEÃO DA NAZARÉ!", "hw": 22.0, "xw": 24.0, "exp": 2.65, "dir": -1.0, "face": 430.0,
+		"champ": "CAMPEÃO DA NAZARÉ!", "hw": 16.5, "xw": 18.0, "exp": 2.65, "dir": -1.0, "face": 430.0,
 		"wave_s": 28.0, "cruise": 164.0, "pump": 0.80, "curl": 1.12, "grav": 118.0, "climb_k": 0.62, "max_spd": 395.0, "tube_m": 1.0, "air_m": 0.95, "mu0": 4.15,
 		"rivals": ["Vasco", "Teresa", "Nicolau", "Maya", "Lucas", "Justine", "Afonso"],
 		"intro": "Praia do Norte, Nazaré. O Canhão acordou — desce a muralha a fugir ao Promontório!",
@@ -91,12 +91,19 @@ const JERSEYS := [
 	{"n": "Rosa Tropical", "c": "#eb4d88"},
 	{"n": "Preto Oceano", "c": "#1d252c"},
 ]
+const BOARD_TYPES := [
+	{"id": "short", "n": "Shortboard", "tag": "3 quilhas · Aéreos ágeis", "agi": 1.0, "cruise": 1.0, "pump": 1.0, "air": 1.05, "tube": 1.0},
+	{"id": "fish", "n": "Twin-Fin Fish", "tag": "2 quilhas · Carves soltos", "agi": 1.08, "cruise": 1.04, "pump": 1.08, "air": 0.96, "tube": 1.02},
+	{"id": "long", "n": "Longboard", "tag": "Single-fin · Trim estável", "agi": 0.88, "cruise": 1.06, "pump": 0.94, "air": 0.86, "tube": 1.08},
+	{"id": "gun", "n": "Gun Big-Wave", "tag": "3 quilhas · Velocidade máxima", "agi": 0.85, "cruise": 1.14, "pump": 0.96, "air": 0.92, "tube": 1.05},
+]
 const BOARDS := [
-	{"n": "Clássica Creme", "b": "#f6f1e4", "r": "#e0663a"},
-	{"n": "Turquesa Reef", "b": "#c8f7f0", "r": "#146b78"},
-	{"n": "Ouro Retro", "b": "#ffe27a", "r": "#b85d19"},
-	{"n": "Carbono & Lima", "b": "#232b30", "r": "#8be836"},
-	{"n": "Coral Sunset", "b": "#ffd4c8", "r": "#c93b5b"},
+	{"n": "Clássica Creme", "b": "#f6f1e4", "r": "#e0663a", "wood": false},
+	{"n": "Turquesa Reef", "b": "#c8f7f0", "r": "#146b78", "wood": false},
+	{"n": "Resina Azeite", "b": "#697e48", "r": "#3d4e29", "wood": false},
+	{"n": "Madeira Artesanal", "b": "#c98b51", "r": "#6d3f1d", "wood": true},
+	{"n": "Carbono & Ouro", "b": "#232b30", "r": "#e3b84c", "wood": false},
+	{"n": "Coral Sunset", "b": "#ffd4c8", "r": "#c93b5b", "wood": false},
 ]
 const HAIRS := [
 	{"n": "Original", "c": "#ffffff"},
@@ -174,7 +181,8 @@ var spot := "pipeline"
 var game_mode := "tour"  # "tour" (Modo Circuito Puro: 100% surf) or "arcade" (Modo Arcade: tubarões, orcas e golpes)
 var cam_pref := "auto"
 var haptic_on := true
-var profile := {"name": "Tu", "style": 0, "jersey": 0, "board": 0, "hair": 0}
+var music_on := true
+var profile := {"name": "Tu", "style": 0, "jersey": 0, "board": 0, "board_type": 0, "hair": 0}
 var save_records := true
 var rec_best := 0.0
 var rec_heat := 0.0
@@ -216,7 +224,11 @@ func player_palette() -> Dictionary:
 	var j: Dictionary = JERSEYS[posmod(int(profile.get("jersey", 0)), JERSEYS.size())]
 	var b: Dictionary = BOARDS[posmod(int(profile.get("board", 0)), BOARDS.size())]
 	var h: Dictionary = HAIRS[posmod(int(profile.get("hair", 1)), HAIRS.size())]
-	return {"top": Color(j.c), "board": Color(b.b), "rail": Color(b.r), "hair": Color(h.c)}
+	var bt: Dictionary = BOARD_TYPES[posmod(int(profile.get("board_type", 0)), BOARD_TYPES.size())]
+	return {"top": Color(j.c), "board": Color(b.b), "rail": Color(b.r), "hair": Color(h.c), "wood": bool(b.get("wood", false)), "bkind": str(bt.id)}
+
+func player_board_type() -> Dictionary:
+	return BOARD_TYPES[posmod(int(profile.get("board_type", 0)), BOARD_TYPES.size())]
 
 func player_style() -> Dictionary:
 	return STYLES[posmod(int(profile.get("style", 0)), STYLES.size())]
@@ -234,12 +246,14 @@ func _load_records() -> void:
 		game_mode = str(cf.get_value("player", "mode", "tour"))
 		if not (game_mode in ["tour", "arcade"]): game_mode = "tour"
 		cam_pref = str(cf.get_value("player", "cam", "auto"))
-		if not (cam_pref in ["auto", "pov"]): cam_pref = "auto"
+		if not (cam_pref in ["auto", "pov", "housing", "tele"]): cam_pref = "auto"
 		haptic_on = bool(cf.get_value("player", "haptic", true))
+		music_on = bool(cf.get_value("player", "music", true))
 		profile.name = str(cf.get_value("player", "name", "Tu")).substr(0, 16)
 		profile.style = clampi(int(cf.get_value("player", "style", 0)), 0, STYLES.size() - 1)
 		profile.jersey = clampi(int(cf.get_value("player", "jersey", 0)), 0, JERSEYS.size() - 1)
 		profile.board = clampi(int(cf.get_value("player", "board", 0)), 0, BOARDS.size() - 1)
+		profile.board_type = clampi(int(cf.get_value("player", "board_type", 0)), 0, BOARD_TYPES.size() - 1)
 		profile.hair = clampi(int(cf.get_value("player", "hair", 0)), 0, HAIRS.size() - 1)
 
 func save_state() -> void:
@@ -257,10 +271,12 @@ func _save_records() -> void:
 	cf.set_value("player", "mode", game_mode)
 	cf.set_value("player", "cam", cam_pref)
 	cf.set_value("player", "haptic", haptic_on)
+	cf.set_value("player", "music", music_on)
 	cf.set_value("player", "name", player_name())
 	cf.set_value("player", "style", int(profile.style))
 	cf.set_value("player", "jersey", int(profile.jersey))
 	cf.set_value("player", "board", int(profile.board))
+	cf.set_value("player", "board_type", int(profile.get("board_type", 0)))
 	cf.set_value("player", "hair", int(profile.hair))
 	cf.save(SAVE_PATH)
 
@@ -272,9 +288,10 @@ func new_game() -> void:
 	Game.base_face = float(cfg.get("face", 232.0))
 	WAVE = float(cfg.wave_s)
 	rnd = 0; rep = 0; t = 0.0; size = 1.0; size_t = 1.0; size_tm = 0.0; tube = false
-	var cr := float(cfg.cruise)
-	s = {"x": 102.0, "tx": 102.0, "vx": 0.0, "accs": 0.0, "spd": cr + 10.0, "cruise": cr, "fr": 0.35, "agi": 430.0, "pump": float(cfg.pump),
-		"inv": 0.0, "air": 0.0, "airD": 0.8, "airCd": 0.0, "airM": float(cfg.get("air_m", 1.0)), "airOk": true, "air360": false, "tubeM": float(cfg.get("tube_m", 1.0)),
+	var cr := float(cfg.cruise) * float(player_board_type().get("cruise", 1.0))
+	var bt := player_board_type()
+	s = {"x": 102.0, "tx": 102.0, "vx": 0.0, "accs": 0.0, "spd": cr + 10.0, "cruise": cr, "fr": 0.35, "agi": 430.0 * float(bt.get("agi", 1.0)), "pump": float(cfg.pump) * float(bt.get("pump", 1.0)),
+		"inv": 0.0, "air": 0.0, "airD": 0.8, "airCd": 0.0, "airM": float(cfg.get("air_m", 1.0)) * float(bt.get("air", 1.0)), "airOk": true, "air360": false, "tubeM": float(cfg.get("tube_m", 1.0)) * float(bt.get("tube", 1.0)),
 		"ang": 0.0, "esc": 0.0, "scd": 0.0, "sk": 0.0, "alt": 0, "wipe_t": 0.0, "wipe_d": 1.9, "wipe_k": "", "pop_t": 0.0,
 		"stall": 0.0, "pocket_t": 0.0, "brake": false, "drive": false, "floater": false, "saida_k": ""}
 	texts = []; log = []; taken = []

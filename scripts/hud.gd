@@ -104,11 +104,20 @@ func _draw_top_pills(kb: bool, in_replay := false) -> void:
 		draw_style_box(card_sb, pr)
 		_txt(Vector2(pr.position.x, pr.position.y + ty_off), "PAUSA (P)" if kb else "II PAUSA", 13, INK, HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, font_bold)
 	var cr := cam_rect()
-	var is_pov: bool = main.cam_mode == "pov"
-	var act_pov: bool = main.shot == "pov"
-	draw_style_box(pill_sb if (is_pov or act_pov) else card_sb, cr)
-	var clbl := ("POV (C)" if kb else "CÂM: POV") if is_pov else (("AUTO·POV" if act_pov else "CÂM: AUTO") if not kb else ("AUTO·POV (C)" if act_pov else "AUTO (C)"))
-	_txt(Vector2(cr.position.x, cr.position.y + ty_off), clbl, 13, GOLD if is_pov else (TEAL if act_pov else INK), HORIZONTAL_ALIGNMENT_CENTER, cr.size.x, font_bold)
+	var cm: String = main.cam_mode if main else "auto"
+	var sh: String = main.shot if main else "lateral"
+	var fixed := cm != "auto"
+	var act_sub := sh in ["pov", "housing", "tele"]
+	draw_style_box(pill_sb if (fixed or act_sub) else card_sb, cr)
+	var m_names := {"pov": "POV", "housing": "ÁGUA", "tele": "TELE"}
+	var clbl := ""
+	if fixed:
+		clbl = "%s (C)" % m_names.get(cm, "AUTO") if kb else "CÂM: %s" % m_names.get(cm, "AUTO")
+	elif act_sub:
+		clbl = "AUTO·%s" % m_names.get(sh, "")
+	else:
+		clbl = "AUTO (C)" if kb else "CÂM: AUTO"
+	_txt(Vector2(cr.position.x, cr.position.y + ty_off), clbl, 13, GOLD if fixed else (TEAL if act_sub else INK), HORIZONTAL_ALIGNMENT_CENTER, cr.size.x, font_bold)
 	var mr := mute_rect()
 	var off: bool = main.sound and main.sound.muted
 	draw_style_box(card_sb, mr)

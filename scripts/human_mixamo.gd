@@ -100,26 +100,24 @@ void fragment() {
 		col = mix(neo_col * 1.15, accent, clamp(max(sleeve * 0.88, side_p * 0.90), 0.0, 1.0));
 		col = mix(col, trim_col, clamp(max(seam * 0.85, collar * 0.80), 0.0, 1.0));
 	} else {
-		// Full or shorty neoprene wetsuit: matte dark rubber + sporty shoulder/side stripes + collar & knee pads
-		float sleeve_k = smoothstep(0.18, 0.25, abs(mp.x)) * step(1.26, mp.y);
-		float shoulder = (1.0 - smoothstep(0.015, 0.032, abs(mp.z))) * step(0.12, abs(mp.x)) * step(1.02, mp.y);
-		float chest_v = (1.0 - smoothstep(0.010, 0.018, abs(mp.y - (1.28 + abs(mp.x) * 0.65)))) * step(-0.02, mp.z);
-		float side_leg = (1.0 - smoothstep(0.012, 0.026, abs(mp.z))) * step(0.12, abs(mp.x)) * step(0.40, mp.y) * (1.0 - step(0.95, mp.y));
+		// Full or shorty neoprene wetsuit: matte ocean rubber + subtle athletic seams & knee pads
+		float sleeve_k = smoothstep(0.19, 0.26, abs(mp.x)) * step(1.28, mp.y);
+		float shoulder = (1.0 - smoothstep(0.012, 0.025, abs(mp.z))) * step(0.13, abs(mp.x)) * step(1.06, mp.y);
+		float side_leg = (1.0 - smoothstep(0.010, 0.022, abs(mp.z))) * step(0.13, abs(mp.x)) * step(0.42, mp.y) * (1.0 - step(0.95, mp.y));
 		float knee_pad = smoothstep(0.32, 0.36, mp.y) * (1.0 - smoothstep(0.47, 0.50, mp.y)) * smoothstep(0.01, 0.04, mp.z);
-		is_accent = clamp(max(sleeve_k * 0.82, max(shoulder, side_leg * 0.85)), 0.0, 1.0);
+		is_accent = clamp(max(sleeve_k * 0.68, max(shoulder * 0.78, side_leg * 0.72)), 0.0, 1.0);
 		col = mix(col, accent, is_accent);
-		col = mix(col, trim_col, clamp(chest_v * 0.65, 0.0, 1.0));
-		col = mix(col, neo_col * 0.72, knee_pad * 0.80);
+		col = mix(col, neo_col * 0.68, knee_pad * 0.85);
 	}
 
 	if (tube_sh > 0.01) {
 		col = mix(col, col * mix(vec3(0.56, 0.80, 0.84), tube_tint * 0.96 + vec3(0.18), 0.45), tube_sh * 0.56);
 	}
 	ALBEDO = col;
-	ROUGHNESS = mode > 1.5 ? 0.62 : 0.66;
-	SPECULAR = mode > 1.5 ? 0.34 : 0.30;
-	RIM = 0.16 + 0.22 * tube_sh;
-	RIM_TINT = 0.32;
+	ROUGHNESS = mode > 1.5 ? 0.54 : 0.48;
+	SPECULAR = mode > 1.5 ? 0.42 : 0.48;
+	RIM = 0.20 + 0.24 * tube_sh;
+	RIM_TINT = 0.36;
 	METALLIC = 0.0;
 }"""
 	return _surf_shader
@@ -146,11 +144,11 @@ static func _get_tight_mesh(orig: Mesh, key: String, cid: String, ms: float) -> 
 				v.x = signf(v.x) * lerpf(absf(v.x), 0.165 / ms, smoothstep(0.175, 0.24, rx))
 				changed = true
 		elif cid == "sophie" and "Cloth" in key:
-			# Pull in Sophie's bloused sweater overhang cleanly around waist into a fitted springsuit
-			if mv.y > 0.86 and mv.y < 1.12:
-				var wk := sin(PI * clampf((mv.y - 0.86) / 0.26, 0.0, 1.0))
-				v.x *= 1.0 - 0.14 * wk
-				v.z = lerpf(v.z, -0.01 / ms + (v.z + 0.01 / ms) * 0.82, wk)
+			# Trim Sophie's upper garment tightly around torso, waist & upper arms into a sleek feminine springsuit
+			if mv.y > 0.86 and mv.y < 1.24:
+				var wk := sin(PI * clampf((mv.y - 0.86) / 0.38, 0.0, 1.0))
+				v.x *= 1.0 - 0.18 * wk
+				v.z = lerpf(v.z, -0.01 / ms + (v.z + 0.01 / ms) * 0.78, wk)
 				changed = true
 		elif cid == "adam":
 			# Flatten Adam's hoodie collar/pouch & baggy sweatpants slightly into a tight 4/3mm wetsuit
@@ -395,13 +393,18 @@ func _setup_surf_gear() -> void:
 				if dup:
 					if "Eyelash" in nm or "Hair" in nm:
 						dup.cull_mode = BaseMaterial3D.CULL_DISABLED
-					dup.metallic = minf(dup.metallic, 0.06)
-					dup.roughness = clampf(dup.roughness, 0.44, 0.88)
-					base_colors[dup] = dup.albedo_color
+					dup.metallic = minf(dup.metallic, 0.04)
 					if "Hair" in nm or "Beard" in nm:
+						dup.roughness = clampf(dup.roughness, 0.38, 0.68)
+						dup.metallic_specular = 0.46
 						hair_mats.append(dup)
 					else:
+						# Healthy sun-kissed wet skin sheen without heavy cyan rim tint
+						dup.roughness = clampf(dup.roughness, 0.42, 0.66)
+						dup.metallic_specular = 0.44
+						dup.rim_enabled = true; dup.rim = 0.08; dup.rim_tint = 0.14
 						skin_mats.append(dup)
+					base_colors[dup] = dup.albedo_color
 			if seen.has(orig):
 				m3.set_surface_override_material(si, seen[orig])
 
@@ -421,7 +424,7 @@ func set_style(swim_col: Color, hair_col: Color) -> void:
 
 func set_barrel_shade(sh: float, glow_c := Color(0.22, 0.88, 0.80)) -> void:
 	var sk_sh := clampf((sh - 0.16) / 0.84, 0.0, 1.0)
-	var tint := Color.WHITE.lerp(glow_c * 0.88 + Color(0.22, 0.28, 0.30), sk_sh * 0.54)
+	var tint := Color.WHITE.lerp(glow_c * 0.52 + Color(0.46, 0.44, 0.42), sk_sh * 0.38)
 	for sm in cloth_mats:
 		sm.set_shader_parameter("tube_sh", sk_sh)
 		sm.set_shader_parameter("tube_tint", glow_c)
@@ -509,7 +512,7 @@ func _align_hand(sn: String, sg: float, want_fingers: Vector3, want_palm: Vector
 			ang = 0.0
 	_rot_bone(h_bn, f_v, ang)
 
-func apply_pose(base: Vector3, f: Vector3, nb: Vector3, upv: Vector3, ch: Vector3, G: float, tt: float, pad: float, push: float, air: float, carve: float, comp: float, crouch_in: float, wall_touch: float, claim: float, strk_k: float, wiping: bool, pad_ph := -1.0) -> Array[Vector3]:
+func apply_pose(base: Vector3, f: Vector3, nb: Vector3, upv: Vector3, ch: Vector3, G: float, tt: float, pad: float, push: float, air: float, carve: float, comp: float, crouch_in: float, wall_touch: float, claim: float, strk_k: float, wiping: bool, pad_ph := -1.0, air_k := 0.0) -> Array[Vector3]:
 	var dt := 0.016 if last_tt < 0.0 else clampf(tt - last_tt, 0.0, 0.05)
 	last_tt = tt
 	var st: Dictionary = SURF_STYLES.get(char_id, SURF_STYLES.remy)
@@ -623,47 +626,61 @@ func apply_pose(base: Vector3, f: Vector3, nb: Vector3, upv: Vector3, ch: Vector
 		var stagger := float(st.stagger) * w * (1.0 - 0.35 * claim)
 		var breathe := sin(tt * 2.1 * fl_w) * 0.05 + cos(tt * 3.4 * fl_w) * 0.025
 		var knee_flex := (0.10 + clampf(crouch_in * 0.28 + comp * 0.26, 0.0, 0.42)) * w * (1.0 - 0.7 * claim)
+		var air_tuck := clampf(air_k, 0.0, 1.0) if cur_state == "air" else 0.0
+		var layback := clampf((absf(carve) - 0.48) / 0.52, 0.0, 1.0) * (1.0 - wall_touch) * (1.0 - air_tuck) * (1.0 - claim)
+		var pigdog := clampf(wall_touch, 0.0, 1.0) * (1.0 - air_tuck) * (1.0 - claim)
 
-		# Stance width & active knee-ankle flexion
-		_rot_bone("mixamorig_%sUpLeg" % front_side, Vector3.BACK, fl * stagger)
+		# Stance width, pigdog drop-knee in barrels & athletic knee-tuck on aerials
+		_rot_bone("mixamorig_%sUpLeg" % front_side, Vector3.BACK, fl * stagger * (1.0 - 0.25 * air_tuck))
 		_rot_bone("mixamorig_%sLeg" % front_side, Vector3.BACK, -fl * stagger * 0.55)
-		_rot_bone("mixamorig_%sUpLeg" % back_side, Vector3.BACK, -fl * stagger * 1.15)
+		_rot_bone("mixamorig_%sUpLeg" % back_side, Vector3.BACK, -fl * stagger * (1.15 - 0.25 * pigdog))
 		_rot_bone("mixamorig_%sLeg" % back_side, Vector3.BACK, fl * stagger * 0.60)
-		var dk := clampf(crouch_in * 0.24 + maxf(-carve, 0.0) * 0.22, 0.0, 0.38) * w * (1.0 - claim)
-		_rot_bone("mixamorig_%sUpLeg" % back_side, Vector3.RIGHT, dk + knee_flex * 0.35)
-		_rot_bone("mixamorig_%sLeg" % back_side, Vector3.RIGHT, knee_flex * 0.65)
-		_rot_bone("mixamorig_%sUpLeg" % front_side, Vector3.RIGHT, -knee_flex * 0.45)
-		_rot_bone("mixamorig_%sLeg" % front_side, Vector3.RIGHT, knee_flex * 0.80)
+		var dk := clampf(crouch_in * 0.24 + maxf(-carve, 0.0) * 0.22 + 0.34 * pigdog, 0.0, 0.68) * w * (1.0 - claim)
+		_rot_bone("mixamorig_%sUpLeg" % back_side, Vector3.RIGHT, dk + knee_flex * 0.35 - 1.02 * air_tuck)
+		_rot_bone("mixamorig_%sLeg" % back_side, Vector3.RIGHT, knee_flex * 0.65 + 0.45 * pigdog + 1.52 * air_tuck)
+		_rot_bone("mixamorig_%sUpLeg" % front_side, Vector3.RIGHT, -knee_flex * 0.45 - 1.08 * air_tuck + 0.22 * layback)
+		_rot_bone("mixamorig_%sLeg" % front_side, Vector3.RIGHT, knee_flex * 0.80 * (1.0 - 0.45 * layback) + 1.58 * air_tuck)
 
-		# Fluid hip / spine counter-twist & dynamic lean per character style
-		var torso_turn := (fl * (0.18 + 0.26 * carve) + 0.16 * sin(tt * 1.85 * fl_w)) * w * (1.0 - claim)
+		# Fluid hip / spine counter-twist, pigdog barrel tuck & layback carve lean
+		var torso_turn := (fl * (0.18 + 0.26 * carve + 0.22 * layback * signf(carve)) + 0.16 * sin(tt * 1.85 * fl_w)) * w * (1.0 - claim)
 		_rot_bone("mixamorig_Hips", Vector3.UP, -torso_turn * 0.22)
 		_rot_bone("mixamorig_Spine", Vector3.UP, torso_turn * 0.30)
 		_rot_bone("mixamorig_Spine1", Vector3.UP, torso_turn * 0.48)
 		_rot_bone("mixamorig_Spine2", Vector3.UP, torso_turn * 0.46)
-		var fwd_lean := (float(st.spine_fwd) + 0.14 * crouch_in - 0.10 * carve + breathe) * w * (1.0 - claim)
+		var fwd_lean := (float(st.spine_fwd) + 0.14 * crouch_in + 0.24 * pigdog - 0.10 * carve - 0.26 * layback + 0.42 * air_tuck + breathe) * w * (1.0 - claim)
 		_rot_bone("mixamorig_Spine1", Vector3.RIGHT, fwd_lean * 0.45)
 		_rot_bone("mixamorig_Spine2", Vector3.RIGHT, fwd_lean * 0.55)
 		_rot_bone("mixamorig_Neck", Vector3.UP, (fl * 0.24 + 0.14 * carve) * w * (1.0 - claim * 0.6))
 		_rot_bone("mixamorig_Head", Vector3.UP, (fl * 0.28 + 0.16 * carve) * w * (1.0 - claim * 0.6))
 
-		if cur_state == "ride":
+		if cur_state == "air" and air_tuck > 0.05:
+			# Pro rail-grab aerial (NOW DAYS / SNAPT 5): lead hand reaches down onto the rail by the front knee, trailing arm flares out for balance
+			var gr := air_tuck
+			_rot_bone("mixamorig_%sArm" % back_side, Vector3.BACK, -fl * (1.08 * gr))
+			_rot_bone("mixamorig_%sForeArm" % back_side, Vector3.UP, fl * 0.22 * gr)
+			sk.force_update_all_bone_transforms()
+			_aim_bone("mixamorig_%sArm" % front_side, "mixamorig_%sForeArm" % front_side, Vector3(fl * 0.14, -0.82, 0.55), 0.94 * gr)
+			sk.force_update_all_bone_transforms()
+			_aim_bone("mixamorig_%sForeArm" % front_side, "mixamorig_%sHand" % front_side, Vector3(fl * 0.04, -0.95, 0.30), 0.94 * gr)
+			_align_hand(front_side, fl, Vector3(0.0, -0.88, 0.46), Vector3(-fl * 0.78, -0.42, 0.45))
+			_align_hand(back_side, -fl, Vector3(-fl * 0.85, -0.15, 0.3), Vector3(0.0, -0.95, 0.3))
+		elif cur_state == "ride":
 			var a_up := float(st.arm_up)
 			var a_fw := float(st.arm_fwd)
 			var el_b := float(st.elbow)
 			var groove_f := sin(tt * 1.9 * fl_w) * 0.14 + cos(tt * 3.1 * fl_w) * 0.06
 			var groove_b := cos(tt * 1.75 * fl_w) * 0.16 + sin(tt * 2.8 * fl_w) * 0.06
-			var lift_f := (a_up + 0.24 * maxf(carve, 0.0) + groove_f * 0.45) * w
-			var lift_b := (a_up * 0.92 + 0.24 * maxf(-carve, 0.0) + crouch_in * 0.16 + groove_b * 0.45) * w
-			_rot_bone("mixamorig_%sArm" % front_side, Vector3.BACK, fl * lift_f)
-			_rot_bone("mixamorig_%sArm" % front_side, Vector3.UP, -fl * (a_fw + 0.16 * carve + groove_f))
-			_rot_bone("mixamorig_%sForeArm" % front_side, Vector3.UP, -fl * (el_b + 0.16 * sin(tt * 2.4 * fl_w)))
+			var lift_f := (a_up + 0.24 * maxf(carve, 0.0) + 0.28 * layback + groove_f * 0.45) * w
+			var lift_b := (a_up * 0.92 + 0.24 * maxf(-carve, 0.0) + crouch_in * 0.16 + 0.32 * layback + groove_b * 0.45) * w
+			_rot_bone("mixamorig_%sArm" % front_side, Vector3.BACK, fl * lerpf(lift_f, -0.35, pigdog * 0.85))
+			_rot_bone("mixamorig_%sArm" % front_side, Vector3.UP, -fl * lerpf(a_fw + 0.16 * carve + groove_f, 0.55, pigdog * 0.8))
+			_rot_bone("mixamorig_%sForeArm" % front_side, Vector3.UP, -fl * lerpf(el_b + 0.16 * sin(tt * 2.4 * fl_w), 0.82, pigdog * 0.8))
 			_rot_bone("mixamorig_%sArm" % back_side, Vector3.BACK, -fl * lerpf(lift_b, -0.18, wall_touch))
 			_rot_bone("mixamorig_%sArm" % back_side, Vector3.UP, fl * lerpf(a_fw * 0.7 + groove_b, -0.45, wall_touch))
 			_rot_bone("mixamorig_%sForeArm" % back_side, Vector3.UP, fl * lerpf(el_b * 0.85 + 0.14 * cos(tt * 2.1 * fl_w), 0.16, wall_touch))
-			# Align surfer forearms & wrists so palms face downward/relaxed toward the wave (never stiff sideways claw)
+			# Align surfer forearms & wrists so palms face downward/relaxed toward the wave (or grab rail in pigdog)
 			sk.force_update_all_bone_transforms()
-			for hpair in [[front_side, 1.0 if front_left else -1.0, Vector3(0.0, -0.16, 0.08), Vector3(0.0, -0.92, 0.38)],
+			for hpair in [[front_side, 1.0 if front_left else -1.0, Vector3(0.0, -0.16 - 0.55 * pigdog, 0.08 + 0.42 * pigdog), Vector3(-fl * 0.5 * pigdog, -0.92, 0.38)],
 					[back_side, -1.0 if front_left else 1.0, Vector3(0.0, -0.16 - 0.14 * wall_touch, 0.06), Vector3(0.0, -0.90, 0.42)]]:
 				var hsn: String = hpair[0]; var hsg: float = float(hpair[1]); var h_bias: Vector3 = hpair[2]; var h_palm: Vector3 = hpair[3]
 				var fi_b: int = B.get("mixamorig_%sForeArm" % hsn, -1)
@@ -676,29 +693,30 @@ func apply_pose(base: Vector3, f: Vector3, nb: Vector3, upv: Vector3, ch: Vector
 			sk.set_bone_pose_scale(B["mixamorig_Head"], Vector3.ONE * 0.001)
 		sk.force_update_all_bone_transforms()
 
-		# Exact per-frame sole grounding in standing orientation: keep the lowest sole flush ON TOP of the 0.07*G surfboard deck
+		# Exact per-frame sole grounding in standing orientation: keep the lowest sole flush ON TOP of the 0.088*G surfboard deck
 		var stand_sb := stand_b * Basis.from_scale(Vector3.ONE * (model_scale * G))
 		var min_sole_nb := 999.0
+		var boot_pad := 0.020 if char_id == "adam" else 0.008
 		for sp_pair in [
-			[B.get("mixamorig_LeftFoot", -1), foot_rest_y],
-			[B.get("mixamorig_RightFoot", -1), foot_rest_y],
-			[B.get("mixamorig_LeftToeBase", -1), toe_rest_y],
-			[B.get("mixamorig_RightToeBase", -1), toe_rest_y],
+			[B.get("mixamorig_LeftFoot", -1), foot_rest_y + boot_pad * 0.6],
+			[B.get("mixamorig_RightFoot", -1), foot_rest_y + boot_pad * 0.6],
+			[B.get("mixamorig_LeftToeBase", -1), toe_rest_y + boot_pad],
+			[B.get("mixamorig_RightToeBase", -1), toe_rest_y + boot_pad],
 		]:
 			var bi: int = sp_pair[0]; var sh: float = float(sp_pair[1])
 			if bi < 0: continue
 			var rel_w: Vector3 = stand_sb * sk.get_bone_global_pose(bi).origin
 			min_sole_nb = minf(min_sole_nb, rel_w.dot(nb) - sh * G)
 		if min_sole_nb > 100.0: min_sole_nb = 0.0
-		min_sole_nb = clampf(min_sole_nb, -0.14 * G, 0.25 * G)
-		var deck_lift := nb * (0.074 * G - min_sole_nb)
+		min_sole_nb = clampf(min_sole_nb, -0.16 * G, 0.28 * G)
+		var deck_lift := nb * (0.088 * G - min_sole_nb)
 		var stand_off := deck_lift.lerp(nb * (0.145 * G) - f * (0.94 * G), use_pad)
 		transform = Transform3D(scaled_b, base + stand_off)
 	else:
 		if first_person == 1 and B.has("mixamorig_Head"):
 			sk.set_bone_pose_scale(B["mixamorig_Head"], Vector3.ONE * 0.001)
 		sk.force_update_all_bone_transforms()
-		transform = Transform3D(scaled_b, base + nb * (0.074 * G))
+		transform = Transform3D(scaled_b, base + nb * (0.086 * G))
 
 	var lh_i: int = B.get("mixamorig_LeftHand", -1)
 	var rh_i: int = B.get("mixamorig_RightHand", -1)
