@@ -105,6 +105,7 @@ var shot_when := ""
 var wipe_kind := "catapulta"
 var closeup := Vector3.ZERO
 var closeup_look_y := 0.0
+var dbg_marine := ""
 
 func _ready() -> void:
 	g = Game.new()
@@ -143,6 +144,7 @@ func _ready() -> void:
 		if a.begins_with("--closeup="):
 			var c := a.substr(10).split(","); closeup = Vector3(float(c[0]), float(c[1]), float(c[2]))
 			if c.size() > 3: closeup_look_y = float(c[3])
+		if a.begins_with("--marine="): dbg_marine = a.substr(9)
 	_apply_spot()
 	if shot_path != "" and shot_frames < 0: shot_frames = 8
 	_sync_orientation()
@@ -1054,40 +1056,39 @@ func _hazards() -> void:
 		match o.type:
 			"tubarao":
 				var n := _node(o.id, Creatures.shark); seen[o.id] = true
-				var yaw := cos(o.t * 1.3 + o.ph) * 0.3
+				var yaw := cos(o.t * 1.3 + o.ph) * 0.32
 				if kp > 0.0:
-					# kicked: launched out of the water, spinning, then a splash
 					var up := 4.2 * sin(PI * minf(kp * 1.3, 1.0))
 					Creatures.on_surface(n, X + kp * 3.0, Z + kp * 1.5 * dr, -0.25 + up - maxf(0.0, kp - 0.77) * 6.0, yaw + kp * 5.0, kp * TAU * 1.5, kp * 4.0)
 					_splash_once(o.id, kp, 0.77, Wave.point(X + 2.3, Z + 1.2 * dr), 60)
 				else:
-					Creatures.on_surface(n, X, Z, -0.25, yaw); Creatures.swim(n, t, o.ph, 1.0)
+					Creatures.on_surface(n, X, Z, -0.26, yaw, -yaw * 0.42, 0.02 * sin(o.t * 2.2)); Creatures.swim(n, t, o.ph, 1.0)
 					for i in 6:
-						var p := fposmod(t * 1.6 + i / 6.0, 1.0); foam.add(Vector3(X + sin(yaw) * 0.3, Wave.h(X, Z) + 0.06, Z + (0.35 - p * 1.8) * dr), 0.3 + p * 0.6, 0.55 * (1.0 - p))
+						var p := fposmod(t * 1.6 + i / 6.0, 1.0); foam.add(Vector3(X + sin(yaw) * 0.28, Wave.h(X, Z) + 0.05, Z + (0.25 - p * 1.6) * dr), 0.26 + p * 0.52, 0.55 * (1.0 - p))
 			"orca":
 				var n := _node(o.id, func() -> Node3D:
 					var k := Creatures.orca()
-					var sh := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 1; cm.bottom_radius = 1; cm.height = 0.02; sh.mesh = cm
-					var mt := StandardMaterial3D.new(); mt.albedo_color = Color(0, 0.06, 0.1, 0.35); mt.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; mt.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-					sh.material_override = mt; sh.scale = Vector3(1.1, 1, Creatures.ORC * 0.4); sh.name = "sh"; k.add_child(sh); return k)
+					var sh := MeshInstance3D.new(); var qm := QuadMesh.new(); qm.size = Vector2(2.6, Creatures.ORC * 1.15)
+					qm.orientation = PlaneMesh.FACE_Y; sh.mesh = qm
+					sh.material_override = Creatures.orca_shadow_mat().duplicate()
+					sh.name = "sh"; k.add_child(sh); return k)
 				seen[o.id] = true
 				var sh: MeshInstance3D = n.get_node("sh")
 				if kp > 0.0:
-					# kicked: a breach and a belly flop on its side
 					sh.visible = false
 					var up := 3.4 * sin(PI * minf(kp * 1.2, 1.0))
 					Creatures.on_surface(n, X + kp * 1.5, Z, -0.65 + up - maxf(0.0, kp - 0.83) * 6.0, o.vx * 0.01, minf(1.0, kp * 1.4) * PI * 0.55, sin(PI * kp) * 0.6)
 					_splash_once(o.id, kp, 0.83, Wave.point(X + 1.5, Z), 120)
 				elif o.warn > 0.0:
-					Creatures.on_surface(n, X, Z, -2.0, 0.0); sh.visible = true; sh.position = Vector3(0, 1.97, 0)
-					(sh.material_override as StandardMaterial3D).albedo_color.a = 0.25 + 0.14 * sin(t * 12.0)
+					Creatures.on_surface(n, X, Z, -1.85, 0.0); sh.visible = true; sh.position = Vector3(0, 1.90, 0)
+					(sh.material_override as ShaderMaterial).set_shader_parameter("alpha_k", 0.34 + 0.16 * sin(t * 12.0))
 				else:
 					sh.visible = false; Creatures.swim(n, t, o.ph, 1.0)
 					var sf := maxf(0.0, sin(o.t * 1.5 + o.ph))
-					Creatures.on_surface(n, X, Z, -0.7 + 0.42 * sf, o.vx * 0.01, 0.0, cos(o.t * 1.5 + o.ph) * 0.12 * sf)
-					if sf > 0.9:
+					Creatures.on_surface(n, X, Z, -0.52 + 0.58 * sf, o.vx * 0.01, 0.0, cos(o.t * 1.5 + o.ph) * 0.22 * sf)
+					if sf > 0.86:
 						for i in 8:
-							var p := fposmod(t * 2.0 + i / 8.0, 1.0); foam.add(Vector3(X + 0.2, Wave.h(X, Z) + 0.6 + p * 2.2, Z + 2.2 * dr), 0.4 + p * 0.9, 0.6 * (1.0 - p))
+							var p := fposmod(t * 2.0 + i / 8.0, 1.0); foam.add(Vector3(X + 0.2, Wave.h(X, Z) + 0.55 + p * 2.1, Z + 2.0 * dr), 0.38 + p * 0.85, 0.62 * (1.0 - p))
 			"surfista":
 				oseen[o.id] = true
 				if not others.has(o.id):
@@ -1105,14 +1106,28 @@ func _hazards() -> void:
 	for p in V.pods:
 		for i in 3:
 			var key := "%d:%d" % [p.id, i]; seen[key] = true
-			var n := _node(key, Creatures.dolphin); var ph: float = p.t * 3.2 + i * 2.0
+			var n := _node(key, Creatures.dolphin); var ph: float = p.t * 3.1 + i * 2.0
 			var X := Game.X(p.x + (i - 1) * 42.0); var Z := Game.Z(p.y + absf(i - 1) * 38.0)
-			Creatures.on_surface(n, X, Z, sin(ph) * 1.1 - 0.3, sin(p.t * 2.0 + i) * 0.12, 0.0, cos(ph) * 0.6); Creatures.swim(n, t, i, 1.0)
+			var dy := maxf(-0.46, sin(ph) * 1.12 - 0.12)
+			Creatures.on_surface(n, X, Z, dy, sin(p.t * 2.0 + i) * 0.14, cos(ph * 0.5) * 0.16, cos(ph) * 0.62); Creatures.swim(n, t, i, 1.0)
+			if absf(sin(ph) - 0.10) < 0.14: foam.add(Vector3(X, Wave.h(X, Z) + 0.08, Z), 0.34, 0.52)
 	if V.s.esc > 0.0:
 		for i in 2:
 			var key := "esc%d" % i; seen[key] = true
-			var n := _node(key, Creatures.dolphin); var ph := t * 3.2 + i * 2.1; var sg := 1.0 if i else -1.0
-			Creatures.on_surface(n, maxf(0.3, Game.X(V.s.x) + sg * 2.3), (-1.2 if i else 1.0) * dr, sin(ph) * 0.9 - 0.3, 0.0, 0.0, cos(ph) * 0.55); Creatures.swim(n, t, i, 1.0)
+			var n := _node(key, Creatures.dolphin); var ph := t * 3.1 + i * 2.1; var sg := 1.0 if i else -1.0
+			var d_x := maxf(0.3, Game.X(V.s.x) + sg * 2.3); var d_z := (-1.2 if i else 1.0) * dr
+			var dy := maxf(-0.44, sin(ph) * 0.98 - 0.12)
+			Creatures.on_surface(n, d_x, d_z, dy, 0.0, cos(ph * 0.5) * 0.15, cos(ph) * 0.56); Creatures.swim(n, t, i, 1.0)
+			if absf(sin(ph) - 0.12) < 0.15: foam.add(Vector3(d_x, Wave.h(d_x, d_z) + 0.08, d_z), 0.30, 0.48)
+	if dbg_marine != "":
+		seen["dbg_m"] = true
+		var mk_fn := Creatures.shark if dbg_marine == "shark" else (Creatures.orca if dbg_marine == "orca" else Creatures.dolphin)
+		var dn := _node("dbg_m", mk_fn)
+		var mx := Game.X(V.s.x)
+		var dy_m := 0.25 if dbg_marine == "dolphin" else (0.10 if dbg_marine == "orca" else -0.05)
+		Creatures.on_surface(dn, mx, 0.0, dy_m, 0.45, -0.18, 0.22 if dbg_marine == "dolphin" else 0.08)
+		Creatures.swim(dn, t, 0.8, 1.0)
+		surfer.visible = false
 	for k in pool.keys():
 		if not seen.has(k): pool[k].queue_free(); pool.erase(k)
 

@@ -1,106 +1,476 @@
 class_name Creatures
-## Procedural meshes for sharks, orcas and dolphins (bodies of revolution with fins).
+extends Object
+## Sculpted procedural 3D sharks, orcas, and dolphins with airfoil fins, wet skin shader, and S-curve body undulation.
 
-const SHK := 5.4
-const ORC := 8.4
-const DOL := 3.2
+const SHK := 2.85   # Great white / oceanic shark (~2.85 m vs 1.76 m surfer)
+const ORC := 4.95   # Killer whale (~4.95 m apex)
+const DOL := 2.25   # Bottlenose dolphin (~2.25 m)
 
 static var _cache := {}
+static var _shader: Shader
+static var _eye_mat: StandardMaterial3D
+static var _orca_shadow_mat: ShaderMaterial
 
-static func vc_mat() -> StandardMaterial3D:
-	if not _cache.has("vc"):
-		var m := StandardMaterial3D.new(); m.vertex_color_use_as_albedo = true; m.roughness = 0.45; _cache.vc = m
-	return _cache.vc
+static func _get_shader() -> Shader:
+	if _shader == null:
+		_shader = Shader.new()
+		_shader.code = """shader_type spatial;
+uniform float mode = 0.0;     // 0 = shark, 1 = orca, 2 = dolphin
+uniform float swim_t = 0.0;   // continuous swim phase
+uniform float bend_k = 0.22;  // S-wave amplitude
+uniform float lat_mode = 1.0; // 1 = lateral tail sweep (shark), 0 = dorso-ventral (cetacean)
+uniform float body_len = 2.85;
+varying vec3 mp;
+varying vec3 mn;
+varying float mu;
+varying float mside;
 
-static func col_mat(c: Color) -> StandardMaterial3D:
-	var k := "c" + c.to_html()
-	if not _cache.has(k):
-		var m := StandardMaterial3D.new(); m.albedo_color = c; m.roughness = 0.5; m.cull_mode = BaseMaterial3D.CULL_DISABLED; _cache[k] = m
-	return _cache[k]
+void vertex() {
+	mp = VERTEX;
+	mn = NORMAL;
+	mu = UV.y;
+	mside = UV.x; // signed side/azimuth in [-1..1] for fins/eyes, raw angle fraction on body
+	// Smooth traveling S-wave across the rear 56% of body and tail fin
+	float k = clamp((0.56 - mu) / 0.56, 0.0, 1.35);
+	float bend = sin(swim_t + k * 2.25) * (k * k) * bend_k * body_len * 0.11;
+	if (lat_mode > 0.5) {
+		VERTEX.x += bend;
+	} else {
+		VERTEX.y += bend;
+	}
+}
 
-## body of revolution along +Z; rf(u) radius profile (u=0 tail, 1 nose); colf(u, normal) -> Color
-static func body(L: float, rf: Callable, sy: float, colf: Callable) -> ArrayMesh:
-	var NU := 28; var NA := 20
-	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var ring := func(i: int, j: int) -> Array:
-		var u := float(i) / NU; var a := TAU * j / NA; var r: float = maxf(0.001, rf.call(u)) * L
-		var p := Vector3(cos(a) * r, sin(a) * r * sy, (u - 0.5) * L)
-		var n := Vector3(cos(a), sin(a) / sy, 0).normalized()
-		return [p, n, u]
+void fragment() {
+	float u = clamp(mu, 0.0, 1.0);
+	vec3 n = normalize(mn);
+	float up_n = n.y;
+	float side_n = abs(n.x);
+	vec3 col = vec3(0.20, 0.26, 0.32);
+
+	if (mode < 0.5) {
+		// ---- SHARK (Great White / Pelagic Blue countershading + gills + jaw crease) ----
+		vec3 dorsal = vec3(0.11, 0.16, 0.22);
+		vec3 flank = vec3(0.28, 0.35, 0.41);
+		vec3 belly = vec3(0.90, 0.92, 0.93);
+		float mottled = sin(u * 34.0 + mside * 9.0) * 0.035 + sin(u * 78.0) * 0.018;
+		float split_y = -0.04 + 0.08 * smoothstep(0.55, 0.92, u) + mottled;
+		float is_belly = smoothstep(split_y + 0.12, split_y - 0.12, up_n);
+		// Keep fins slightly darker toward tips and upper surfaces
+		if (mu < 0.02 || mside > 1.5) {
+			is_belly *= 0.22;
+		}
+		col = mix(mix(dorsal, flank, smoothstep(0.45, -0.08, up_n) * 0.55), belly, is_belly);
+
+		// Five crisp diagonal gill slits right behind the head (u = 0.70..0.79)
+		if (mside < 1.5 && u > 0.70 && u < 0.795 && side_n > 0.48 && up_n > -0.22 && up_n < 0.52) {
+			float gp = (u - 0.70) * 54.0 - up_n * 0.42;
+			float gf = abs(fract(gp) - 0.5);
+			float gill = 1.0 - smoothstep(0.08, 0.20, gf);
+			float edge = smoothstep(0.70, 0.712, u) * (1.0 - smoothstep(0.783, 0.795, u));
+			col = mix(col, vec3(0.03, 0.05, 0.07), gill * edge * 0.92);
+		}
+		// Underslung crescent mouth & tooth-line glint (u = 0.835..0.905)
+		if (mside < 1.5 && u > 0.825 && u < 0.92 && up_n < -0.12) {
+			float jaw_u = (u - 0.875) / 0.042;
+			float jaw_d = abs(jaw_u * jaw_u * 0.65 + (up_n + 0.46) * 2.0);
+			float mouth = 1.0 - smoothstep(0.08, 0.24, jaw_d);
+			col = mix(col, vec3(0.05, 0.04, 0.05), mouth * 0.88);
+		}
+	} else if (mode < 1.5) {
+		// ---- ORCA (Glossy jet-black, crisp ivory belly flare, eye patch, grey dorsal saddle) ----
+		vec3 black = vec3(0.032, 0.042, 0.055);
+		vec3 white = vec3(0.93, 0.95, 0.96);
+		vec3 saddle = vec3(0.30, 0.35, 0.40);
+		col = black;
+		if (mside < 1.5 && u > 0.06) {
+			// Crisp white throat/chin, narrow ventral band, and bold rear flank sweep (u = 0.22..0.42)
+			float du = (u - 0.32) / 0.075;
+			float flare = exp(-(du * du)) * 0.68;
+			float v_lim = -0.22 - 0.14 * smoothstep(0.45, 0.62, u) + flare + 0.38 * smoothstep(0.68, 0.90, u);
+			float is_w = smoothstep(v_lim + 0.045, v_lim - 0.045, up_n);
+			// Crisp oval white eye-patch tilted slightly back above the eye (u = 0.77..0.855)
+			float ep_u = (u - 0.812) / 0.042;
+			float ep_y = (up_n - 0.22 - ep_u * 0.08) / 0.14;
+			float eye_patch = (1.0 - smoothstep(0.78, 1.02, ep_u * ep_u + ep_y * ep_y)) * step(0.58, side_n);
+			// Crescent pale grey saddle patch draping cleanly over the upper back behind the dorsal (u = 0.40..0.51)
+			float sd_u = (u - 0.445 + (1.0 - clamp(up_n, 0.0, 1.0)) * 0.035) / 0.052;
+			float sd_y = (up_n - 0.86) / 0.34;
+			float sad_k = (1.0 - smoothstep(0.60, 1.02, sd_u * sd_u + sd_y * sd_y)) * smoothstep(0.42, 0.62, up_n);
+			col = mix(col, saddle, sad_k * 0.72);
+			col = mix(col, white, clamp(max(is_w, eye_patch), 0.0, 1.0));
+		}
+	} else {
+		// ---- DOLPHIN (Sleek bottlenose: slate-blue cape, silver flank blaze, pearly belly) ----
+		vec3 cape = vec3(0.21, 0.31, 0.41);
+		vec3 flank = vec3(0.44, 0.54, 0.63);
+		vec3 belly = vec3(0.87, 0.90, 0.93);
+		float w_cape = smoothstep(0.32, -0.02, up_n);
+		float w_bel = smoothstep(0.05, -0.32, up_n) * smoothstep(0.08, 0.30, u);
+		if (mside > 1.5 || mu < 0.03) {
+			w_bel *= 0.15;
+		}
+		col = mix(cape, flank, w_cape * 0.75);
+		col = mix(col, belly, w_bel);
+		// Dark beak tip & subtle eye-bridle accent
+		if (mside < 1.5 && u > 0.915) {
+			col = mix(col, vec3(0.16, 0.22, 0.29), smoothstep(-0.25, 0.35, up_n) * 0.75);
+		}
+	}
+
+	ALBEDO = col;
+	ROUGHNESS = 0.16;
+	SPECULAR = 0.84;
+	RIM = 0.22;
+	RIM_TINT = 0.35;
+}"""
+	return _shader
+
+static func _get_eye_mat() -> StandardMaterial3D:
+	if _eye_mat == null:
+		_eye_mat = StandardMaterial3D.new()
+		_eye_mat.albedo_color = Color(0.02, 0.025, 0.035)
+		_eye_mat.roughness = 0.06
+		_eye_mat.metallic_specular = 0.92
+	return _eye_mat
+
+static func orca_shadow_mat() -> ShaderMaterial:
+	if _orca_shadow_mat == null:
+		var sh := Shader.new()
+		sh.code = """shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled;
+uniform float alpha_k = 0.32;
+void fragment() {
+	vec2 p = UV * 2.0 - 1.0;
+	// Subtle killer-whale silhouette ellipse tapering at nose (+Y UV) and tail (-Y UV)
+	p.x /= mix(0.28, 0.88, smoothstep(-0.95, 0.25, p.y));
+	float d = dot(p, p);
+	float a = exp(-d * 3.4) * smoothstep(1.0, 0.35, d) * alpha_k;
+	ALBEDO = vec3(0.01, 0.04, 0.08);
+	ALPHA = a;
+}"""
+		_orca_shadow_mat = ShaderMaterial.new()
+		_orca_shadow_mat.shader = sh
+	return _orca_shadow_mat
+
+## Sculpted anatomical body along +Z with dorsal/ventral asymmetry & spine camber.
+## prof(u) returns [rx, ry_top, ry_bot, y_off] in fractions of L.
+static func _build_body(L: float, prof: Callable, NU := 44, NA := 28) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rings := []
+	for i in NU + 1:
+		var u := float(i) / float(NU)
+		var pr: Array = prof.call(u)
+		var rx: float = maxf(0.001, float(pr[0])) * L
+		var ryt: float = maxf(0.001, float(pr[1])) * L
+		var ryb: float = maxf(0.001, float(pr[2])) * L
+		var y_off: float = float(pr[3]) * L
+		var z := (u - 0.5) * L
+		var ring := []
+		for j in NA + 1:
+			var a := TAU * float(j) / float(NA)
+			var ca := cos(a); var sa := sin(a)
+			var ry := ryt if sa >= 0.0 else ryb
+			var p := Vector3(ca * rx, sa * ry + y_off, z)
+			ring.append([p, u, ca])
+		rings.append(ring)
 	for i in NU:
 		for j in NA:
-			var q := [ring.call(i, j), ring.call(i + 1, j), ring.call(i + 1, j + 1), ring.call(i, j + 1)]
-			for k in [0, 1, 2, 0, 2, 3]:
-				var v: Array = q[k]
-				st.set_color(colf.call(v[2], v[1])); st.set_normal(v[1]); st.add_vertex(v[0])
-	var m := st.commit(); m.surface_set_material(0, vc_mat()); return m
+			var a0: Array = rings[i][j]
+			var a1: Array = rings[i + 1][j]
+			var a2: Array = rings[i + 1][j + 1]
+			var a3: Array = rings[i][j + 1]
+			for v: Array in [a0, a1, a2, a0, a2, a3]:
+				st.set_uv(Vector2(float(v[2]), float(v[1])))
+				st.add_vertex(v[0])
+	st.generate_normals()
+	return st.commit()
 
-## flat fin in the YZ plane: points (back, up); thickness th
-static func fin(pts: Array, th: float, c: Color, horizontal := false) -> MeshInstance3D:
-	var poly := PackedVector2Array()
-	for p in pts: poly.append(Vector2(p[0], p[1]))
-	var tri := Geometry2D.triangulate_polygon(poly)
-	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for s in [-1.0, 1.0]:
-		for i in range(0, tri.size(), 3):
-			for id in ([tri[i], tri[i + 1], tri[i + 2]] if s > 0 else [tri[i], tri[i + 2], tri[i + 1]]):
-				var p: Vector2 = poly[id]
-				var v := Vector3(s * th * 0.5, p.y, p.x)
-				if horizontal: v = Vector3(p.y, s * th * 0.5, p.x)
-				st.set_normal(Vector3(s, 0, 0) if not horizontal else Vector3(0, s, 0)); st.add_vertex(v)
-	var mi := MeshInstance3D.new(); mi.mesh = st.commit(); mi.material_override = col_mat(c); return mi
+static func _merge_meshes(parts: Array) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for pm: ArrayMesh in parts:
+		var arr := pm.surface_get_arrays(0)
+		var vtx: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var nrm: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		var uvs: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+		var idx_v: Variant = arr[Mesh.ARRAY_INDEX]
+		if idx_v == null:
+			for i in vtx.size():
+				st.set_normal(nrm[i]); st.set_uv(uvs[i]); st.add_vertex(vtx[i])
+		else:
+			var idx: PackedInt32Array = idx_v
+			for ii in idx:
+				st.set_normal(nrm[ii]); st.set_uv(uvs[ii]); st.add_vertex(vtx[ii])
+	return st.commit()
 
-static func ell(sx: float, sy: float, sz: float, c: Color, pos := Vector3.ZERO) -> MeshInstance3D:
-	if not _cache.has("sph"):
-		var s := SphereMesh.new(); s.radius = 1; s.height = 2; s.radial_segments = 14; s.rings = 8; _cache.sph = s
-	var mi := MeshInstance3D.new(); mi.mesh = _cache.sph; mi.material_override = col_mat(c); mi.scale = Vector3(sx, sy, sz); mi.position = pos; return mi
+## Appends a smooth 3D lofted NACA-airfoil fin mesh directly into an existing SurfaceTool.
+## Each station in stations is [origin: Vector3, chord: float, thick: float, dir_z: Vector3, dir_up: Vector3].
+## Set uv_flag = 2.0 for fixed body fins, or <= 1.0 for tail lobes using dynamic UV.y along Z.
+static func _append_loft_fin(st: SurfaceTool, stations: Array, body_len: float, uv_flag: float) -> void:
+	const SEC := 14
+	var rings := []
+	var ctrs := []
+	for si in stations.size():
+		var s: Array = stations[si]
+		var o: Vector3 = s[0]
+		var ch: float = float(s[1])
+		var th: float = float(s[2])
+		var dz: Vector3 = (s[3] as Vector3).normalized()
+		var dn: Vector3 = (s[4] as Vector3).normalized() # perpendicular normal axis for thickness
+		var ring := []
+		var sum_p := Vector3.ZERO
+		for k in SEC + 1:
+			var phi := TAU * float(k) / float(SEC)
+			var c_p := cos(phi)
+			var x_le := 0.5 * (c_p + 1.0) # 1 at LE, 0 at TE
+			var yt := 0.5 * th * (1.42 * sqrt(maxf(0.002, x_le)) - 0.62 * x_le - 0.58 * x_le * x_le + 0.14 * x_le * x_le * x_le)
+			if si == stations.size() - 1: yt *= 0.45
+			var side_s := sin(phi)
+			var w_pos := o + dz * ((x_le - 0.48) * ch) + dn * (side_s * yt)
+			var u_val := clampf(w_pos.z / body_len + 0.5, -0.25, 1.05)
+			ring.append([w_pos, u_val])
+			if k < SEC: sum_p += w_pos
+		rings.append(ring)
+		ctrs.append(sum_p / float(SEC))
+	for i in rings.size() - 1:
+		var ctr: Vector3 = (ctrs[i] + ctrs[i + 1]) * 0.5
+		for k in SEC:
+			var v0: Array = rings[i][k]
+			var v1: Array = rings[i + 1][k]
+			var v2: Array = rings[i + 1][k + 1]
+			var v3: Array = rings[i][k + 1]
+			var p0: Vector3 = v0[0]; var p1: Vector3 = v1[0]; var p2: Vector3 = v2[0]; var p3: Vector3 = v3[0]
+			var fn := (p2 - p0).cross(p1 - p0)
+			var out_v := (p0 + p1 + p2 + p3) * 0.25 - ctr
+			var quad := [v0, v1, v2, v0, v2, v3] if fn.dot(out_v) >= 0.0 else [v0, v3, v2, v0, v2, v1]
+			for v: Array in quad:
+				st.set_uv(Vector2(uv_flag, float(v[1])))
+				st.add_vertex(v[0])
+
+static func _shark_mesh() -> ArrayMesh:
+	if _cache.has("shk_m"):
+		return _cache.shk_m
+	var L := SHK
+	var base := _build_body(L, func(u: float) -> Array:
+		var rx := 0.112 * pow(sin(PI * pow(u, 0.78)), 0.72)
+		var ryt := 0.128 * pow(sin(PI * pow(u, 0.75)), 0.74)
+		var ryb := 0.098 * pow(sin(PI * pow(u, 0.78)), 0.78)
+		var y_off := 0.006 * sin(u * PI * 1.4)
+		# Crisp lateral caudal keel near tail stock (u = 0.06..0.22)
+		if u > 0.05 and u < 0.24:
+			rx += 0.022 * sin(PI * (u - 0.05) / 0.19)
+		# Powerfully conical Great White snout & carved underslung jaw recess (u = 0.80..1.0)
+		if u > 0.80:
+			var k := (u - 0.80) / 0.20
+			rx *= lerpf(1.0, 0.24, pow(k, 1.15))
+			ryt *= lerpf(1.0, 0.26, pow(k, 1.25))
+			ryb *= lerpf(1.0, 0.18, pow(k, 1.08))
+			y_off += 0.012 * sin(k * PI)
+			if u > 0.82 and u < 0.915:
+				var jw := sin(PI * (u - 0.82) / 0.095)
+				ryb *= 1.0 - 0.30 * jw
+		elif u < 0.07:
+			rx = maxf(rx, 0.014); ryt = maxf(ryt, 0.022); ryb = maxf(ryb, 0.018)
+		return [rx, ryt, ryb, y_off]
+	)
+	var sfin := SurfaceTool.new()
+	sfin.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Tall 1st dorsal fin (swept airfoil)
+	_append_loft_fin(sfin, [
+		[Vector3(0, 0.26, 0.08), 0.56, 0.075, Vector3.FORWARD, Vector3.RIGHT],
+		[Vector3(0, 0.44, 0.01), 0.44, 0.058, Vector3.FORWARD, Vector3.RIGHT],
+		[Vector3(0, 0.63, -0.09), 0.28, 0.036, Vector3.FORWARD, Vector3.RIGHT],
+		[Vector3(0, 0.78, -0.19), 0.12, 0.018, Vector3.FORWARD, Vector3.RIGHT],
+		[Vector3(0, 0.83, -0.23), 0.035, 0.008, Vector3.FORWARD, Vector3.RIGHT],
+	], L, 2.0)
+	# Small 2nd dorsal fin + pelvic fins + anal fin near rear peduncle
+	_append_loft_fin(sfin, [
+		[Vector3(0, 0.10, -0.82), 0.18, 0.028, Vector3.FORWARD, Vector3.RIGHT],
+		[Vector3(0, 0.20, -0.88), 0.10, 0.016, Vector3.FORWARD, Vector3.RIGHT],
+		[Vector3(0, 0.24, -0.92), 0.03, 0.006, Vector3.FORWARD, Vector3.RIGHT],
+	], L, 2.0)
+	for sg: float in [-1.0, 1.0]:
+		# Swept pelagic pectoral wings set low behind gills (u ~ 0.67)
+		_append_loft_fin(sfin, [
+			[Vector3(sg * 0.22, -0.11, 0.42), 0.42, 0.056, Vector3.FORWARD, Vector3(0.18 * sg, 0.98, 0)],
+			[Vector3(sg * 0.42, -0.17, 0.30), 0.33, 0.042, Vector3.FORWARD, Vector3(0.20 * sg, 0.98, 0)],
+			[Vector3(sg * 0.64, -0.24, 0.14), 0.20, 0.026, Vector3.FORWARD, Vector3(0.22 * sg, 0.97, 0)],
+			[Vector3(sg * 0.78, -0.28, 0.03), 0.07, 0.012, Vector3.FORWARD, Vector3(0.22 * sg, 0.97, 0)],
+		], L, 2.0)
+		# Small pelvic stabilizer fins
+		_append_loft_fin(sfin, [
+			[Vector3(sg * 0.08, -0.11, -0.44), 0.20, 0.028, Vector3.FORWARD, Vector3(0.32 * sg, 0.94, 0)],
+			[Vector3(sg * 0.22, -0.16, -0.54), 0.08, 0.012, Vector3.FORWARD, Vector3(0.32 * sg, 0.94, 0)],
+		], L, 2.0)
+	# Heterocercal crescent caudal fin (tall upper lobe + strong lower lobe, flexes continuously with UV.y!)
+	_append_loft_fin(sfin, [
+		[Vector3(0, 0.02, -L * 0.47), 0.26, 0.048, Vector3.FORWARD, Vector3.RIGHT],
+		[Vector3(0, 0.24, -L * 0.54), 0.22, 0.034, Vector3.FORWARD, Vector3.RIGHT],
+		[Vector3(0, 0.48, -L * 0.62), 0.15, 0.022, Vector3.FORWARD, Vector3.RIGHT],
+		[Vector3(0, 0.65, -L * 0.68), 0.05, 0.010, Vector3.FORWARD, Vector3.RIGHT],
+	], L, 0.25)
+	_append_loft_fin(sfin, [
+		[Vector3(0, -0.02, -L * 0.47), 0.24, 0.044, Vector3.FORWARD, Vector3.RIGHT],
+		[Vector3(0, -0.20, -L * 0.53), 0.17, 0.028, Vector3.FORWARD, Vector3.RIGHT],
+		[Vector3(0, -0.39, -L * 0.59), 0.07, 0.012, Vector3.FORWARD, Vector3.RIGHT],
+	], L, 0.25)
+	sfin.generate_normals()
+	_cache.shk_m = _merge_meshes([base, sfin.commit()])
+	return _cache.shk_m
+
+static func _orca_mesh() -> ArrayMesh:
+	if _cache.has("orc_m"):
+		return _cache.orc_m
+	var L := ORC
+	var base := _build_body(L, func(u: float) -> Array:
+		var rx := 0.138 * pow(sin(PI * pow(u, 0.64)), 0.68)
+		var ryt := 0.152 * pow(sin(PI * pow(u, 0.62)), 0.66)
+		var ryb := 0.118 * pow(sin(PI * pow(u, 0.66)), 0.72)
+		var y_off := 0.008 * sin(u * PI)
+		if u > 0.80:
+			var k := (u - 0.80) / 0.20
+			rx *= lerpf(1.0, 0.32, pow(k, 1.8))
+			ryt *= lerpf(1.0, 0.28, pow(k, 1.85))
+			ryb *= lerpf(1.0, 0.22, pow(k, 1.55))
+			y_off -= 0.010 * pow(k, 1.6)
+		elif u < 0.07:
+			rx = maxf(rx, 0.018); ryt = maxf(ryt, 0.032); ryb = maxf(ryb, 0.024)
+		return [rx, ryt, ryb, y_off]
+	)
+	var sfin := SurfaceTool.new()
+	sfin.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Tall falcate killer-whale dorsal fin (~1.1 m)
+	_append_loft_fin(sfin, [
+		[Vector3(0, 0.62, 0.20), 0.78, 0.11, Vector3.FORWARD, Vector3.RIGHT],
+		[Vector3(0, 0.98, 0.08), 0.56, 0.078, Vector3.FORWARD, Vector3.RIGHT],
+		[Vector3(0, 1.36, -0.06), 0.34, 0.048, Vector3.FORWARD, Vector3.RIGHT],
+		[Vector3(0, 1.64, -0.18), 0.16, 0.024, Vector3.FORWARD, Vector3.RIGHT],
+		[Vector3(0, 1.74, -0.24), 0.05, 0.010, Vector3.FORWARD, Vector3.RIGHT],
+	], L, 2.0)
+	# Broad rounded paddle-shaped 3D pectoral flippers
+	for sg: float in [-1.0, 1.0]:
+		_append_loft_fin(sfin, [
+			[Vector3(sg * 0.48, -0.28, 1.02), 0.50, 0.095, Vector3.FORWARD, Vector3(0.30 * sg, 0.95, 0)],
+			[Vector3(sg * 0.78, -0.44, 0.90), 0.56, 0.082, Vector3.FORWARD, Vector3(0.32 * sg, 0.94, 0)],
+			[Vector3(sg * 1.05, -0.58, 0.72), 0.48, 0.058, Vector3.FORWARD, Vector3(0.32 * sg, 0.94, 0)],
+			[Vector3(sg * 1.24, -0.66, 0.54), 0.28, 0.032, Vector3.FORWARD, Vector3(0.32 * sg, 0.94, 0)],
+		], L, 2.0)
+	# Broad horizontal tail flukes (two swept horizontal lobes flexing continuously!)
+	for sg: float in [-1.0, 1.0]:
+		_append_loft_fin(sfin, [
+			[Vector3(sg * 0.03, 0.0, -L * 0.47), 0.46, 0.078, Vector3.FORWARD, Vector3.UP],
+			[Vector3(sg * 0.34, 0.0, -L * 0.50), 0.40, 0.055, Vector3.FORWARD, Vector3.UP],
+			[Vector3(sg * 0.68, 0.0, -L * 0.55), 0.26, 0.032, Vector3.FORWARD, Vector3.UP],
+			[Vector3(sg * 0.88, 0.0, -L * 0.59), 0.09, 0.012, Vector3.FORWARD, Vector3.UP],
+		], L, 0.25)
+	sfin.generate_normals()
+	_cache.orc_m = _merge_meshes([base, sfin.commit()])
+	return _cache.orc_m
+
+static func _dolphin_mesh() -> ArrayMesh:
+	if _cache.has("dol_m"):
+		return _cache.dol_m
+	var L := DOL
+	var base := _build_body(L, func(u: float) -> Array:
+		var rx := 0.096 * pow(sin(PI * pow(u, 0.72)), 0.72)
+		var ryt := 0.106 * pow(sin(PI * pow(u, 0.70)), 0.70)
+		var ryb := 0.088 * pow(sin(PI * pow(u, 0.74)), 0.76)
+		var y_off := 0.005 * sin(u * PI)
+		# Classic bottlenose melon (u = 0.76..0.90) curving smoothly without any pinch into slender beak (u = 0.88..1.0)
+		if u > 0.76:
+			var ml := sin(PI * clampf((u - 0.76) / 0.14, 0.0, 1.0))
+			ryt += 0.022 * ml
+			rx += 0.008 * ml
+			var bk := smoothstep(0.86, 0.94, u)
+			var b_tap := lerpf(1.0, 0.34, clampf((u - 0.90) / 0.10, 0.0, 1.0))
+			rx = lerpf(rx, 0.026 * b_tap, bk)
+			ryt = lerpf(ryt, 0.021 * b_tap, bk)
+			ryb = lerpf(ryb, 0.017 * b_tap, bk)
+			y_off = lerpf(y_off, -0.022, bk)
+		elif u < 0.07:
+			rx = maxf(rx, 0.012); ryt = maxf(ryt, 0.020); ryb = maxf(ryb, 0.016)
+		return [rx, ryt, ryb, y_off]
+	)
+	var sfin := SurfaceTool.new()
+	sfin.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Sleek curved falcate dorsal fin
+	_append_loft_fin(sfin, [
+		[Vector3(0, 0.19, 0.06), 0.30, 0.038, Vector3.FORWARD, Vector3.RIGHT],
+		[Vector3(0, 0.31, -0.02), 0.21, 0.026, Vector3.FORWARD, Vector3.RIGHT],
+		[Vector3(0, 0.42, -0.10), 0.11, 0.014, Vector3.FORWARD, Vector3.RIGHT],
+		[Vector3(0, 0.46, -0.15), 0.035, 0.006, Vector3.FORWARD, Vector3.RIGHT],
+	], L, 2.0)
+	# Real swept pectoral flippers (previously completely missing!)
+	for sg: float in [-1.0, 1.0]:
+		_append_loft_fin(sfin, [
+			[Vector3(sg * 0.15, -0.08, 0.34), 0.22, 0.028, Vector3.FORWARD, Vector3(0.28 * sg, 0.96, 0)],
+			[Vector3(sg * 0.28, -0.14, 0.25), 0.16, 0.020, Vector3.FORWARD, Vector3(0.28 * sg, 0.96, 0)],
+			[Vector3(sg * 0.39, -0.20, 0.14), 0.07, 0.010, Vector3.FORWARD, Vector3(0.28 * sg, 0.96, 0)],
+		], L, 2.0)
+	# Notched horizontal tail flukes
+	for sg: float in [-1.0, 1.0]:
+		_append_loft_fin(sfin, [
+			[Vector3(sg * 0.015, 0.0, -L * 0.47), 0.20, 0.034, Vector3.FORWARD, Vector3.UP],
+			[Vector3(sg * 0.15, 0.0, -L * 0.50), 0.16, 0.022, Vector3.FORWARD, Vector3.UP],
+			[Vector3(sg * 0.30, 0.0, -L * 0.54), 0.08, 0.010, Vector3.FORWARD, Vector3.UP],
+		], L, 0.25)
+	sfin.generate_normals()
+	_cache.dol_m = _merge_meshes([base, sfin.commit()])
+	return _cache.dol_m
+
+static func _make_creature(mesh: ArrayMesh, mode_v: float, body_len: float, lat_v: float, bend_k: float, kind: String, eyes: Array) -> Node3D:
+	var root := Node3D.new()
+	var sm := ShaderMaterial.new()
+	sm.shader = _get_shader()
+	sm.set_shader_parameter("mode", mode_v)
+	sm.set_shader_parameter("body_len", body_len)
+	sm.set_shader_parameter("lat_mode", lat_v)
+	sm.set_shader_parameter("bend_k", bend_k)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = sm
+	root.add_child(mi)
+	if not _cache.has("eye_sph"):
+		var sp := SphereMesh.new(); sp.radius = 1.0; sp.height = 2.0; sp.radial_segments = 10; sp.rings = 6
+		_cache.eye_sph = sp
+	var emat := _get_eye_mat()
+	for ep in eyes:
+		var ep_v: Vector3 = ep[0]
+		var er: float = float(ep[1])
+		for sg: float in [-1.0, 1.0]:
+			var eye := MeshInstance3D.new()
+			eye.mesh = _cache.eye_sph
+			eye.material_override = emat
+			eye.scale = Vector3(er * 0.72, er, er)
+			eye.position = Vector3(sg * ep_v.x, ep_v.y, ep_v.z)
+			root.add_child(eye)
+	root.set_meta("sm", sm)
+	root.set_meta("kind", kind)
+	return root
 
 static func shark() -> Node3D:
-	if not _cache.has("shb"):
-		_cache.shb = body(SHK, func(u: float) -> float: return 0.105 * pow(sin(PI * pow(u, 0.78)), 0.85) + (0.012 if u < 0.08 else 0.0), 1.15,
-			func(_u: float, n: Vector3) -> Color: var b := clampf((-n.y - 0.05) * 3.0, 0.0, 1.0); return Color(0.36 + 0.5 * b, 0.44 + 0.43 * b, 0.5 + 0.38 * b))
-	var g := Node3D.new(); var mb := MeshInstance3D.new(); mb.mesh = _cache.shb; g.add_child(mb)
-	var gc := Color(0.34, 0.41, 0.48)
-	var d := fin([[0.25, 0], [-0.4, 0], [-0.45, 0.4], [-0.55, 0.95], [-0.1, 0.5]], 0.07, gc); d.position = Vector3(0, 0.5, 0.3); g.add_child(d)
-	for sg in [-1.0, 1.0]:
-		var p := fin([[0.12, 0], [-0.32, 0], [-0.62, -0.72], [-0.1, -0.3]], 0.04, gc); p.position = Vector3(sg * 0.4, -0.18, 0.55); p.rotation = Vector3(0, sg * 0.25, sg * 0.9); g.add_child(p)
-	var tail := Node3D.new(); tail.position = Vector3(0, 0, -SHK * 0.47); g.add_child(tail)
-	tail.add_child(fin([[0, 0.05], [-0.5, 0.6], [-0.95, 0.95], [-0.62, 0.02], [-0.68, -0.45], [-0.3, -0.12], [0, -0.05]], 0.04, gc))
-	return _wrap(g, tail, "s", 0.65)
+	return _make_creature(_shark_mesh(), 0.0, SHK, 1.0, 0.24, "s", [
+		[Vector3(0.082, 0.045, SHK * 0.375), 0.024],
+	])
 
 static func orca() -> Node3D:
-	if not _cache.has("orb"):
-		_cache.orb = body(ORC, func(u: float) -> float: return 0.135 * pow(sin(PI * pow(u, 0.62)), 0.62) + (0.01 if u < 0.06 else 0.0), 1.0,
-			func(u: float, n: Vector3) -> Color:
-				var w := clampf((-n.y - 0.15) * 3.0, 0.0, 1.0) * (1.0 if u > 0.3 else clampf((u - 0.12) * 6.0, 0.0, 1.0))
-				if u > 0.74 and u < 0.86 and absf(n.x) > 0.55 and n.y > -0.1 and n.y < 0.55: w = 1.0
-				if u > 0.4 and u < 0.52 and n.y > 0.75: return Color(0.55, 0.58, 0.6)
-				return Color(0.05 + 0.9 * w, 0.06 + 0.9 * w, 0.07 + 0.88 * w))
-	var g := Node3D.new(); var mb := MeshInstance3D.new(); mb.mesh = _cache.orb; g.add_child(mb)
-	var bk := Color(0.055, 0.067, 0.08)
-	var d := fin([[0.25, 0], [-0.45, 0], [-0.3, 0.8], [-0.25, 1.6], [0.0, 0.7]], 0.09, bk); d.position = Vector3(0, 0.95, 0.6); g.add_child(d)
-	for sg in [-1.0, 1.0]:
-		var p := ell(0.42, 0.06, 0.62, bk, Vector3(sg * 1.0, -0.55, 1.9)); p.rotation = Vector3(0, sg * 0.4, sg * 0.6); g.add_child(p)
-	var tail := Node3D.new(); tail.position = Vector3(0, 0, -ORC * 0.48); g.add_child(tail)
-	tail.add_child(fin([[0, 0], [-0.55, 0.75], [-0.85, 1.05], [-0.5, 0.05], [-0.5, -0.05], [-0.85, -1.05], [-0.55, -0.75]], 0.07, bk, true))
-	return _wrap(g, tail, "o", 0.7)
+	return _make_creature(_orca_mesh(), 1.0, ORC, 0.0, 0.20, "o", [
+		[Vector3(0.195, 0.035, ORC * 0.365), 0.038],
+	])
 
 static func dolphin() -> Node3D:
-	if not _cache.has("dlb"):
-		_cache.dlb = body(DOL, func(u: float) -> float: return 0.022 if u > 0.93 else 0.09 * pow(sin(PI * pow(u / 0.93, 0.8)), 0.8) + (0.008 if u < 0.06 else 0.0), 1.05,
-			func(_u: float, n: Vector3) -> Color: var b := clampf((-n.y + 0.1) * 2.5, 0.0, 1.0); return Color(0.42 + 0.4 * b, 0.5 + 0.36 * b, 0.58 + 0.32 * b))
-	var g := Node3D.new(); var mb := MeshInstance3D.new(); mb.mesh = _cache.dlb; g.add_child(mb)
-	var gc := Color(0.37, 0.46, 0.53)
-	var d := fin([[0.1, 0], [-0.3, 0], [-0.42, 0.42], [-0.15, 0.25]], 0.04, gc); d.position = Vector3(0, 0.26, 0.05); g.add_child(d)
-	var tail := Node3D.new(); tail.position = Vector3(0, 0, -DOL * 0.48); g.add_child(tail)
-	tail.add_child(fin([[0, 0], [-0.3, 0.3], [-0.42, 0.45], [-0.25, 0.02], [-0.25, -0.02], [-0.42, -0.45], [-0.3, -0.3]], 0.035, gc, true))
-	g.set_meta("tail", tail); g.set_meta("kind", "d"); return g
+	return _make_creature(_dolphin_mesh(), 2.0, DOL, 0.0, 0.26, "d", [
+		[Vector3(0.068, 0.022, DOL * 0.345), 0.018],
+	])
 
 static func swim(g: Node3D, t: float, ph: float, amp: float) -> void:
-	if not g.has_meta("tail"): return
-	var tail: Node3D = g.get_meta("tail")
-	if g.get_meta("kind") == "s": tail.rotation.y = sin(t * 5.0 + ph) * 0.4 * amp
-	else: tail.rotation.x = sin(t * 4.0 + ph) * 0.35 * amp
+	if not g.has_meta("sm"): return
+	var sm: ShaderMaterial = g.get_meta("sm")
+	var k := str(g.get_meta("kind", "s"))
+	var spd := 5.8 if k == "s" else (4.2 if k == "o" else 6.4)
+	sm.set_shader_parameter("swim_t", t * spd + ph)
+	sm.set_shader_parameter("bend_k", (0.24 if k == "s" else (0.20 if k == "o" else 0.26)) * clampf(amp, 0.2, 1.4))
 
 ## put g on the wave surface at (X, Z), offset dy along the surface normal
 static func on_surface(g: Node3D, X: float, Z: float, dy: float, yaw: float, roll := 0.0, pitch := 0.0) -> void:
@@ -111,9 +481,3 @@ static func on_surface(g: Node3D, X: float, Z: float, dy: float, yaw: float, rol
 	if pitch != 0.0: b = b * Basis(Vector3.RIGHT, -pitch)
 	if roll != 0.0: b = b * Basis(Vector3.FORWARD, roll)
 	g.transform = Transform3D(b, Vector3(X, Wave.h(X, Z), Z) + n * dy)
-
-
-## real sizes against the surfer: shark about 2.9 m, orca about 4.9 m
-static func _wrap(g: Node3D, tail: Node3D, kind: String, k: float) -> Node3D:
-	var outer := Node3D.new(); g.scale = Vector3.ONE * k; outer.add_child(g)
-	outer.set_meta("tail", tail); outer.set_meta("kind", kind); return outer
