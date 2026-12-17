@@ -178,7 +178,8 @@ var floater_armed := false
 var drop_armed := false
 var kb_hint := false
 var spot := "pipeline"
-var game_mode := "tour"  # "tour" (Modo Circuito Puro: 100% surf) or "arcade" (Modo Arcade: tubarões, orcas e golpes)
+var game_mode := "tour"  # "tour" (Circuito Puro), "arcade" (Tubarões & Golpes) or "free" (Free Surf)
+var tod := "day"         # "day" (Meio-Dia) or "golden" (Golden Hour)
 var cam_pref := "auto"
 var haptic_on := true
 var music_on := true
@@ -197,10 +198,19 @@ func _init() -> void:
 	set_spot(spot)
 
 func pure_surf() -> bool:
-	return game_mode == "tour"
+	return game_mode == "tour" or game_mode == "free"
+
+func free_surf() -> bool:
+	return game_mode == "free"
+
+func is_golden() -> bool:
+	return tod == "golden"
+
+func set_tod(m: String) -> void:
+	tod = m if m in ["day", "golden"] else "day"
 
 func set_game_mode(m: String) -> void:
-	game_mode = m if m in ["tour", "arcade"] else "tour"
+	game_mode = m if m in ["tour", "arcade", "free"] else "tour"
 	new_game()
 
 func spot_cfg() -> Dictionary:
@@ -244,7 +254,9 @@ func _load_records() -> void:
 		spot = str(cf.get_value("player", "spot", "pipeline"))
 		if not SPOTS.has(spot): spot = "pipeline"
 		game_mode = str(cf.get_value("player", "mode", "tour"))
-		if not (game_mode in ["tour", "arcade"]): game_mode = "tour"
+		if not (game_mode in ["tour", "arcade", "free"]): game_mode = "tour"
+		tod = str(cf.get_value("player", "tod", "day"))
+		if not (tod in ["day", "golden"]): tod = "day"
 		cam_pref = str(cf.get_value("player", "cam", "auto"))
 		if not (cam_pref in ["auto", "pov", "housing", "tele"]): cam_pref = "auto"
 		haptic_on = bool(cf.get_value("player", "haptic", true))
@@ -269,6 +281,7 @@ func _save_records() -> void:
 		cf.set_value("records", "titles_" + sid, int(rec_spot_titles.get(sid, 0)))
 	cf.set_value("player", "spot", spot)
 	cf.set_value("player", "mode", game_mode)
+	cf.set_value("player", "tod", tod)
 	cf.set_value("player", "cam", cam_pref)
 	cf.set_value("player", "haptic", haptic_on)
 	cf.set_value("player", "music", music_on)
@@ -286,7 +299,7 @@ func new_game() -> void:
 	Wave.HW = float(cfg.hw); Wave.XW = float(cfg.xw)
 	Wave.exp_p = float(cfg.get("exp", 4.5)); Wave.dir = float(cfg.get("dir", 1.0))
 	Game.base_face = float(cfg.get("face", 232.0))
-	WAVE = float(cfg.wave_s)
+	WAVE = float(cfg.wave_s) * (1.42 if free_surf() else 1.0)
 	rnd = 0; rep = 0; t = 0.0; size = 1.0; size_t = 1.0; size_tm = 0.0; tube = false
 	var cr := float(cfg.cruise) * float(player_board_type().get("cruise", 1.0))
 	var bt := player_board_type()
@@ -296,26 +309,29 @@ func new_game() -> void:
 		"stall": 0.0, "pocket_t": 0.0, "brake": false, "drive": false, "floater": false, "saida_k": ""}
 	texts = []; log = []; taken = []
 	d = {"ten": 40.0, "int": 0.6, "curl": float(cfg.curl), "tick": 0.0, "w": {"hits": 0, "near": 0, "air": 0}, "state": "flow", "flow_t": 0.0, "rest": 0.0,
-		"focus": {}, "pool": (["surfista"] if pure_surf() else ["surfista", "tubarao"]), "last": "", "quiet": 0}
+		"focus": {}, "pool": ([] if free_surf() else (["surfista"] if pure_surf() else ["surfista", "tubarao"])), "last": "", "quiet": 0}
 	tot = {"hits": 0, "near": 0, "airs": 0, "ko": 0, "tube_t": 0.0, "man": {}, "push": 0, "best": 0.0, "missions": 0}
 	ann = {}; run = true; pause = false; over = false; won_tour = false; stage = ""
-	add_log(str(cfg.intro))
+	add_log("Sessão livre em %s." % cfg.name if free_surf() else str(cfg.intro))
 	new_heat()
 
 func new_heat() -> void:
 	heat_wave = 1; my_scores = []; heat_over = false
 	rivals = []
-	var cfg := spot_cfg()
-	var pnm := player_name().to_lower()
-	var names := []
-	for nm in cfg.rivals:
-		if str(nm).to_lower() != pnm: names.append(nm)
-	names.shuffle()
-	var mu0 := float(cfg.mu0)
-	for i in 2:
-		rivals.append({"n": names[i], "mu": mu0 + rnd * 0.95 + randf_range(-0.4, 0.4), "scores": []})
-	start_mission()
-	rep = maxi(0, rep - 1)
+	if not free_surf():
+		var cfg := spot_cfg()
+		var pnm := player_name().to_lower()
+		var names := []
+		for nm in cfg.rivals:
+			if str(nm).to_lower() != pnm: names.append(nm)
+		names.shuffle()
+		var mu0 := float(cfg.mu0)
+		for i in 2:
+			rivals.append({"n": names[i], "mu": mu0 + rnd * 0.95 + randf_range(-0.4, 0.4), "scores": []})
+		start_mission()
+		rep = maxi(0, rep - 1)
+	else:
+		mission = {}
 	start_wave()
 
 func start_wave() -> void:
@@ -579,7 +595,9 @@ func mk(type: String, o := {}) -> void:
 func pod() -> void: pods.append({"x": randf_range(C + 50.0, trx() - 20.0), "y": -30.0, "t": 0.0, "id": randi()})
 
 func pick() -> String:
-	var p: Array = d.pool; var w := []; var total := 0.0
+	var p: Array = d.pool
+	if p.is_empty(): return ""
+	var w := []; var total := 0.0
 	for k in p:
 		var v: float = (0.45 if FISH.has(k) else 1.0) + d.focus.get(k, 0.0) * (0.5 if FISH.has(k) else 1.0) + (rep * 1.5 if k == "surfista" else 0.0); w.append(v); total += v
 	var r := randf() * total
@@ -689,15 +707,16 @@ func end_wave() -> void:
 		rec_best = sc; dirty = true
 	is_new_record = sc > prev_best and prev_best > 0.0
 	var htot := best_two(my_scores) + mission_bonus()
-	if htot > rec_heat:
+	if not free_surf() and htot > rec_heat:
 		rec_heat = htot; dirty = true
 	if dirty: _save_records()
-	for r in rivals: r.scores.append(clampf(snappedf(randfn(r.mu, 1.4), 0.01), 0.5, 9.8))
+	if not free_surf():
+		for r in rivals: r.scores.append(clampf(snappedf(randfn(r.mu, 1.4), 0.01), 0.5, 9.8))
 	stage = "judges"
-	add_log("Onda %d da bateria: %.2f." % [heat_wave, sc])
+	add_log("Onda %d%s: %.2f." % [heat_wave, (" (Free Surf)" if free_surf() else " da bateria"), sc])
 
 func after_judges() -> void:
-	if heat_wave < HEAT_WAVES:
+	if free_surf() or heat_wave < HEAT_WAVES:
 		heat_wave += 1; start_wave()
 	else:
 		heat_over = true; stage = "heat"
@@ -767,7 +786,10 @@ func update(dt: float) -> void:
 		ph = "ride"; ph_t = 0.0; vdir = 1 if big_w else 0
 		last_ext_x = C + 22.0 if big_w else float(s.x)
 		turn_min_x = s.x; turn_max_x = s.x; turn_spd = s.spd
-		announce("Missão: " + mission.txt, mission_how(kb_hint), 3.0, Color("#7ff0dd"))
+		if not mission.is_empty():
+			announce("Missão: " + mission.txt, mission_how(kb_hint), 3.0, Color("#7ff0dd"))
+		elif free_surf():
+			announce("FREE SURF · %s" % str(spot_cfg().name).to_upper(), "onda longa sem juízes nem rivais — curte a parede!", 2.6, Color("#7ff0dd"))
 	if ph == "ride": wt += dt
 	if d.state == "flow": d.flow_t += dt
 	size_tm -= dt
@@ -904,8 +926,8 @@ func update(dt: float) -> void:
 	if d.tick >= 4.0: d.tick = 0.0; director()
 	d.rest = maxf(0.0, d.rest - dt); spawn_t -= dt
 	if spawn_t <= 0.0 and d.rest <= 0.0 and ph == "ride" and wt < WAVE - 2.0:
-		mk(pick())
-		if randf() < (0.10 if pure_surf() else 0.06) and pods.is_empty(): pod()
+		if not d.pool.is_empty(): mk(pick())
+		if randf() < (0.20 if free_surf() else (0.10 if pure_surf() else 0.06)) and pods.is_empty(): pod()
 		var base_iv := 4.8 if pure_surf() else 2.2
 		spawn_t = base_iv / d.int * randf_range(0.80, 1.35)
 	for o in ob:

@@ -18,6 +18,8 @@ var sound: Sound
 var ui: Control
 var menu: PanelContainer
 var sky_mat: ProceduralSkyMaterial
+var env_ref: Environment
+var sun_light: DirectionalLight3D
 var fill_light: DirectionalLight3D
 var cur_glow := Color(0.22, 0.88, 0.80)
 var font_disp: FontVariation
@@ -140,6 +142,7 @@ func _ready() -> void:
 		if a.begins_with("--auto="): autoplay = a.substr(7)
 		if a.begins_with("--spot="): g.set_spot(a.substr(7))
 		if a.begins_with("--mode="): g.set_game_mode(a.substr(7))
+		if a.begins_with("--tod="): g.set_tod(a.substr(6))
 		if a.begins_with("--cam="): cam_mode = a.substr(6)
 		if a.begins_with("--style="): g.profile.style = clampi(int(a.substr(8)), 0, Game.STYLES.size() - 1); _rebuild_player_surfer()
 		if a.begins_with("--board="): g.profile.board_type = clampi(int(a.substr(8)), 0, Game.BOARD_TYPES.size() - 1); g.new_game(); _rebuild_player_surfer()
@@ -177,14 +180,29 @@ func _rebuild_player_surfer() -> void:
 
 func _apply_spot() -> void:
 	if scenery == null: return
-	var pal := scenery.set_spot(g.spot)
+	var golden := g.is_golden()
+	var pal := scenery.set_spot(g.spot, golden)
 	cur_glow = pal.glow_col
+	if sun_light:
+		if golden:
+			sun_light.light_color = Color(1.0, 0.72, 0.40)
+			sun_light.light_energy = 1.48
+			sun_light.look_at_from_position(Vector3.ZERO, Vector3(0.68, -0.26, -0.68))
+		else:
+			sun_light.light_color = Color(1.0, 0.96, 0.89)
+			sun_light.light_energy = 1.34
+			sun_light.look_at_from_position(Vector3.ZERO, Vector3(-0.42, -0.74, -0.52))
 	if fill_light:
-		fill_light.light_color = pal.glow_col.lerp(Color(0.94, 0.94, 0.93), 0.78)
+		fill_light.light_color = Color(0.95, 0.74, 0.62) if golden else (pal.glow_col as Color).lerp(Color(0.94, 0.94, 0.93), 0.78)
+		fill_light.light_energy = 0.28 if golden else 0.24
+	if env_ref:
+		env_ref.ambient_light_energy = 0.72 if golden else 0.78
+		env_ref.tonemap_exposure = 1.08 if golden else 1.04
 	if sky_mat:
 		sky_mat.sky_top_color = pal.sky_top
 		sky_mat.sky_horizon_color = pal.sky_hor
 		sky_mat.ground_horizon_color = pal.fog_col
+		sky_mat.ground_bottom_color = Color(0.32, 0.22, 0.28) if golden else Color(0.46, 0.62, 0.70)
 	for m in water_mats:
 		var sm := m as ShaderMaterial
 		sm.set_shader_parameter("HW", Wave.HW)
@@ -198,6 +216,8 @@ func _apply_spot() -> void:
 		sm.set_shader_parameter("mid_col", pal.mid_col)
 		sm.set_shader_parameter("top_col", pal.top_col)
 		sm.set_shader_parameter("glow_col", pal.glow_col)
+		sm.set_shader_parameter("sun", pal.get("sun_dir", Scenery.SUN_DIR))
+		sm.set_shader_parameter("golden", 1.0 if golden else 0.0)
 
 func _prewarm_rivals() -> void:
 	# Prewarm one lightweight default rival; additional styles load lazily on demand to keep startup instant
@@ -232,9 +252,10 @@ func _build_env() -> void:
 	sky.sky_material = sky_mat; env.sky = sky; env.background_mode = Environment.BG_SKY
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.ambient_light_energy = 0.78
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES; env.tonemap_exposure = 1.04
+	env_ref = env
 	var we := WorldEnvironment.new(); we.environment = env; add_child(we)
-	var sun := DirectionalLight3D.new(); sun.light_color = Color(1.0, 0.96, 0.89); sun.light_energy = 1.34
-	sun.look_at_from_position(Vector3.ZERO, Vector3(-0.42, -0.74, -0.52)); add_child(sun)
+	sun_light = DirectionalLight3D.new(); sun_light.light_color = Color(1.0, 0.96, 0.89); sun_light.light_energy = 1.34
+	sun_light.look_at_from_position(Vector3.ZERO, Vector3(-0.42, -0.74, -0.52)); add_child(sun_light)
 	# Soft neutral-warm ocean bounce fill so shadowed skin stays healthy
 	fill_light = DirectionalLight3D.new(); fill_light.light_color = Color(0.92, 0.94, 0.95); fill_light.light_energy = 0.24
 	fill_light.shadow_enabled = false
@@ -385,28 +406,37 @@ func _cycle_spot() -> void:
 	_show_start()
 
 func _toggle_game_mode() -> void:
-	g.set_game_mode("arcade" if g.pure_surf() else "tour")
+	var modes := ["tour", "arcade", "free"]
+	var i := modes.find(g.game_mode)
+	g.set_game_mode(modes[(i + 1) % modes.size()])
 	g.save_state(); V = _snap()
 	_show_start()
+
+func _toggle_tod() -> void:
+	g.set_tod("day" if g.is_golden() else "golden")
+	g.save_state(); _apply_spot()
 
 func _show_start() -> void:
 	var land := _is_landscape()
 	var cfg := g.spot_cfg()
 	var pure := g.pure_surf()
+	var free_s := g.free_surf()
+	var golden := g.is_golden()
 	var vb := _panel("start", true)
 
-	# Eyebrow tour/arcade badge
+	# Eyebrow tour/arcade/free badge
 	var tag_pill := PanelContainer.new()
 	var tp_sb := StyleBoxFlat.new()
-	tp_sb.bg_color = Color(0.08, 0.58, 0.54, 0.34) if pure else Color(1.0, 0.42, 0.29, 0.30)
-	tp_sb.border_color = Color("#7ff0dd") if pure else Color("#ff8d6b")
-	tp_sb.border_color.a = 0.55; tp_sb.set_border_width_all(1); tp_sb.set_corner_radius_all(99)
+	var acc_col := Color("#9cf5a6") if free_s else (Color("#7ff0dd") if pure else Color("#ff8d6b"))
+	tp_sb.bg_color = Color(acc_col.r, acc_col.g, acc_col.b, 0.22)
+	tp_sb.border_color = Color(acc_col.r, acc_col.g, acc_col.b, 0.58)
+	tp_sb.set_border_width_all(1); tp_sb.set_corner_radius_all(99)
 	tp_sb.set_content_margin_all(5); tp_sb.content_margin_left = 14; tp_sb.content_margin_right = 14
 	tag_pill.add_theme_stylebox_override("panel", tp_sb); tag_pill.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	var tl := Label.new()
-	tl.text = "WORLD TOUR · CIRCUITO PRO (7 ETAPAS)" if pure else "MODO ARCADE · TUBARÕES, ORCAS & GOLPES"
+	tl.text = "FREE SURF · SESSÃO LIVRE SEM PRESSÃO" if free_s else ("WORLD TOUR · CIRCUITO PRO (7 ETAPAS)" if pure else "MODO ARCADE · TUBARÕES, ORCAS & GOLPES")
 	tl.add_theme_font_size_override("font_size", 12 if land else 14)
-	tl.add_theme_color_override("font_color", Color("#7ff0dd") if pure else Color("#ffb299"))
+	tl.add_theme_color_override("font_color", acc_col)
 	if font_bold: tl.add_theme_font_override("font", font_bold)
 	tag_pill.add_child(tl); vb.add_child(tag_pill)
 
@@ -419,12 +449,12 @@ func _show_start() -> void:
 
 	var bar_wrap := CenterContainer.new(); vb.add_child(bar_wrap)
 	var bar_r := ColorRect.new(); bar_r.custom_minimum_size = Vector2(180 if land else 220, 3)
-	bar_r.color = Color("#ff6b4a") if not pure else Color("#7ff0dd")
+	bar_r.color = Color("#ff8a3d") if golden else acc_col
 	bar_wrap.add_child(bar_r)
 
 	# Spotlight stage card
 	var spot_card := PanelContainer.new()
-	var sc_sb := _btn_box(Color(1, 1, 1, 0.08), Color(0.5, 0.94, 0.87, 0.25), 10 if land else 12)
+	var sc_sb := _btn_box(Color(1, 1, 1, 0.08), Color(1.0, 0.72, 0.36, 0.35) if golden else Color(0.5, 0.94, 0.87, 0.25), 10 if land else 12)
 	spot_card.add_theme_stylebox_override("panel", sc_sb); vb.add_child(spot_card)
 	var sc_vb := VBoxContainer.new(); sc_vb.add_theme_constant_override("separation", 2); spot_card.add_child(sc_vb)
 	var stop_i := maxi(0, Game.SPOT_ORDER.find(g.spot)) + 1
@@ -439,35 +469,37 @@ func _show_start() -> void:
 		_text(sc_vb, "Melhor onda %.2f · bateria %.2f%s" % [g.rec_best, g.rec_heat, ttl_s], 13 if land else 15, Color("#ffd35a"))
 
 	# Vibrant primary CTA with subtle gold pulse
-	start_cta = _button(vb, "▶  ENTRAR NA ÁGUA — %s" % str(cfg.name).to_upper(), func(): _close_menu(); started = true, true, false, 58.0 if land else 72.0, 21 if land else 24)
-	start_cta_sb = _btn_box(Color("#ff6342"), Color("#ffd35a"), 12 if land else 16)
+	start_cta = _button(vb, "▶  ENTRAR NA ÁGUA — %s" % str(cfg.name).to_upper(), func(): _close_menu(); started = true, true, false, 58.0 if land else 70.0, 21 if land else 24)
+	start_cta_sb = _btn_box(Color("#ff6342"), Color("#ffd35a"), 12 if land else 15)
 	start_cta_sb.shadow_color = Color(1.0, 0.38, 0.22, 0.45); start_cta_sb.shadow_size = 12
 	start_cta.add_theme_stylebox_override("normal", start_cta_sb)
 
 	var grid := GridContainer.new(); grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 8); grid.add_theme_constant_override("v_separation", 7 if land else 9)
+	grid.add_theme_constant_override("h_separation", 8); grid.add_theme_constant_override("v_separation", 7 if land else 8)
 	vb.add_child(grid)
-	var bh := 46.0 if land else 54.0
+	var bh := 46.0 if land else 52.0
 	var bfs := 15 if land else 17
 	var bt_d := g.player_board_type()
+	var mode_lbl := "Free Surf (Livre)" if free_s else ("Circuito Puro" if pure else "Arcade (Ação)")
+	var tod_lbl := "Golden Hour (Pôr do Sol)" if golden else "Meio-Dia (Sol Alto)"
 	var b_spot := _button(grid, "Escolher Pico ⇄\n%s" % cfg.name, func(): _show_spots(false), false, false, bh, bfs)
 	b_spot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var b_mode := _button(grid, "Modo de Jogo ⇄\n%s" % ("Circuito Puro" if pure else "Arcade (Ação)"), func(): _toggle_game_mode(), false, false, bh, bfs)
+	var b_mode := _button(grid, "Modo de Jogo ⇄\n%s" % mode_lbl, func(): _toggle_game_mode(), false, false, bh, bfs)
 	b_mode.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var b_cust := _button(grid, "Surfista & Prancha\n%s · %s" % [g.player_name(), bt_d.n], func(): _show_customize(), false, false, bh, bfs)
+	var b_cust := _button(grid, "Surfista & Quiver\n%s · %s" % [g.player_name(), bt_d.n], func(): _show_customize(), false, false, bh, bfs)
 	b_cust.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var mlbl := "Música: ON" if g.music_on else "Música: OFF"
-	var b_help := _button(grid, "%s\nComo jogar" % mlbl, func(): _show_help(), false, false, bh, bfs)
-	b_help.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var b_tod := _button(grid, "Ambiente ⇄\n%s" % tod_lbl, func(): _toggle_tod(); _show_start(), false, false, bh, bfs)
+	b_tod.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
 	var hb_row := HBoxContainer.new(); hb_row.add_theme_constant_override("separation", 8); vb.add_child(hb_row)
+	var mlbl := "Música: ON" if g.music_on else "Música: OFF"
+	var slbl := "Som: ON" if not (sound and sound.muted) else "Som: OFF"
 	var b_mus := _button(hb_row, "♪ %s" % mlbl, func(): _toggle_music(); _show_start(), false, false, 36.0 if land else 42.0, 14 if land else 15)
 	b_mus.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var b_tut := _button(hb_row, "? Comandos & Dicas", func(): _show_help(), false, false, 36.0 if land else 42.0, 14 if land else 15)
-	b_tut.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b_help.visible = false
-	b_cust.text = "Surfista & Quiver\n%s · %s" % [g.player_name(), bt_d.n]
-	var b_snd := _button(grid, "Som Geral\n%s" % ("Mudo (OFF)" if (sound and sound.muted) else "Ativo (ON)"), func(): sound.toggle_mute(); _show_start(), false, false, bh, bfs)
+	var b_snd := _button(hb_row, slbl, func(): sound.toggle_mute(); _show_start(), false, false, 36.0 if land else 42.0, 14 if land else 15)
 	b_snd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var b_tut := _button(hb_row, "? Regras", func(): _show_help(), false, false, 36.0 if land else 42.0, 14 if land else 15)
+	b_tut.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 func _show_spots(from_over := false) -> void:
 	var land := _is_landscape()
@@ -490,7 +522,8 @@ func _show_spots(from_over := false) -> void:
 			else: _show_start(), active, active, 58.0 if land else 72.0, 16 if land else 18)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_button(vb, "Voltar", func():
-		if from_over: _show_over()
+		if from_over and g.stage == "judges": _show_judges()
+		elif from_over: _show_over()
 		else: _show_start(), false, false, 46.0 if land else 56.0, 18 if land else 20)
 
 func _show_customize() -> void:
@@ -578,38 +611,45 @@ func _show_pause() -> void:
 	var land := _is_landscape()
 	var vb := _panel("pause", true)
 	_text(vb, "PAUSA", 40 if land else 48, Color("#ffd35a"), true)
-	_text(vb, "%s · %s · %s · Onda %d/%d" % [g.spot_cfg().name, ("Circuito Puro" if g.pure_surf() else "Arcade"), Game.ROUNDS[g.rnd], g.heat_wave, Game.HEAT_WAVES], 19 if land else 22, Color("#7ff0dd"))
+	var m_txt := "Free Surf" if g.free_surf() else ("Circuito Puro" if g.pure_surf() else "Arcade")
+	var w_txt := ("Onda %d (Sessão Livre)" % g.heat_wave) if g.free_surf() else ("%s · Onda %d/%d" % [Game.ROUNDS[g.rnd], g.heat_wave, Game.HEAT_WAVES])
+	_text(vb, "%s · %s · %s" % [g.spot_cfg().name, m_txt, w_txt], 19 if land else 22, Color("#7ff0dd"))
 	if not g.mission.is_empty():
 		_text(vb, "Missão: %s\n%s" % [g.mission.txt, g.mission_how(kb_mode)], 17 if land else 19, Color("#cfe6e4"))
-	_button(vb, "Continuar", func(): _toggle_pause(), true, false, 60.0 if land else 76.0, 24 if land else 28)
+	_button(vb, "Continuar", func(): _toggle_pause(), true, false, 58.0 if land else 72.0, 24 if land else 27)
 	var slbl := "Som: OFF" if (sound and sound.muted) else "Som: ON"
 	var mlbl := "Música: ON" if g.music_on else "Música: OFF"
 	var vlbl := "Vibração: ON" if g.haptic_on else "Vibração: OFF"
+	var tlbl := "Hora: Golden Hour" if g.is_golden() else "Hora: Meio-Dia"
 	var cnames := {"auto": "Auto (Realizador)", "pov": "POV GoPro", "housing": "Água (Housing)", "tele": "Telefoto"}
 	var clbl := "Câmara: %s" % cnames.get(cam_mode, "Auto")
 	if land:
 		var grid := GridContainer.new(); grid.columns = 2
 		grid.add_theme_constant_override("h_separation", 10); grid.add_theme_constant_override("v_separation", 8)
 		vb.add_child(grid)
-		var bc := _button(grid, clbl, func(): _toggle_cam_mode(); _show_pause(), false, false, 46.0, 17)
+		var bc := _button(grid, clbl, func(): _toggle_cam_mode(); _show_pause(), false, false, 44.0, 16)
 		bc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var bs := _button(grid, slbl, func(): sound.toggle_mute(); _show_pause(), false, false, 46.0, 17)
+		var bt := _button(grid, tlbl, func(): _toggle_tod(); _show_pause(), false, false, 44.0, 16)
+		bt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var bs := _button(grid, slbl, func(): sound.toggle_mute(); _show_pause(), false, false, 44.0, 16)
 		bs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var bm := _button(grid, mlbl, func(): _toggle_music(); _show_pause(), false, false, 46.0, 17)
+		var bm := _button(grid, mlbl, func(): _toggle_music(); _show_pause(), false, false, 44.0, 16)
 		bm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var bv := _button(grid, vlbl, func(): _toggle_haptic(); _show_pause(), false, false, 46.0, 17)
+		var bv := _button(grid, vlbl, func(): _toggle_haptic(); _show_pause(), false, false, 44.0, 16)
 		bv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_button(vb, "Recomeçar %s" % g.spot_cfg().name, func():
-			paused = false; _close_menu(); g.new_game(); rec.clear(); best = {}; V = _snap(), false, false, 46.0, 17)
+		var br := _button(grid, "Nova onda %s" % g.spot_cfg().name, func():
+			paused = false; _close_menu(); g.new_game(); rec.clear(); best = {}; V = _snap(), false, false, 44.0, 16)
+		br.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	else:
-		_button(vb, clbl, func(): _toggle_cam_mode(); _show_pause(), false, false, 50.0, 19)
-		_button(vb, mlbl, func(): _toggle_music(); _show_pause(), false, false, 50.0, 19)
-		_button(vb, slbl, func(): sound.toggle_mute(); _show_pause(), false, false, 50.0, 19)
-		_button(vb, vlbl, func(): _toggle_haptic(); _show_pause(), false, false, 50.0, 19)
-		_button(vb, "Recomeçar %s" % g.spot_cfg().name, func():
-			paused = false; _close_menu(); g.new_game(); rec.clear(); best = {}; V = _snap(), false, false, 50.0, 19)
+		_button(vb, clbl, func(): _toggle_cam_mode(); _show_pause(), false, false, 46.0, 18)
+		_button(vb, tlbl, func(): _toggle_tod(); _show_pause(), false, false, 46.0, 18)
+		_button(vb, mlbl, func(): _toggle_music(); _show_pause(), false, false, 46.0, 18)
+		_button(vb, slbl, func(): sound.toggle_mute(); _show_pause(), false, false, 46.0, 18)
+		_button(vb, vlbl, func(): _toggle_haptic(); _show_pause(), false, false, 46.0, 18)
+		_button(vb, "Nova onda %s" % g.spot_cfg().name, func():
+			paused = false; _close_menu(); g.new_game(); rec.clear(); best = {}; V = _snap(), false, false, 46.0, 18)
 	_button(vb, "Menu inicial (etapa / surfista)", func():
-		paused = false; started = false; replay.clear(); rec.clear(); best = {}; g.new_game(); V = _snap(); _show_start(), false, false, 48.0 if land else 56.0, 19 if land else 21)
+		paused = false; started = false; replay.clear(); rec.clear(); best = {}; g.new_game(); V = _snap(); _show_start(), false, false, 46.0 if land else 54.0, 18 if land else 20)
 
 func _show_help() -> void:
 	var land := _is_landscape()
@@ -636,27 +676,33 @@ func _show_help() -> void:
 func _show_judges() -> void:
 	var land := _is_landscape()
 	var vb := _panel("judges")
-	_text(vb, ("%s · %s · ONDA %d DE %d" % [g.spot_cfg().name, Game.ROUNDS[g.rnd], g.heat_wave, Game.HEAT_WAVES]).to_upper(), 18 if land else 21, Color("#7ff0dd"), true)
+	var hdr := ("%s · FREE SURF · ONDA %d" % [g.spot_cfg().name, g.heat_wave]).to_upper() if g.free_surf() else ("%s · %s · ONDA %d DE %d" % [g.spot_cfg().name, Game.ROUNDS[g.rnd], g.heat_wave, Game.HEAT_WAVES]).to_upper()
+	_text(vb, hdr, 18 if land else 21, Color("#7ff0dd"), true)
 	_text(vb, "%.2f" % g.last_score, 60 if land else 86, Color("#ffd35a"), true)
 	if g.is_new_record: _text(vb, "NOVO RECORDE PESSOAL!", 18 if land else 22, Color("#7ff0dd"), true)
-	var cards := ""
-	var lo := 0; var hi := 0
-	for i in g.last_judges.size():
-		if g.last_judges[i] < g.last_judges[lo]: lo = i
-		if g.last_judges[i] > g.last_judges[hi]: hi = i
-	if hi == lo: hi = (lo + 1) % 5
-	for i in g.last_judges.size():
-		cards += ("(%.1f)" if i == lo or i == hi else "%.1f") % g.last_judges[i] + "   "
-	_text(vb, "Juízes: " + cards.strip_edges(), 20 if land else 24)
+	if not g.free_surf():
+		var cards := ""
+		var lo := 0; var hi := 0
+		for i in g.last_judges.size():
+			if g.last_judges[i] < g.last_judges[lo]: lo = i
+			if g.last_judges[i] > g.last_judges[hi]: hi = i
+		if hi == lo: hi = (lo + 1) % 5
+		for i in g.last_judges.size():
+			cards += ("(%.1f)" if i == lo or i == hi else "%.1f") % g.last_judges[i] + "   "
+		_text(vb, "Juízes: " + cards.strip_edges(), 20 if land else 24)
 	var mans := {}
 	for m in g.wave_log:
 		if m.k != "pouco": mans[Game.MAN[m.k][0]] = mans.get(Game.MAN[m.k][0], 0) + 1
 	var parts := []
 	for k in mans: parts.append(k + (" ×%d" % mans[k] if mans[k] > 1 else ""))
-	_text(vb, ("Manobras: " + ", ".join(parts)) if parts.size() > 0 else "Sem manobras: os juízes só viram uma descida.", 18 if land else 22, Color("#cfe6e4"))
+	_text(vb, ("Manobras: " + ", ".join(parts)) if parts.size() > 0 else "Sem manobras: só uma descida limpa.", 18 if land else 22, Color("#cfe6e4"))
 	if g.pen_log.size() > 0: _text(vb, "Penalizações: " + ", ".join(g.pen_log), 18 if land else 22, Color("#ffb38a"))
-	_standings(vb, land)
-	_button(vb, "Próxima onda" if g.heat_wave < Game.HEAT_WAVES else "Resultado da bateria", func(): _close_menu(); g.after_judges(); rec.clear(); best = {}, true, false, 58.0 if land else 88.0, 24 if land else 28)
+	if not g.free_surf():
+		_standings(vb, land)
+		_button(vb, "Próxima onda" if g.heat_wave < Game.HEAT_WAVES else "Resultado da bateria", func(): _close_menu(); g.after_judges(); rec.clear(); best = {}, true, false, 58.0 if land else 88.0, 24 if land else 28)
+	else:
+		_button(vb, "Próxima onda (Free Surf)", func(): _close_menu(); g.after_judges(); rec.clear(); best = {}, true, false, 58.0 if land else 84.0, 24 if land else 27)
+		_button(vb, "Trocar de praia", func(): _show_spots(true), false, false, 48.0 if land else 64.0, 19 if land else 22)
 
 func _standings(vb: Control, land := false) -> void:
 	var rows := g.standings()

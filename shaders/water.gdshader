@@ -21,6 +21,7 @@ uniform vec3 deep_col : source_color = vec3(0.01, 0.17, 0.32);
 uniform vec3 mid_col : source_color = vec3(0.02, 0.40, 0.56);
 uniform vec3 top_col : source_color = vec3(0.08, 0.66, 0.72);
 uniform vec3 glow_col : source_color = vec3(0.22, 0.88, 0.80);
+uniform float golden = 0.0;
 
 varying highp vec3 wp;
 varying vec3 attr; // x lipness, y foam, z tube shade
@@ -124,7 +125,8 @@ highp float lace_web(highp vec2 p){
 vec3 skyc(vec3 d, vec3 sn){
 	float t = clamp(d.y, 0.0, 1.0);
 	vec3 c = mix(sky_hor, sky_top, pow(t, 0.55));
-	c += vec3(1.0, 0.88, 0.64) * pow(max(dot(d, sn), 0.0), 12.0) * 0.38;
+	vec3 s_col = mix(vec3(1.0, 0.88, 0.64), vec3(1.0, 0.52, 0.22), golden);
+	c += s_col * pow(max(dot(d, sn), 0.0), mix(12.0, 7.5, golden)) * mix(0.38, 0.78, golden);
 	return c;
 }
 
@@ -158,7 +160,7 @@ void fragment(){
 	float thin = max(attr.x * 0.94, smoothstep(0.50, 1.0, hr) * 0.38);
 	float back = pow(clamp(dot(-v, sn) * 0.5 + 0.5, 0.0, 1.0), 2.4);
 	float sun_thru = pow(max(dot(-v, sn), 0.0), 3.6);
-	vec3 sss = (glow_col * (0.30 + 0.74 * back) + vec3(0.16, 0.26, 0.14) * sun_thru) * thin;
+	vec3 sss = (glow_col * (0.30 + 0.74 * back) + vec3(0.16, 0.26, 0.14) * sun_thru + vec3(1.0, 0.56, 0.20) * (golden * 0.36 * (0.4 + 0.6 * back))) * thin;
 	vec3 col = base + sss;
 	if (ins > 0.5) {
 		col = mix(col * 0.72, glow_col * 0.65 + mid_col * 0.40, 0.48);
@@ -179,9 +181,10 @@ void fragment(){
 	// Fresnel sky reflection + sleek glassy liquid sheen & crisp sun glitter
 	col = mix(col, refl, F * (0.80 - 0.22 * attr.z));
 	highp vec3 hv = normalize(sn + v);
-	float spec_broad = pow(max(dot(n, hv), 0.0), 54.0) * 0.26;
-	float spec_glint = pow(max(dot(n_glint, hv), 0.0), 260.0) * 2.15 * det;
-	col += vec3(0.97, 0.99, 1.0) * (spec_broad + spec_glint) * (1.0 - 0.65 * attr.z);
+	float spec_broad = pow(max(dot(n, hv), 0.0), mix(54.0, 32.0, golden)) * mix(0.26, 0.44, golden);
+	float spec_glint = pow(max(dot(n_glint, hv), 0.0), 260.0) * mix(2.15, 2.75, golden) * det;
+	vec3 glint_col = mix(vec3(0.97, 0.99, 1.0), vec3(1.0, 0.76, 0.40), golden);
+	col += glint_col * (spec_broad + spec_glint) * (1.0 - 0.65 * attr.z);
 
 	// Fine stretched liquid water draw-lines flowing smoothly up the wave face (film-like, zero boxy caustic grid)
 	if (part != 2 && attr.y < 0.85) {
@@ -202,7 +205,8 @@ void fragment(){
 	float fm_edge = smoothstep(0.22, 0.40, fm_raw) * (1.0 - fm) * flace * det;
 	float pillow_lit = clamp(0.46 + 0.54 * max(dot(n, sn), 0.0) + (fnz - 0.45) * 0.65, 0.0, 1.15);
 	vec3 foam_shadow = mix(mid_col * 0.45 + vec3(0.44, 0.58, 0.66), vec3(0.78, 0.90, 0.96), 0.66);
-	vec3 foam_sun = vec3(1.0, 1.0, 1.0);
+	foam_shadow = mix(foam_shadow, vec3(0.38, 0.35, 0.48), golden * 0.45);
+	vec3 foam_sun = mix(vec3(1.0, 1.0, 1.0), vec3(1.0, 0.88, 0.72), golden * 0.85);
 	vec3 fc = mix(foam_shadow, foam_sun, clamp(pillow_lit, 0.0, 1.0)) + vec3(0.05, 0.06, 0.07) * flace * attr.y;
 	col = mix(col, vec3(0.92, 0.98, 1.0), fm_edge * 0.72);
 	col = mix(col, fc, fm);

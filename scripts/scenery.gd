@@ -10,6 +10,7 @@ extends Node3D
 ## - Nazaré: Praia do Norte dunes & sheer Promontório do Sítio cliff, rocks, Forte & Red Lighthouse.
 
 const SUN_DIR := Vector3(-0.55, 0.36, 0.72)
+const GOLDEN_SUN_DIR := Vector3(-0.78, 0.13, 0.61)
 
 const PALETTES := {
 	"pipeline": {
@@ -50,6 +51,8 @@ const PALETTES := {
 }
 
 var haze_mat: ShaderMaterial
+var sun_mi: MeshInstance3D
+var sun_sm: ShaderMaterial
 var spot_groups := {}
 var beacon: MeshInstance3D
 var sup_beacon: MeshInstance3D
@@ -103,13 +106,32 @@ func _ensure_spot(spot_id: String) -> Node3D:
 			_build_palms(grp, haze_mat)
 	return grp
 
-func set_spot(spot_id: String) -> Dictionary:
+func set_spot(spot_id: String, golden := false) -> Dictionary:
 	var target := _ensure_spot(spot_id)
 	for k in spot_groups:
 		var g: Node3D = spot_groups[k]
 		g.visible = (g == target)
-	var pal: Dictionary = PALETTES.get(spot_id, PALETTES.pipeline)
-	if haze_mat: haze_mat.set_shader_parameter("fog_col", pal.fog_col)
+	var base: Dictionary = PALETTES.get(spot_id, PALETTES.pipeline)
+	var pal := base.duplicate()
+	var sdir := (GOLDEN_SUN_DIR if golden else SUN_DIR).normalized()
+	if golden:
+		pal.sky_top = (base.sky_top as Color).lerp(Color(0.24, 0.22, 0.42), 0.78)
+		pal.sky_hor = Color(1.0, 0.58, 0.28)
+		pal.fog_col = Color(0.94, 0.56, 0.34)
+		pal.deep_col = (base.deep_col as Color).lerp(Color(0.02, 0.07, 0.16), 0.68)
+		pal.mid_col = (base.mid_col as Color).lerp(Color(0.07, 0.21, 0.30), 0.62)
+		pal.top_col = (base.top_col as Color).lerp(Color(0.32, 0.42, 0.40), 0.62)
+		pal.glow_col = (base.glow_col as Color).lerp(Color(1.0, 0.62, 0.24), 0.80)
+	pal.sun_dir = sdir
+	pal.golden = golden
+	if haze_mat:
+		haze_mat.set_shader_parameter("fog_col", pal.fog_col)
+		haze_mat.set_shader_parameter("sun_dir", sdir)
+		haze_mat.set_shader_parameter("golden", 1.0 if golden else 0.0)
+	if sun_mi:
+		sun_mi.look_at_from_position(sdir * 900.0, Vector3.ZERO)
+	if sun_sm:
+		sun_sm.set_shader_parameter("golden", 1.0 if golden else 0.0)
 	return pal
 
 static func _haze_material() -> ShaderMaterial:
@@ -118,6 +140,7 @@ static func _haze_material() -> ShaderMaterial:
 render_mode cull_disabled;
 uniform vec3 fog_col : source_color = vec3(0.66, 0.81, 0.88);
 uniform vec3 sun_dir = vec3(-0.55, 0.36, 0.72);
+uniform float golden = 0.0;
 varying vec3 wpos;
 varying vec3 wnorm;
 varying vec3 vcol;
@@ -131,7 +154,9 @@ void fragment(){
 	float dist = length(cam - wpos);
 	vec3 sn = normalize(sun_dir);
 	float ndl = clamp(dot(wnorm, sn) * 0.5 + 0.5, 0.0, 1.0);
-	vec3 lit = vcol * mix(vec3(0.62, 0.72, 0.80), vec3(1.16, 1.10, 0.98), ndl);
+	vec3 shd = mix(vec3(0.62, 0.72, 0.80), vec3(0.42, 0.44, 0.62), golden);
+	vec3 key = mix(vec3(1.16, 1.10, 0.98), vec3(1.26, 0.88, 0.56), golden);
+	vec3 lit = vcol * mix(shd, key, ndl);
 	float hz = clamp(smoothstep(130.0, 620.0, dist) * 0.78, 0.0, 0.80);
 	ALBEDO = mix(lit, fog_col, hz);
 	ROUGHNESS = 0.92;
@@ -141,25 +166,28 @@ void fragment(){
 
 func _build_sun() -> void:
 	var dir := SUN_DIR.normalized()
-	var q := QuadMesh.new(); q.size = Vector2(310.0, 310.0)
+	var q := QuadMesh.new(); q.size = Vector2(360.0, 360.0)
 	var sh := Shader.new()
 	sh.code = """shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
+uniform float golden = 0.0;
 void fragment(){
 	float r = length(UV - vec2(0.5)) * 2.0;
 	float core = smoothstep(0.13, 0.075, r);
-	float halo = pow(max(1.0 - r, 0.0), 3.2) * 0.55 + pow(max(1.0 - r * 1.6, 0.0), 2.0) * 0.32;
-	vec3 col = vec3(1.0, 0.97, 0.86) * core + vec3(1.0, 0.78, 0.44) * halo;
+	float halo = pow(max(1.0 - r, 0.0), mix(3.2, 2.2, golden)) * mix(0.55, 0.82, golden) + pow(max(1.0 - r * 1.6, 0.0), 2.0) * 0.35;
+	vec3 c_core = mix(vec3(1.0, 0.97, 0.86), vec3(1.0, 0.90, 0.64), golden);
+	vec3 c_halo = mix(vec3(1.0, 0.78, 0.44), vec3(1.0, 0.46, 0.16), golden);
+	vec3 col = c_core * core + c_halo * halo;
 	float a = clamp(core + halo, 0.0, 1.0);
 	if (a < 0.008) discard;
 	ALBEDO = col;
 	ALPHA = a;
 }"""
-	var sm := ShaderMaterial.new(); sm.shader = sh
-	var mi := MeshInstance3D.new(); mi.mesh = q; mi.material_override = sm
-	mi.look_at_from_position(dir * 900.0, Vector3.ZERO)
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
+	sun_sm = ShaderMaterial.new(); sun_sm.shader = sh
+	sun_mi = MeshInstance3D.new(); sun_mi.mesh = q; sun_mi.material_override = sun_sm
+	sun_mi.look_at_from_position(dir * 900.0, Vector3.ZERO)
+	sun_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(sun_mi)
 
 static func _ridge_noise(a: float, seed_off := 0.0) -> float:
 	return 0.55 * sin(a * 5.0 + seed_off) + 0.30 * sin(a * 11.0 + seed_off * 1.7) + 0.15 * cos(a * 19.0 - seed_off)

@@ -218,11 +218,13 @@ func _draw() -> void:
 	var top_h := 66.0 if land else 78.0
 	draw_rect(Rect2(0, 0, W, top_h), BG)
 	draw_rect(Rect2(0, 0, W * minf(1.0, g.wt / g.WAVE), 6), TEAL if g.ph == "saida" else Color("#ff6b4a"))
-	_txt(Vector2(lx + 2, 28 if land else 33), ("%s · %s" % [g.spot_cfg().name, Game.ROUNDS[g.rnd]]).to_upper(), 17 if land else 18, TEAL, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_disp)
-	_txt(Vector2(lx + 2, 53 if land else 62), "onda %d/%d · %d.º lugar" % [g.heat_wave, Game.HEAT_WAVES, g.my_place()], 16 if land else 18, INK, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_bold)
+	var sub_l: String = "FREE SURF" if g.free_surf() else Game.ROUNDS[g.rnd]
+	var meta_l := ("onda %d · sessão livre" % g.heat_wave) if g.free_surf() else ("onda %d/%d · %d.º lugar" % [g.heat_wave, Game.HEAT_WAVES, g.my_place()])
+	_txt(Vector2(lx + 2, 28 if land else 33), ("%s · %s" % [g.spot_cfg().name, sub_l]).to_upper(), 17 if land else 18, TEAL, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_disp)
+	_txt(Vector2(lx + 2, 53 if land else 62), meta_l, 16 if land else 18, INK, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_bold)
 	_draw_top_pills(kb, false)
 	_txt(Vector2(rx - 4 - 210, 36 if land else 42), "%.2f" % g.estimate(), 35 if land else 40, GOLD if g.estimate() >= 7.0 else Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 210, font_disp)
-	_txt(Vector2(rx - 4 - 210, 57 if land else 66), "nota desta onda", 14 if land else 16, INK, HORIZONTAL_ALIGNMENT_RIGHT, 210)
+	_txt(Vector2(rx - 4 - 210, 57 if land else 66), "estilo na onda" if g.free_surf() else "nota desta onda", 14 if land else 16, INK, HORIZONTAL_ALIGNMENT_RIGHT, 210)
 	# goal line (compact top-left ticker in Landscape so center fits the POV wave radar cleanly)
 	if not g.mission.is_empty() and g.ph != "forma":
 		var gl: Dictionary = g.mission
