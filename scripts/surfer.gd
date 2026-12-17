@@ -238,7 +238,7 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 	if mixamo:
 		var wall_k := clampf(maxf(1.0 if tube else 0.0, float(mv.get("stall", 0.0))) * (1.0 - claim), 0.0, 1.0)
 		wall_touch = wall_k
-		var hands: Array[Vector3] = mixamo.apply_pose(B, f, nb, upv, ch, G, tt, pad, push, lift, carve, comp, c, wall_k, claim, float(mv.get("strk_k", 0.0)), bool(mv.get("wipe", false)), float(mv.get("pad_ph", tt * 0.95)), float(mv.get("air_k", 0.0)))
+		var hands: Array[Vector3] = mixamo.apply_pose(B, f, nb, upv, ch, G, tt, pad, push, lift, carve, comp, c, wall_k, claim, float(mv.get("strk_k", 0.0)), bool(mv.get("wipe", false)), float(mv.get("pad_ph", tt * 0.95)), float(mv.get("air_k", 0.0)), kick, alt)
 		pad_hands[0] = hands[0]; pad_hands[1] = hands[1]
 		var fl_h := (ch.cross(upv).dot(f)) >= 0.0
 		drag_hand = hands[1] if fl_h else hands[0]
@@ -348,32 +348,37 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 		(parts[k] as MeshInstance3D).transform = Transform3D(Basis(f, nb, sd) * Basis.from_scale(Vector3(0.05, 0.035, 0.14) * G), F)
 
 
-## Wipeouts: the body and the board fly apart along hand-made arcs. k goes 0..1.
+## Wipeouts: multi-stage ragdoll arcs + skipping bounces while the board rockets away. k goes 0..1.
 func wipe_pose(kind: String, k: float, tt: float) -> Vector3:
-	var c0 := base + up * 0.9 * G
+	var c0 := base + up * 0.95 * G
 	var UPV := Vector3.UP
 	var body := Transform3D.IDENTITY; var brd := Transform3D.IDENTITY; var at := c0
 	match kind:
 		"catapulta":
-			var off := fwd * 3.2 * k + UPV * 2.4 * sin(PI * minf(k * 1.25, 1.0)) - UPV * maxf(0.0, k - 0.8) * 5.0
-			at = c0 + off
-			body = Transform3D(Basis(side, -k * TAU * 1.4), Vector3.ZERO)
-			brd = Transform3D(Basis(side, k * TAU * 2.0) * Basis(fwd, k * 4.0), fwd * 1.2 * k + UPV * 3.2 * sin(PI * k))
+			var arc1 := sin(PI * minf(k / 0.56, 1.0)) * 2.75
+			var bounce := sin(PI * clampf((k - 0.56) / 0.28, 0.0, 1.0)) * 1.05
+			var sink := maxf(0.0, k - 0.84) * 6.2
+			at = c0 + fwd * 3.8 * k + side * (0.45 * sin(k * PI)) + UPV * (arc1 + bounce - sink)
+			body = Transform3D(Basis(side, -k * TAU * 1.75) * Basis(fwd, sin(k * 9.0) * 0.65), Vector3.ZERO)
+			brd = Transform3D(Basis(side, k * TAU * 2.4) * Basis(fwd, k * 5.2), fwd * 1.4 * k + UPV * (3.6 * sin(PI * k)))
 		"maquina":
-			var pc := Vector3(0.3, Wave.h(0.3) + 0.8, base.z)
-			var lr := 4.5; var pl := Vector3(lr, 0.4, base.z - 1.0)
-			if k < 0.35: at = c0.lerp(pc, smoothstep(0.0, 1.0, k / 0.35))
+			var pc := Vector3(0.3, Wave.h(0.3) + 1.1, base.z)
+			var lr := 4.8; var pl := Vector3(lr, 0.45, base.z - 1.1)
+			if k < 0.34:
+				at = c0.lerp(pc, smoothstep(0.0, 1.0, k / 0.34))
 			else:
-				var u := (k - 0.35) / 0.65; var m := pc + Vector3(3.2, 1.6, 0)
-				at = pc.lerp(m, u).lerp(m.lerp(pl, u), u) - UPV * maxf(0.0, u - 0.85) * 4.0
-			body = Transform3D(Basis(side, k * TAU * 2.2) * Basis(fwd, k * 3.0), Vector3.ZERO)
-			var kb := maxf(0.0, k - 0.12)
-			brd = Transform3D(Basis(fwd, kb * TAU * 1.5) * Basis(side, -kb * 5.0), (at - c0) * 0.9 + UPV * 1.2 * sin(PI * kb))
+				var u := (k - 0.34) / 0.66; var m := pc + Vector3(3.4, 2.2, 0)
+				var sk_b := sin(PI * clampf((u - 0.62) / 0.26, 0.0, 1.0)) * 0.95
+				at = pc.lerp(m, u).lerp(m.lerp(pl, u), u) + UPV * (sk_b - maxf(0.0, u - 0.86) * 5.0)
+			body = Transform3D(Basis(side, k * TAU * 2.8) * Basis(fwd, k * 4.2), Vector3.ZERO)
+			var kb := maxf(0.0, k - 0.10)
+			brd = Transform3D(Basis(fwd, kb * TAU * 1.9) * Basis(side, -kb * 6.2), (at - c0) * 0.88 + UPV * 1.9 * sin(PI * kb))
 		"barriga":
-			var k2 := minf(1.0, k * 2.2)
-			at = c0 + fwd * 1.4 * k2 + UPV * 0.9 * sin(PI * k2) * (1.0 - k2 * 0.6) - UPV * (0.9 * k2 + maxf(0.0, k - 0.75) * 4.0)
-			body = Transform3D(Basis(side, -k2 * PI * 0.5), Vector3.ZERO)
-			brd = Transform3D(Basis(side, k * TAU * 1.5), -fwd * 2.2 * k + UPV * 2.8 * sin(PI * k))
+			var k2 := minf(1.0, k * 2.1)
+			var rebound := sin(PI * clampf((k - 0.46) / 0.30, 0.0, 1.0)) * 0.95
+			at = c0 + fwd * 2.1 * k2 + UPV * (1.25 * sin(PI * k2) * (1.0 - k2 * 0.5) + rebound - 0.9 * k2 - maxf(0.0, k - 0.78) * 5.0)
+			body = Transform3D(Basis(side, -k2 * PI * 0.62) * Basis(fwd, sin(k * 7.0) * 0.45), Vector3.ZERO)
+			brd = Transform3D(Basis(side, k * TAU * 1.9) * Basis(up, k * 2.5), -fwd * 2.4 * k + UPV * 3.8 * sin(PI * k))
 	var T := Transform3D(Basis.IDENTITY, at) * body * Transform3D(Basis.IDENTITY, -c0)
 	for p in parts.values(): (p as MeshInstance3D).transform = T * (p as MeshInstance3D).transform
 	var Bt := Transform3D(Basis.IDENTITY, base + brd.origin) * Transform3D(brd.basis, Vector3.ZERO) * Transform3D(Basis.IDENTITY, -base)

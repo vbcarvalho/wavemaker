@@ -176,9 +176,14 @@ func _draw() -> void:
 		_txt(Vector2(0, H - (64 if land else 92)), main.replay_name.to_upper(), 34 if land else 42, GOLD, HORIZONTAL_ALIGNMENT_CENTER, W, font_disp)
 		_txt(Vector2(0, H - (26 if land else 44)), "Espaço ou clique para saltar" if kb else "toca para saltar", 18 if land else 20, INK, HORIZONTAL_ALIGNMENT_CENTER, W)
 		return
-	# POV wet-lens water droplets & peripheral foam / barrel pinch vignette
-	if main.shot == "pov" and not lens_drops.is_empty():
+	# Wet-lens water droplets (POV, housing barrel spray & heavy wipeout splashes) + hit-flash
+	if not lens_drops.is_empty():
 		_draw_lens_drops(W, H)
+	if main.golpe_flash > 0.01:
+		var fl_a := clampf(main.golpe_flash, 0.0, 1.0) * 0.28
+		draw_rect(Rect2(0, 0, W, H), Color(1.0, 0.78, 0.32, fl_a * 0.35))
+		draw_rect(Rect2(0, 0, 16, H), Color(1.0, 0.42, 0.24, fl_a))
+		draw_rect(Rect2(W - 16, 0, 16, H), Color(1.0, 0.42, 0.24, fl_a))
 	if main.shot == "pov" and g.ph == "ride" and g.gap < 105.0:
 		var prox := clampf(1.0 - (g.gap - 20.0) / 85.0, 0.0, 1.0)
 		var danger: bool = g.gap < 45.0

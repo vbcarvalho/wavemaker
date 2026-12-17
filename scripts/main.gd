@@ -57,9 +57,9 @@ const SHOTS := {
 	"housing": [4.2, 0.42, 4.8, -0.4, 1.2],
 	"tele": [28.0, 6.2, 9.5, -0.4, 1.5],
 	"aereo": [8.2, 0.9, 5.8, -0.5, 0.0],
-	"wipe": [2.8, 1.20, 2.4, 0.0, 0.0],
+	"wipe": [2.35, 1.05, 2.15, 0.0, 0.0],
 	"saida": [5.6, 2.2, -2.9, -0.2, 0.2],
-	"golpe": [6.0, 2.6, 4.8, 0.0, 1.2],
+	"golpe": [3.5, 1.35, 3.3, 0.0, 0.45],
 	"drone": [3.5, 19.0, -4.2, 0.8, 5.8],
 	"replay": [7.2, 1.8, -5.4, -0.4, 1.8]}
 var shot := "lateral"
@@ -88,6 +88,12 @@ var pump_pulse_cd := 0.0
 var wall_haptic_cd := 0.0
 var wipe_at := Vector3.ZERO
 var wipe_shake := 0.0
+var wipe_bounce_hit := false
+var golpe_flash := 0.0
+var golpe_shake := 0.0
+var strike_fx_cd := 0.0
+var start_cta: Button
+var start_cta_sb: StyleBoxFlat
 var haptic_q := []
 
 # replay
@@ -297,19 +303,24 @@ func _reset_touches() -> void:
 
 func _panel(menu_id: String, compact := false, studio := false) -> VBoxContainer:
 	if menu: menu.queue_free()
+	start_cta = null; start_cta_sb = null
 	active_menu = menu_id
 	customizing = studio
+	var side_card := studio or (menu_id in ["start", "spots"])
 	var land := _is_landscape()
 	menu = PanelContainer.new()
-	var sb := StyleBoxFlat.new(); sb.bg_color = Color(0.02, 0.17, 0.2, 0.88 if studio else (0.90 if compact else 0.93))
-	sb.border_color = Color(0.5, 0.94, 0.87, 0.22); sb.set_border_width_all(2)
-	sb.set_corner_radius_all(20 if land else 24); sb.set_content_margin_all(18 if land else (24 if studio else 30))
+	var sb := StyleBoxFlat.new(); sb.bg_color = Color(0.015, 0.12, 0.16, 0.78 if menu_id == "start" else (0.86 if side_card else (0.90 if compact else 0.93)))
+	sb.border_color = Color("#ffd35a") if menu_id == "start" else Color(0.5, 0.94, 0.87, 0.28)
+	if menu_id == "start": sb.border_color.a = 0.42
+	sb.set_border_width_all(2)
+	sb.shadow_color = Color(0, 0.04, 0.08, 0.48); sb.shadow_size = 18; sb.shadow_offset = Vector2(0, 8)
+	sb.set_corner_radius_all(22 if land else 26); sb.set_content_margin_all(18 if land else (22 if side_card else 28))
 	menu.add_theme_stylebox_override("panel", sb)
 	var vp := get_viewport().get_visible_rect().size
-	if land and studio:
-		menu.anchor_left = 0.47; menu.anchor_right = 0.96
+	if land and side_card:
+		menu.anchor_left = 0.485; menu.anchor_right = 0.97
 		menu.offset_left = 0.0; menu.offset_right = 0.0
-		menu.anchor_top = 0.05; menu.anchor_bottom = 0.95
+		menu.anchor_top = 0.04; menu.anchor_bottom = 0.96
 	elif land:
 		var mw := minf(maxf(vp.x, 1280.0) * 0.88, 660.0 if compact else 760.0)
 		menu.anchor_left = 0.5; menu.anchor_right = 0.5
@@ -317,11 +328,11 @@ func _panel(menu_id: String, compact := false, studio := false) -> VBoxContainer
 		menu.anchor_top = 0.07 if compact else 0.04
 		menu.anchor_bottom = 0.93 if compact else 0.96
 	else:
-		var mw := minf(maxf(vp.x, 720.0) * 0.92, 640.0)
+		var mw := minf(maxf(vp.x, 720.0) * 0.93, 660.0)
 		menu.anchor_left = 0.5; menu.anchor_right = 0.5
 		menu.offset_left = -mw * 0.5; menu.offset_right = mw * 0.5
-		menu.anchor_top = 0.43 if studio else (0.16 if compact else 0.08)
-		menu.anchor_bottom = 0.96 if studio else (0.84 if compact else 0.92)
+		menu.anchor_top = 0.46 if menu_id == "start" else (0.41 if side_card else (0.16 if compact else 0.08))
+		menu.anchor_bottom = 0.955 if side_card else (0.84 if compact else 0.92)
 	ui.add_child(menu)
 	var sc := ScrollContainer.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -383,32 +394,80 @@ func _show_start() -> void:
 	var cfg := g.spot_cfg()
 	var pure := g.pure_surf()
 	var vb := _panel("start", true)
-	_text(vb, "WAVEMAKER", 50 if land else 62, Color("#ffd35a"), true)
-	_text(vb, str(cfg.sub), 20 if land else 23, Color("#7ff0dd"))
-	var mode_desc := "Circuito Puro: 100% surf, séries e juízes · 4 rondas" if pure else "Modo Arcade: surf, tubarões, orcas e golpes · 4 rondas"
-	_text(vb, mode_desc, 16 if land else 18, Color("#cfe6e4"))
+
+	# Eyebrow tour/arcade badge
+	var tag_pill := PanelContainer.new()
+	var tp_sb := StyleBoxFlat.new()
+	tp_sb.bg_color = Color(0.08, 0.58, 0.54, 0.34) if pure else Color(1.0, 0.42, 0.29, 0.30)
+	tp_sb.border_color = Color("#7ff0dd") if pure else Color("#ff8d6b")
+	tp_sb.border_color.a = 0.55; tp_sb.set_border_width_all(1); tp_sb.set_corner_radius_all(99)
+	tp_sb.set_content_margin_all(5); tp_sb.content_margin_left = 14; tp_sb.content_margin_right = 14
+	tag_pill.add_theme_stylebox_override("panel", tp_sb); tag_pill.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var tl := Label.new()
+	tl.text = "WORLD TOUR · CIRCUITO PRO (7 ETAPAS)" if pure else "MODO ARCADE · TUBARÕES, ORCAS & GOLPES"
+	tl.add_theme_font_size_override("font_size", 12 if land else 14)
+	tl.add_theme_color_override("font_color", Color("#7ff0dd") if pure else Color("#ffb299"))
+	if font_bold: tl.add_theme_font_override("font", font_bold)
+	tag_pill.add_child(tl); vb.add_child(tag_pill)
+
+	# Punchy masthead title with ocean drop-shadow + accent bar
+	var ttl_l := _text(vb, "WAVEMAKER", 48 if land else 56, Color("#ffd35a"), true)
+	ttl_l.add_theme_color_override("font_shadow_color", Color(0.0, 0.08, 0.14, 0.95))
+	ttl_l.add_theme_constant_override("shadow_offset_x", 0); ttl_l.add_theme_constant_override("shadow_offset_y", 4)
+	ttl_l.add_theme_color_override("font_outline_color", Color(0.02, 0.22, 0.28, 0.95))
+	ttl_l.add_theme_constant_override("outline_size", 4)
+
+	var bar_wrap := CenterContainer.new(); vb.add_child(bar_wrap)
+	var bar_r := ColorRect.new(); bar_r.custom_minimum_size = Vector2(180 if land else 220, 3)
+	bar_r.color = Color("#ff6b4a") if not pure else Color("#7ff0dd")
+	bar_wrap.add_child(bar_r)
+
+	# Spotlight stage card
+	var spot_card := PanelContainer.new()
+	var sc_sb := _btn_box(Color(1, 1, 1, 0.08), Color(0.5, 0.94, 0.87, 0.25), 10 if land else 12)
+	spot_card.add_theme_stylebox_override("panel", sc_sb); vb.add_child(spot_card)
+	var sc_vb := VBoxContainer.new(); sc_vb.add_theme_constant_override("separation", 2); spot_card.add_child(sc_vb)
+	var stop_i := maxi(0, Game.SPOT_ORDER.find(g.spot)) + 1
+	_text(sc_vb, "ETAPA %d/%d · %s  (%s)" % [stop_i, Game.SPOT_ORDER.size(), str(cfg.name).to_upper(), str(cfg.get("tag", ""))], 17 if land else 19, Color.WHITE, true)
+	_text(sc_vb, str(cfg.sub), 14 if land else 16, Color("#a9eae2"))
 	if g.rec_best > 0.0:
 		var tparts := []
 		for sid in Game.SPOT_ORDER:
 			var cnt := int(g.rec_spot_titles.get(sid, 0))
-			if cnt > 0: tparts.append("%s %d" % [Game.SPOTS[sid].name, cnt])
-		var ttl := (" · Títulos: " + ", ".join(tparts)) if not tparts.is_empty() else ((" · %d× Campeão" % g.rec_titles) if g.rec_titles > 0 else "")
-		_text(vb, "Recorde: onda %.2f · bateria %.2f%s" % [g.rec_best, g.rec_heat, ttl], 15 if land else 17, Color("#ffe9a8"))
-	_button(vb, "Entrar na água — %s" % cfg.name, func(): _close_menu(); started = true, true, false, 62.0 if land else 80.0, 24 if land else 27)
+			if cnt > 0: tparts.append("%s %d×★" % [Game.SPOTS[sid].name, cnt])
+		var ttl_s := (" · " + ", ".join(tparts)) if not tparts.is_empty() else ((" · %d× Campeão" % g.rec_titles) if g.rec_titles > 0 else "")
+		_text(sc_vb, "Melhor onda %.2f · bateria %.2f%s" % [g.rec_best, g.rec_heat, ttl_s], 13 if land else 15, Color("#ffd35a"))
+
+	# Vibrant primary CTA with subtle gold pulse
+	start_cta = _button(vb, "▶  ENTRAR NA ÁGUA — %s" % str(cfg.name).to_upper(), func(): _close_menu(); started = true, true, false, 58.0 if land else 72.0, 21 if land else 24)
+	start_cta_sb = _btn_box(Color("#ff6342"), Color("#ffd35a"), 12 if land else 16)
+	start_cta_sb.shadow_color = Color(1.0, 0.38, 0.22, 0.45); start_cta_sb.shadow_size = 12
+	start_cta.add_theme_stylebox_override("normal", start_cta_sb)
+
 	var grid := GridContainer.new(); grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 10); grid.add_theme_constant_override("v_separation", 8 if land else 10)
+	grid.add_theme_constant_override("h_separation", 8); grid.add_theme_constant_override("v_separation", 7 if land else 9)
 	vb.add_child(grid)
-	var bh := 48.0 if land else 58.0
-	var bfs := 18 if land else 20
-	var stop_i := maxi(0, Game.SPOT_ORDER.find(g.spot)) + 1
-	var b_spot := _button(grid, "Etapa (%d/%d): %s ⇄" % [stop_i, Game.SPOT_ORDER.size(), cfg.name], func(): _show_spots(false), false, false, bh, bfs)
+	var bh := 46.0 if land else 54.0
+	var bfs := 15 if land else 17
+	var bt_d := g.player_board_type()
+	var b_spot := _button(grid, "Escolher Pico ⇄\n%s" % cfg.name, func(): _show_spots(false), false, false, bh, bfs)
 	b_spot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var b_mode := _button(grid, "Modo: %s ⇄" % ("Circuito Puro" if pure else "Arcade"), func(): _toggle_game_mode(), false, false, bh, bfs)
+	var b_mode := _button(grid, "Modo de Jogo ⇄\n%s" % ("Circuito Puro" if pure else "Arcade (Ação)"), func(): _toggle_game_mode(), false, false, bh, bfs)
 	b_mode.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var b_cust := _button(grid, "Surfista: %s" % g.player_name(), func(): _show_customize(), false, false, bh, bfs)
+	var b_cust := _button(grid, "Surfista & Prancha\n%s · %s" % [g.player_name(), bt_d.n], func(): _show_customize(), false, false, bh, bfs)
 	b_cust.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var b_help := _button(grid, "Como jogar", func(): _show_help(), false, false, bh, bfs)
+	var mlbl := "Música: ON" if g.music_on else "Música: OFF"
+	var b_help := _button(grid, "%s\nComo jogar" % mlbl, func(): _show_help(), false, false, bh, bfs)
 	b_help.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var hb_row := HBoxContainer.new(); hb_row.add_theme_constant_override("separation", 8); vb.add_child(hb_row)
+	var b_mus := _button(hb_row, "♪ %s" % mlbl, func(): _toggle_music(); _show_start(), false, false, 36.0 if land else 42.0, 14 if land else 15)
+	b_mus.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var b_tut := _button(hb_row, "? Comandos & Dicas", func(): _show_help(), false, false, 36.0 if land else 42.0, 14 if land else 15)
+	b_tut.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b_help.visible = false
+	b_cust.text = "Surfista & Quiver\n%s · %s" % [g.player_name(), bt_d.n]
+	var b_snd := _button(grid, "Som Geral\n%s" % ("Mudo (OFF)" if (sound and sound.muted) else "Ativo (ON)"), func(): sound.toggle_mute(); _show_start(), false, false, bh, bfs)
+	b_snd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 func _show_spots(from_over := false) -> void:
 	var land := _is_landscape()
@@ -799,7 +858,12 @@ func _process(dt_in: float) -> void:
 	t += dt
 	pump_pulse_cd = maxf(0.0, pump_pulse_cd - real_dt)
 	wall_haptic_cd = maxf(0.0, wall_haptic_cd - real_dt)
-	wipe_shake = maxf(0.0, wipe_shake - real_dt * 1.18)
+	wipe_shake = maxf(0.0, wipe_shake - real_dt * 1.15)
+	golpe_flash = maxf(0.0, golpe_flash - real_dt * 2.8)
+	golpe_shake = maxf(0.0, golpe_shake - real_dt * 1.6)
+	strike_fx_cd = maxf(0.0, strike_fx_cd - real_dt)
+	if active_menu == "start" and is_instance_valid(start_cta_sb):
+		start_cta_sb.border_color = Color(1.0, 0.85, 0.36, 0.55 + 0.45 * sin(Time.get_ticks_msec() * 0.005))
 	if not haptic_q.is_empty():
 		var h_keep := []
 		for hq: Dictionary in haptic_q:
@@ -833,15 +897,17 @@ func _events() -> void:
 		sound.on_event(e)
 		match e.e:
 			"ko", "push":
-				_haptic(48)
-				golpe_t = 1.5; _slowmo(0.22, 450); golpe_at = Wave.point(Game.X(g.s.x), 0.0)
+				_haptic_seq([[0.0, 58], [0.09, 28]])
+				golpe_t = 1.45; golpe_flash = 1.0; golpe_shake = 0.28; _slowmo(0.24, 420); golpe_at = Wave.point(Game.X(g.s.x), 0.0)
 				for o in g.ob:
 					if o.id == e.id: golpe_at = Wave.point(Game.X(o.x), Game.Z(o.y))
 				shot = "golpe"; cam_p = SHOTS.golpe.duplicate(); cam_pos = Vector3.ZERO
+				var kmsg := "BOMBA NA ORCA!" if e.get("kind", "") == "orca" else ("FORA DA ONDA!" if e.e == "push" else "PATADA CERTEIRA!")
+				g.announce(kmsg, "golpe perfeito!", 1.1, Color("#ffb25a"))
 			"bump": _haptic(30); _slowmo(0.4, 200)
 			"paddle":
 				if bool(e.get("good", false)): _haptic(8)
-			"wipe": _haptic(16)
+			"wipe": _haptic_seq([[0.0, 44], [0.10, 20]]); _slowmo(0.48, 220)
 			"saida": _haptic_seq([[0.0, 16], [0.11, 22]])
 			"pod": _haptic(12)
 			"mission": _haptic_seq([[0.0, 18], [0.10, 26]])
@@ -901,15 +967,20 @@ func _replay_step(dt: float) -> void:
 
 # ---------------------------------------------------------------- drawing
 func _render(dt: float) -> void:
-	Wave.hk = V.hk; Wave.lipk = V.lipk; Wave.brkk = V.brkk; Wave.zf = -V.gap * 0.02 * Wave.dir
+	var showcase := not started and not customizing
+	if showcase:
+		Wave.hk = 0.96; Wave.lipk = 0.64; Wave.brkk = 0.38; Wave.zf = -0.6 * Wave.dir
+	else:
+		Wave.hk = V.hk; Wave.lipk = V.lipk; Wave.brkk = V.brkk; Wave.zf = -V.gap * 0.02 * Wave.dir
 	var s: Dictionary = V.s
-	if V.ph != "forma": scroll += s.spd * dt * Game.ZF * Wave.dir
+	if showcase: scroll += 5.2 * dt * Wave.dir
+	elif V.ph != "forma": scroll += s.spd * dt * Game.ZF * Wave.dir
 	else: scroll += 2.0 * dt * Wave.dir
 	if scenery: scenery.update_scroll(scroll, t)
 	for m in water_mats:
 		m.set_shader_parameter("tim", t); m.set_shader_parameter("zf", Wave.zf); m.set_shader_parameter("scroll", scroll)
 		m.set_shader_parameter("hk", Wave.hk); m.set_shader_parameter("lipk", Wave.lipk); m.set_shader_parameter("brkk", Wave.brkk)
-	var X0 := Game.X(s.x)
+	var X0 := Wave.XW * (0.44 + 0.14 * sin(t * 1.10)) if showcase else Game.X(s.x)
 	var air := sin(PI * (1.0 - s.air / s.airD)) if s.air > 0.0 else 0.0
 	var turn := clampf(absf(s.accs) / 9000.0, 0.0, 0.4)
 	comp_s = lerpf(comp_s, clampf(absf(s.accs) / 7000.0, 0.0, 1.0) * (1.0 if s.x > Game.C + 140.0 else 0.6), minf(1.0, dt * 5.0))
@@ -917,8 +988,8 @@ func _render(dt: float) -> void:
 	# paddling -> push-up -> feet on the board -> turn and drop
 	var pad := 0.0; var push := 0.0; var head := NAN
 	var ride_va: float = s.ang * 0.8 - 0.15
-	if customizing:
-		pad = 0.0; push = 0.0; head = 0.10
+	if customizing or showcase:
+		pad = 0.0; push = 0.0; head = 0.10 if customizing else (sin(t * 1.10) * 0.34 - 0.15)
 	elif V.ph == "forma": pad = 1.0; head = PI * 0.5
 	elif V.ph == "drop":
 		push = clampf(V.ph_t / 0.35, 0.0, 1.0)
@@ -930,7 +1001,7 @@ func _render(dt: float) -> void:
 		pad = 1.0 - smoothstep(0.20, 1.0, pu)
 	var wiping: bool = s.wipe_t > 0.0
 	var popping: bool = float(s.get("pop_t", 0.0)) > 0.0
-	var kick := sin(PI * (1.0 - s.sk / 0.35)) if s.sk > 0.0 else 0.0
+	var kick := maxf(sin(PI * (1.0 - s.sk / 0.35)) if s.sk > 0.0 else 0.0, clampf((golpe_t - 0.92) / 0.48, 0.0, 1.0) * 0.92)
 	var spin := 0.0
 	if s.air > 0.0: spin = (1.0 - s.air / s.airD) * TAU * (2.0 if s.air360 else 1.0)
 	var flt_lift := 0.16 if (s.get("floater", false) and air <= 0.0) else 0.0
@@ -985,38 +1056,57 @@ func _render(dt: float) -> void:
 	surfer.set_barrel_shade(b_sh, cur_glow)
 	if hud:
 		var drop_rate := 0.0
-		if fp_now:
+		if wiping:
+			drop_rate = 11.0
+		elif golpe_flash > 0.12:
+			drop_rate = 8.0
+		elif shot == "housing" and started and not customizing:
+			drop_rate = 3.2 if bool(V.get("tube", false)) else 1.4
+		elif fp_now:
 			if V.ph == "forma": drop_rate = 1.4 + 4.5 * strk_k
 			elif bool(V.get("tube", false)): drop_rate = 3.2
 			elif float(V.get("gap", 240.0)) < 75.0: drop_rate = 2.4
 			elif absf(float(s.get("vx", 0.0))) > 165.0: drop_rate = 1.8
 			elif popping: drop_rate = 5.5
-		hud.step_lens_drops(dt, fp_now, drop_rate)
+		hud.step_lens_drops(dt, (fp_now or wiping or golpe_flash > 0.12 or shot == "housing") and started and not customizing, drop_rate)
 	surfer.visible = fp_now or wiping or popping or autoplay != "" or not (s.inv > 0.0 and int(t * 10.0) % 2 == 1 and V.ph == "ride")
 	foam.begin()
+	if kick > 0.55 and strike_fx_cd <= 0.0 and not wiping and not showcase:
+		strike_fx_cd = 0.25
+		foam.hand_spray(surfer.base + surfer.fwd * 0.9 * Surfer.G + surfer.up * 0.35, surfer.fwd * 3.8 + surfer.up * 2.2 - surfer.side * 1.4, 14)
 	if wiping:
 		var k: float = 1.0 - s.wipe_t / s.wipe_d
 		surfer.pose(X0, 0.0, s.ang, 0.0, 0.0, 0.2, false, sin(t * 9.0) * 0.45, t, 0.0, cam.global_position, NAN, 0.0, 0.0, 0, {"wipe": true})
 		wipe_at = surfer.wipe_pose(s.wipe_k, k, t)
 		surfer.visible = k < 0.97
-		var hit_k: float = {"catapulta": 0.78, "maquina": 0.88, "barriga": 0.42}[s.wipe_k]
-		if wipe_prev < hit_k and k >= hit_k:
-			foam.burst(Vector3(wipe_at.x, Wave.h(wipe_at.x, wipe_at.z) + 0.2, wipe_at.z), 95)
+		var bnc_k: float = {"catapulta": 0.56, "maquina": 0.58, "barriga": 0.44}[s.wipe_k]
+		var hit_k: float = {"catapulta": 0.84, "maquina": 0.88, "barriga": 0.78}[s.wipe_k]
+		if not wipe_bounce_hit and k >= bnc_k:
+			wipe_bounce_hit = true
+			foam.burst(Vector3(wipe_at.x, Wave.h(wipe_at.x, wipe_at.z) + 0.2, wipe_at.z), 68)
 			if replay.is_empty():
-				wipe_shake = 0.42
-				if s.wipe_k == "maquina": _haptic_seq([[0.0, 56], [0.16, 16], [0.34, 14]])
-				else: _haptic_seq([[0.0, 52], [0.12, 16]])
-		if s.wipe_k == "maquina" and k > 0.28: foam.burst(wipe_at, 4)
+				wipe_shake = maxf(wipe_shake, 0.32)
+				_haptic_seq([[0.0, 42], [0.10, 18]])
+		if wipe_prev < hit_k and k >= hit_k:
+			foam.burst(Vector3(wipe_at.x, Wave.h(wipe_at.x, wipe_at.z) + 0.25, wipe_at.z), 120)
+			if replay.is_empty():
+				wipe_shake = 0.52
+				_slowmo(0.42, 260)
+				if s.wipe_k == "maquina": _haptic_seq([[0.0, 65], [0.14, 24], [0.30, 18]])
+				else: _haptic_seq([[0.0, 60], [0.13, 22]])
+		if k > 0.22: foam.burst(wipe_at, 5 if s.wipe_k == "maquina" else 3)
 		wipe_prev = k
 	else:
-		wipe_prev = 0.0; wipe_at = Vector3.ZERO
+		wipe_prev = 0.0; wipe_bounce_hit = false; wipe_at = Vector3.ZERO
 	_camera(X0, dt, pad, s, push, strk_k)
 	foam.wave_foam(t)
 	_hazards()
 	var emit := 0
 	var wk: int = int(s.get("wake", 0))
-	var spray_col := Color(0.92, 0.98, 1.0) if wk >= 1 else Color.WHITE
-	if V.ph == "forma" and not wiping:
+	var spray_col := Color(0.92, 0.98, 1.0) if (wk >= 1 or showcase) else Color.WHITE
+	if showcase:
+		emit = 6
+	elif V.ph == "forma" and not wiping:
 		var sp_cnt := 2 if strk_k > 0.15 else 1
 		for hi in 2:
 			if surfer.pad_in_water[hi]:
@@ -1212,9 +1302,9 @@ func _camera(X0: float, dt: float, pad := 0.0, s := {}, push := 0.0, strk_k := 0
 		cam.fov = lerpf(cam.fov, 78.0, minf(1.0, dt * 12.0) if prev_shot == "pov" else 1.0)
 		cam.look_at_from_position(cam_pos, cam_look, pov_up_s)
 		return
-	var fov_want := 74.0 if shot == "housing" else (30.0 if shot == "tele" else 60.0)
-	if prev_shot == "pov" or prev_shot == "tele" or shot == "tele":
-		cam.fov = fov_want if (prev_shot == "pov" or (shot == "tele" and prev_shot != "tele") or (prev_shot == "tele" and shot != "tele")) else lerpf(cam.fov, fov_want, minf(1.0, dt * 10.0))
+	var fov_want := 74.0 if shot == "housing" else (30.0 if shot == "tele" else (52.0 if (not started and not customizing) else (48.0 if shot == "golpe" else (52.0 if shot == "wipe" else 60.0))))
+	if prev_shot == "pov" or prev_shot == "tele" or shot == "tele" or shot == "golpe":
+		cam.fov = fov_want if (prev_shot == "pov" or (shot == "tele" and prev_shot != "tele") or (prev_shot == "tele" and shot != "tele") or (shot == "golpe" and prev_shot != "golpe")) else lerpf(cam.fov, fov_want, minf(1.0, dt * 10.0))
 	else:
 		cam.fov = lerpf(cam.fov, fov_want, minf(1.0, dt * 10.0))
 	var dr3 := Wave.dir
@@ -1241,42 +1331,50 @@ func _camera(X0: float, dt: float, pad := 0.0, s := {}, push := 0.0, strk_k := 0
 		look.y = sp.y * 0.68 + 0.72
 	if shot == "wipe":
 		var w_tgt := wipe_at if wipe_at != Vector3.ZERO else sp
-		var orb := -0.35 + shot_t * 0.42
-		want = w_tgt + Vector3((2.8 + 0.55 * cos(orb)) * ws, 1.25 * ws, (2.4 * sin(orb) + 1.45) * ws * dr3)
-		look = w_tgt + Vector3(0.0, 0.15, 0.0)
+		var orb := -0.45 + shot_t * 0.55
+		want = w_tgt + Vector3((2.45 + 0.45 * cos(orb)) * ws, 1.05 * ws, (2.1 * sin(orb) + 1.3) * ws * dr3)
+		look = w_tgt + Vector3(0.0, 0.22, 0.0)
 		if wipe_shake > 0.001:
-			var w_amp := pow(wipe_shake / 0.42, 1.35) * 0.32
-			var w_jit := Vector3(sin(t * 58.0), cos(t * 71.0) * 0.75, sin(t * 64.0 + 1.2)) * w_amp
+			var w_amp := pow(wipe_shake / 0.52, 1.3) * 0.36
+			var w_jit := Vector3(sin(t * 58.0), cos(t * 71.0) * 0.78, sin(t * 64.0 + 1.2)) * w_amp
 			want += w_jit; look += w_jit * 0.55
 	elif shot == "saida":
 		want = Vector3(sp.x + 6.0 * ws, maxf(sp.y, 1.2) + 2.4 * ws, -3.2 * ws * dr3)
 		look = sp + Vector3(-0.15, 0.85, 0.0)
-	if customizing:
-		var ca := t * 0.45
+	if customizing or (not started and not customizing):
+		var ca := t * (0.45 if customizing else 0.32)
+		var dist_k := 1.0 if customizing else 1.22
 		if _is_landscape():
-			# frame the 3D surfer in the left half while the customization studio sits on the right
-			want = sp + Vector3(3.8 + 0.35 * cos(ca), 1.32, 2.2 * sin(ca) + 1.35)
+			# Frame surfer & curling wave on left half while panel sits cleanly on right
+			want = sp + Vector3((3.8 + 0.35 * cos(ca)) * dist_k, 1.28 if customizing else 1.15, (2.2 * sin(ca) + 1.35) * dr3)
 			var fwd_h := Vector3(sp.x - want.x, 0.0, sp.z - want.z).normalized()
 			var cam_right := fwd_h.cross(Vector3.UP)
-			look = sp + Vector3(0.0, 0.66, 0.0) + cam_right * 1.12
+			look = sp + Vector3(0.0, 0.66 if customizing else 0.72, 0.0) + cam_right * (1.12 if customizing else 1.25)
 		else:
-			# hero preview in the upper half of the screen while the customization studio sits below
-			want = sp + Vector3(3.6 + 0.4 * cos(ca), 1.48, 2.4 * sin(ca) + 1.45)
-			look = sp + Vector3(0.0, -0.32, 0.0)
+			# Frame hero wave & surfer in upper 42% above lower panel
+			want = sp + Vector3((3.6 + 0.4 * cos(ca)) * dist_k, 1.48 if customizing else 1.26, (2.4 * sin(ca) + 1.45) * dr3)
+			look = sp + Vector3(0.0, -0.32 if customizing else -0.22, 0.0)
 	if shot == "aereo": look.y += 1.2
 	if shot == "golpe":
-		# frame the surfer and what was hit, with room above for it to fly
-		var mid := sp.lerp(golpe_at, 0.5) + Vector3(0, 1.5, 0)
-		var sep := sp.distance_to(golpe_at)
-		look = mid; want = mid + Vector3(7.0 + sep, 1.8, (5.2 + sep * 0.5) * dr3)
+		# Dramatic action close-up framing both surfer and knocked-away threat with FOV punch + impact rattle
+		var mid := sp.lerp(golpe_at, 0.42) + Vector3(0, 0.95, 0)
+		var sep := clampf(sp.distance_to(golpe_at), 0.8, 5.5)
+		look = mid; want = mid + Vector3(3.1 + sep * 0.42, 1.05, (2.8 + sep * 0.35) * dr3)
+		if golpe_shake > 0.001:
+			var gj := Vector3(sin(t * 72.0), cos(t * 64.0) * 0.7, sin(t * 59.0 + 1.1)) * (golpe_shake * 0.38)
+			want += gj; look += gj * 0.5
 	if closeup != Vector3.ZERO:
 		want = surfer.base + closeup; look = surfer.base + Vector3(0, 0.72 if closeup_look_y == 0.0 else closeup_look_y, 0); cam_pos = want; cam_look = look
-	if cam_pos == Vector3.ZERO or prev_shot == "pov" or prev_shot == "tele" or shot == "tele":
+	if cam_pos == Vector3.ZERO or prev_shot == "pov" or prev_shot == "tele" or shot == "tele" or (shot == "golpe" and prev_shot != "golpe"):
 		cam_pos = want; cam_look = look
-	var follow := 7.5 if shot == "wipe" else (1.0 if shot == "replay" else (9.0 if shot == "tele" else 4.2))
-	cam_pos = cam_pos.lerp(want, minf(1.0, dt * follow)); cam_look = cam_look.lerp(look, minf(1.0, dt * (10.0 if shot == "wipe" or shot == "tele" else 5.2)))
+	var follow := 7.5 if (shot == "wipe" or shot == "golpe") else (1.0 if shot == "replay" else (9.0 if shot == "tele" else 4.2))
+	cam_pos = cam_pos.lerp(want, minf(1.0, dt * follow)); cam_look = cam_look.lerp(look, minf(1.0, dt * (10.0 if shot in ["wipe", "tele", "golpe"] else 5.2)))
 	var want_roll := 0.0
-	if started and not customizing and closeup == Vector3.ZERO and not (shot in ["wipe", "drone", "replay"]):
+	if shot == "wipe":
+		want_roll = sin(shot_t * 3.8 + 0.5) * 0.22
+	elif shot == "golpe":
+		want_roll = -0.11 * signf(float(s.get("vx", 1.0)))
+	elif started and not customizing and closeup == Vector3.ZERO and not (shot in ["drone", "replay"]):
 		var air_now := float(s.get("air", 0.0))
 		var cs_sgn := signf(carve_s) if absf(carve_s) > 0.1 else 1.0
 		want_roll = clampf(carve_s * 0.065 + (0.032 * cs_sgn if air_now > 0.0 else 0.0), -0.08, 0.08)

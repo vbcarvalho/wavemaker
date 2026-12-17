@@ -512,7 +512,7 @@ func _align_hand(sn: String, sg: float, want_fingers: Vector3, want_palm: Vector
 			ang = 0.0
 	_rot_bone(h_bn, f_v, ang)
 
-func apply_pose(base: Vector3, f: Vector3, nb: Vector3, upv: Vector3, ch: Vector3, G: float, tt: float, pad: float, push: float, air: float, carve: float, comp: float, crouch_in: float, wall_touch: float, claim: float, strk_k: float, wiping: bool, pad_ph := -1.0, air_k := 0.0) -> Array[Vector3]:
+func apply_pose(base: Vector3, f: Vector3, nb: Vector3, upv: Vector3, ch: Vector3, G: float, tt: float, pad: float, push: float, air: float, carve: float, comp: float, crouch_in: float, wall_touch: float, claim: float, strk_k: float, wiping: bool, pad_ph := -1.0, air_k := 0.0, kick_k := 0.0, kick_alt := 0) -> Array[Vector3]:
 	var dt := 0.016 if last_tt < 0.0 else clampf(tt - last_tt, 0.0, 0.05)
 	last_tt = tt
 	var st: Dictionary = SURF_STYLES.get(char_id, SURF_STYLES.remy)
@@ -689,6 +689,29 @@ func apply_pose(base: Vector3, f: Vector3, nb: Vector3, upv: Vector3, ch: Vector
 					var f_dir := (sk.get_bone_global_pose(hi_b).origin - sk.get_bone_global_pose(fi_b).origin).normalized()
 					_align_hand(hsn, hsg, (f_dir + h_bias).normalized(), h_palm)
 
+		if kick_k > 0.02:
+			var kkr := clampf(kick_k, 0.0, 1.0)
+			if kick_alt == 0:
+				# Roundhouse surfer kick straight out over the front rail/nose
+				_aim_bone("mixamorig_%sUpLeg" % front_side, "mixamorig_%sLeg" % front_side, Vector3(fl * 0.90, 0.12, 0.40), 0.94 * kkr)
+				sk.force_update_all_bone_transforms()
+				_aim_bone("mixamorig_%sLeg" % front_side, "mixamorig_%sFoot" % front_side, Vector3(fl * 0.94, 0.24, 0.24), 0.94 * kkr)
+				_rot_bone("mixamorig_Spine1", Vector3.BACK, -fl * 0.38 * kkr)
+				_rot_bone("mixamorig_Spine2", Vector3.UP, -fl * 0.42 * kkr)
+				_rot_bone("mixamorig_%sArm" % front_side, Vector3.BACK, fl * 1.15 * kkr)
+				_rot_bone("mixamorig_%sArm" % back_side, Vector3.BACK, -fl * 1.05 * kkr)
+			else:
+				# Explosive front-rail lunge + straight power punch toward the shark/threat
+				_rot_bone("mixamorig_Spine1", Vector3.BACK, fl * 0.42 * kkr)
+				_rot_bone("mixamorig_Spine2", Vector3.UP, fl * 0.65 * kkr)
+				_rot_bone("mixamorig_%sUpLeg" % front_side, Vector3.RIGHT, -0.45 * kkr)
+				_rot_bone("mixamorig_%sLeg" % front_side, Vector3.RIGHT, 0.62 * kkr)
+				_rot_bone("mixamorig_%sArm" % back_side, Vector3.BACK, -fl * 1.15 * kkr)
+				sk.force_update_all_bone_transforms()
+				_aim_bone("mixamorig_%sArm" % front_side, "mixamorig_%sForeArm" % front_side, Vector3(fl * 0.92, 0.16, 0.36), 0.96 * kkr)
+				sk.force_update_all_bone_transforms()
+				_aim_bone("mixamorig_%sForeArm" % front_side, "mixamorig_%sHand" % front_side, Vector3(fl * 0.94, 0.12, 0.30), 0.96 * kkr)
+
 		if first_person == 1 and B.has("mixamorig_Head"):
 			sk.set_bone_pose_scale(B["mixamorig_Head"], Vector3.ONE * 0.001)
 		sk.force_update_all_bone_transforms()
@@ -713,6 +736,19 @@ func apply_pose(base: Vector3, f: Vector3, nb: Vector3, upv: Vector3, ch: Vector
 		var stand_off := deck_lift.lerp(nb * (0.145 * G) - f * (0.94 * G), use_pad)
 		transform = Transform3D(scaled_b, base + stand_off)
 	else:
+		# Dramatic animated ragdoll flail (windmilling arms + bicycling legs) during wipeout tumble
+		_rot_bone("mixamorig_LeftArm", Vector3.BACK, 0.85 + sin(tt * 14.5) * 0.85)
+		_rot_bone("mixamorig_RightArm", Vector3.BACK, -0.85 + cos(tt * 13.8) * 0.85)
+		_rot_bone("mixamorig_LeftArm", Vector3.RIGHT, cos(tt * 11.2) * 0.75)
+		_rot_bone("mixamorig_RightArm", Vector3.RIGHT, sin(tt * 12.1) * 0.75)
+		_rot_bone("mixamorig_LeftForeArm", Vector3.RIGHT, 0.55 + sin(tt * 16.0) * 0.45)
+		_rot_bone("mixamorig_RightForeArm", Vector3.RIGHT, 0.55 + cos(tt * 15.2) * 0.45)
+		_rot_bone("mixamorig_LeftUpLeg", Vector3.RIGHT, -0.55 + sin(tt * 15.5) * 0.75)
+		_rot_bone("mixamorig_RightUpLeg", Vector3.RIGHT, -0.55 - sin(tt * 15.5) * 0.75)
+		_rot_bone("mixamorig_LeftLeg", Vector3.RIGHT, 0.75 + cos(tt * 15.5) * 0.55)
+		_rot_bone("mixamorig_RightLeg", Vector3.RIGHT, 0.75 - cos(tt * 15.5) * 0.55)
+		_rot_bone("mixamorig_Spine1", Vector3.UP, sin(tt * 9.5) * 0.45)
+		_rot_bone("mixamorig_Spine2", Vector3.RIGHT, cos(tt * 8.5) * 0.35)
 		if first_person == 1 and B.has("mixamorig_Head"):
 			sk.set_bone_pose_scale(B["mixamorig_Head"], Vector3.ONE * 0.001)
 		sk.force_update_all_bone_transforms()
