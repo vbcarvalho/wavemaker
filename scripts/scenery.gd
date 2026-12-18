@@ -43,6 +43,21 @@ const PALETTES := {
 		"deep_col": Color(0.01, 0.16, 0.27), "mid_col": Color(0.03, 0.38, 0.50), "top_col": Color(0.11, 0.62, 0.64),
 		"glow_col": Color(0.30, 0.89, 0.79),
 	},
+	"uluwatu": {
+		"sky_top": Color(0.20, 0.58, 0.86), "sky_hor": Color(0.80, 0.92, 0.94), "fog_col": Color(0.64, 0.85, 0.88),
+		"deep_col": Color(0.01, 0.16, 0.29), "mid_col": Color(0.02, 0.43, 0.53), "top_col": Color(0.09, 0.70, 0.68),
+		"glow_col": Color(0.28, 0.94, 0.84),
+	},
+	"snapper": {
+		"sky_top": Color(0.24, 0.60, 0.88), "sky_hor": Color(0.84, 0.93, 0.95), "fog_col": Color(0.68, 0.87, 0.90),
+		"deep_col": Color(0.01, 0.18, 0.30), "mid_col": Color(0.03, 0.46, 0.58), "top_col": Color(0.12, 0.73, 0.74),
+		"glow_col": Color(0.34, 0.95, 0.88),
+	},
+	"mavericks": {
+		"sky_top": Color(0.25, 0.39, 0.54), "sky_hor": Color(0.78, 0.82, 0.84), "fog_col": Color(0.68, 0.74, 0.78),
+		"deep_col": Color(0.01, 0.09, 0.17), "mid_col": Color(0.03, 0.24, 0.31), "top_col": Color(0.12, 0.43, 0.47),
+		"glow_col": Color(0.26, 0.66, 0.62),
+	},
 	"nazare": {
 		"sky_top": Color(0.23, 0.34, 0.46), "sky_hor": Color(0.75, 0.78, 0.80), "fog_col": Color(0.65, 0.71, 0.75),
 		"deep_col": Color(0.01, 0.08, 0.14), "mid_col": Color(0.04, 0.22, 0.27), "top_col": Color(0.14, 0.39, 0.42),
@@ -102,6 +117,16 @@ func _ensure_spot(spot_id: String) -> Node3D:
 		"jbay":
 			_build_jbay(grp, haze_mat)
 			_build_outer_headland(grp, haze_mat, Color("#4f6178"), Color("#3c4d66"), 42.0)
+		"uluwatu":
+			_build_uluwatu(grp, haze_mat)
+			_build_palms(grp, haze_mat)
+			_build_outer_headland(grp, haze_mat, Color("#3e5d52"), Color("#29453e"), 36.0)
+		"snapper":
+			_build_snapper(grp, haze_mat)
+			_build_palms(grp, haze_mat)
+		"mavericks":
+			_build_mavericks(grp, haze_mat)
+			_build_outer_headland(grp, haze_mat, Color("#455460"), Color("#2e3b46"), 32.0)
 		"nazare":
 			_build_nazare_promontory(grp, haze_mat)
 			_build_nazare_fort(grp, haze_mat)
@@ -837,6 +862,40 @@ func update_scroll(scroll_z: float, t: float) -> void:
 		if bird_wings[i].size() == 2:
 			(bird_wings[i][0] as Node3D).rotation.z = flap
 			(bird_wings[i][1] as Node3D).rotation.z = -flap
+
+func _build_uluwatu(parent: Node3D, mat: ShaderMaterial) -> void:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cliff := Color("#c4b79b"); var dark_rock := Color("#6a645a"); var lush := Color("#2f6841"); var temple := Color("#4b3e35")
+	_box(st, Vector3(68.0, 26.0, 285.0), Vector3(84.0, 56.0, 210.0), lush, cliff)
+	_box(st, Vector3(24.0, 12.0, 250.0), Vector3(36.0, 26.0, 145.0), dark_rock, dark_rock.darkened(0.18))
+	_box(st, Vector3(44.0, 55.0, 215.0), Vector3(12.0, 8.0, 12.0), temple, cliff.darkened(0.12))
+	_box(st, Vector3(44.0, 62.0, 215.0), Vector3(9.0, 6.0, 9.0), temple.darkened(0.15), temple)
+	var mi := MeshInstance3D.new(); mi.mesh = st.commit(); mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+
+func _build_snapper(parent: Node3D, mat: ShaderMaterial) -> void:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var sand := Color("#ecd8a4"); var green := Color("#3b734e"); var rock := Color("#5d625e")
+	_box(st, Vector3(82.0, 3.0, -245.0), Vector3(110.0, 8.0, 260.0), sand, sand.darkened(0.14))
+	_box(st, Vector3(44.0, 10.0, -320.0), Vector3(72.0, 22.0, 95.0), green, rock)
+	for ri in 6:
+		_box(st, Vector3(14.0 - ri * 5.0, 1.5, -185.0 - ri * 8.0), Vector3(8.5, 3.8, 9.0), rock.lightened(0.06), rock.darkened(0.15))
+	var mi := MeshInstance3D.new(); mi.mesh = st.commit(); mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+
+func _build_mavericks(parent: Node3D, mat: ShaderMaterial) -> void:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var bluff := Color("#6a665b"); var grass := Color("#4f5d42"); var cauldron := Color("#2a3238")
+	_box(st, Vector3(88.0, 20.0, -260.0), Vector3(95.0, 44.0, 230.0), grass, bluff)
+	for i in 5:
+		var sx := 22.0 + float(i) * 9.5
+		var sz := -165.0 - float(i % 2) * 24.0
+		_box(st, Vector3(sx, 2.2 + float(i % 3) * 1.4, sz), Vector3(7.0, 6.0 + float(i % 2) * 3.5, 8.0), cauldron.lightened(0.08), cauldron)
+	var mi := MeshInstance3D.new(); mi.mesh = st.commit(); mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
 
 func _build_clouds() -> void:
 	cloud_group = Node3D.new()

@@ -202,7 +202,7 @@ func _draw() -> void:
 		var near := clampf(1.0 - (absf(Game.Z(o.y)) - 8.0) / 20.0, 0.2, 1.0)
 		var y := clampf(p.y, 130.0 if land else 200.0, H - (170.0 if land else 260.0))
 		var x := 26.0 if p.x < W * 0.5 else W - 26.0
-		var col: Color = {"tubarao": Color("#c9d6df"), "orca": Color("#111111"), "surfista": Color("#ff9a6b")}[o.type]
+		var col: Color = {"tubarao": Color("#c9d6df"), "orca": Color("#111111"), "surfista": Color("#ff9a6b"), "boia": Color("#ffd35a"), "rocha": Color("#7e868d"), "anel": Color("#7ff0dd")}.get(o.type, Color("#ffd35a"))
 		col.a = 0.4 + 0.6 * near; var sz := 14.0 + near * 12.0; var dir := -1.0 if x < W * 0.5 else 1.0
 		draw_colored_polygon(PackedVector2Array([Vector2(x + dir * sz, y), Vector2(x - dir * sz * 0.4, y - sz * 0.8), Vector2(x - dir * sz * 0.4, y + sz * 0.8)]), col)
 	# floating texts
@@ -218,13 +218,18 @@ func _draw() -> void:
 	var top_h := 66.0 if land else 78.0
 	draw_rect(Rect2(0, 0, W, top_h), BG)
 	draw_rect(Rect2(0, 0, W * minf(1.0, g.wt / g.WAVE), 6), TEAL if g.ph == "saida" else Color("#ff6b4a"))
-	var sub_l: String = "FREE SURF" if g.free_surf() else Game.ROUNDS[g.rnd]
-	var meta_l := ("onda %d · sessão livre" % g.heat_wave) if g.free_surf() else ("onda %d/%d · %d.º lugar" % [g.heat_wave, Game.HEAT_WAVES, g.my_place()])
+	var sub_l: String = "FREE SURF" if g.free_surf() else ("ARCADE" if g.arcade_mode() else Game.ROUNDS[g.rnd])
+	var meta_l := ("onda %d · sessão livre" % g.heat_wave) if g.free_surf() else ("onda %d/%d · ×%d combo" % [g.heat_wave, Game.HEAT_WAVES, g.arc_mult] if g.arcade_mode() else ("onda %d/%d · %d.º lugar" % [g.heat_wave, Game.HEAT_WAVES, g.my_place()]))
 	_txt(Vector2(lx + 2, 28 if land else 33), ("%s · %s" % [g.spot_cfg().name, sub_l]).to_upper(), 17 if land else 18, TEAL, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_disp)
 	_txt(Vector2(lx + 2, 53 if land else 62), meta_l, 16 if land else 18, INK, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_bold)
 	_draw_top_pills(kb, false)
-	_txt(Vector2(rx - 4 - 210, 36 if land else 42), "%.2f" % g.estimate(), 35 if land else 40, GOLD if g.estimate() >= 7.0 else Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 210, font_disp)
-	_txt(Vector2(rx - 4 - 210, 57 if land else 66), "estilo na onda" if g.free_surf() else "nota desta onda", 14 if land else 16, INK, HORIZONTAL_ALIGNMENT_RIGHT, 210)
+	if g.arcade_mode():
+		_txt(Vector2(rx - 4 - 230, 36 if land else 42), "%d pts" % g.arc_pts, 33 if land else 38, GOLD, HORIZONTAL_ALIGNMENT_RIGHT, 230, font_disp)
+		var abest := int(g.arc_best.get(g.spot, 0))
+		_txt(Vector2(rx - 4 - 230, 57 if land else 66), "onda +%d · máx %d" % [g.arc_wave_pts, abest], 14 if land else 16, INK, HORIZONTAL_ALIGNMENT_RIGHT, 230)
+	else:
+		_txt(Vector2(rx - 4 - 210, 36 if land else 42), "%.2f" % g.estimate(), 35 if land else 40, GOLD if g.estimate() >= 7.0 else Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 210, font_disp)
+		_txt(Vector2(rx - 4 - 210, 57 if land else 66), "estilo na onda" if g.free_surf() else "nota desta onda", 14 if land else 16, INK, HORIZONTAL_ALIGNMENT_RIGHT, 210)
 	# goal line (compact top-left ticker in Landscape so center fits the POV wave radar cleanly)
 	if not g.mission.is_empty() and g.ph != "forma":
 		var gl: Dictionary = g.mission

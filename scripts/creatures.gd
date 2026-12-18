@@ -464,6 +464,47 @@ static func dolphin() -> Node3D:
 		[Vector3(0.068, 0.022, DOL * 0.345), 0.018],
 	])
 
+static func buoy_gate() -> Node3D:
+	var root := Node3D.new()
+	var om := Surfer.mat(Color("#ff5a3c"), 0.35)
+	var wm := Surfer.mat(Color("#f7fbfa"), 0.35)
+	var gm := Surfer.mat(Color("#ffd35a"), 0.30, 0.15)
+	var hull := CylinderMesh.new(); hull.top_radius = 0.26; hull.bottom_radius = 0.40; hull.height = 0.86; hull.radial_segments = 10
+	var b := MeshInstance3D.new(); b.mesh = hull; b.material_override = om; b.position.y = 0.28; root.add_child(b)
+	var band := CylinderMesh.new(); band.top_radius = 0.31; band.bottom_radius = 0.35; band.height = 0.22; band.radial_segments = 10
+	var wb := MeshInstance3D.new(); wb.mesh = band; wb.material_override = wm; wb.position.y = 0.34; root.add_child(wb)
+	var pole := CylinderMesh.new(); pole.top_radius = 0.04; pole.bottom_radius = 0.045; pole.height = 1.15; pole.radial_segments = 6
+	var p := MeshInstance3D.new(); p.mesh = pole; p.material_override = wm; p.position.y = 1.05; root.add_child(p)
+	var flag := BoxMesh.new(); flag.size = Vector3(0.54, 0.34, 0.05)
+	var fl := MeshInstance3D.new(); fl.mesh = flag; fl.material_override = gm; fl.position = Vector3(0.28, 1.44, 0); root.add_child(fl)
+	return root
+
+static func reef_rock() -> Node3D:
+	var root := Node3D.new()
+	var rm := Surfer.mat(Color("#434b52"), 0.88)
+	var dm := Surfer.mat(Color("#2a3238"), 0.90)
+	var sp := SphereMesh.new(); sp.radial_segments = 7; sp.rings = 4
+	for cfg in [
+		[Vector3(0.0, 0.10, 0.0), Vector3(0.75, 0.48, 0.85), 0],
+		[Vector3(-0.38, 0.05, 0.24), Vector3(0.48, 0.32, 0.52), 1],
+		[Vector3(0.36, 0.18, -0.20), Vector3(0.42, 0.54, 0.44), 0],
+	]:
+		var mi := MeshInstance3D.new(); mi.mesh = sp; mi.material_override = rm if int(cfg[2]) == 0 else dm
+		mi.position = cfg[0]; mi.scale = cfg[1]; root.add_child(mi)
+	return root
+
+static func bonus_ring() -> Node3D:
+	var root := Node3D.new()
+	var gm := StandardMaterial3D.new()
+	gm.albedo_color = Color("#ffd35a"); gm.metallic = 0.25; gm.roughness = 0.22
+	gm.emission_enabled = true; gm.emission = Color("#ffb32c"); gm.emission_energy_multiplier = 0.85
+	var tm := TorusMesh.new(); tm.inner_radius = 0.72; tm.outer_radius = 0.94; tm.rings = 16; tm.ring_segments = 10
+	var mi := MeshInstance3D.new(); mi.mesh = tm; mi.material_override = gm
+	mi.rotation.x = PI * 0.5; mi.position.y = 1.05
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi)
+	return root
+
 static func swim(g: Node3D, t: float, ph: float, amp: float) -> void:
 	if not g.has_meta("sm"): return
 	var sm: ShaderMaterial = g.get_meta("sm")

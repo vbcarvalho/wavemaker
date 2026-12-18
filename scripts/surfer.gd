@@ -220,21 +220,36 @@ func _ball(k: String, p: Vector3, r: Vector3) -> void:
 
 ## X0: position across the face; Z0 along the wave. ang: heading (+ = down the face).
 func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float, tube: bool, lean: float, tt: float, pad: float, cam_pos: Vector3, head := NAN, push := 0.0, kick := 0.0, alt := 0, mv := {}) -> void:
+	var studio := bool(mv.get("studio", false))
 	var n := Wave.normal(X0, Z0); var hp := Wave.slope(X0, Z0)
 	var va := ang * 0.8 - 0.15 if is_nan(head) else head
 	var f := Vector3(sin(va), hp * sin(va), cos(va) * Wave.dir).normalized()
 	var sd := n.cross(f).normalized()
 	if spin != 0.0:
 		f = (f * cos(spin) + sd * sin(spin)).normalized(); sd = n.cross(f).normalized()
-	var nb := n.lerp(Vector3.UP, 0.14 + 0.36 * pad).normalized().rotated(f, -lean * 0.24).normalized()
+	# Follow real two-point surface height (tail -> nose) on the curved wave so nose/hull never dip inside the lip
+	var wy_mid := Wave.h(X0, Z0)
+	if lift < 0.25:
+		var air_fade := 1.0 - smoothstep(0.0, 0.25, lift)
+		var f_flat := Vector3(f.x, 0.0, f.z)
+		if f_flat.length_squared() < 0.001: f_flat = Vector3.BACK
+		f_flat = f_flat.normalized()
+		var tail_xz := Vector3(X0, 0.0, Z0) - f_flat * (0.85 * G)
+		var nose_xz := Vector3(X0, 0.0, Z0) + f_flat * (0.90 * G)
+		var ht := Wave.h(maxf(0.0, tail_xz.x), tail_xz.z)
+		var hn := Wave.h(maxf(0.0, nose_xz.x), nose_xz.z)
+		var f_surf := Vector3(nose_xz.x - tail_xz.x, hn - ht, nose_xz.z - tail_xz.z).normalized()
+		f = f.lerp(f_surf, air_fade * 0.85).normalized()
+		wy_mid = lerpf(wy_mid, maxf(wy_mid, 0.5 * (ht + hn) * 0.55 + wy_mid * 0.45), air_fade)
+	var nb := n.lerp(Vector3.UP, (0.04 if studio else 0.14) + 0.36 * pad).normalized().rotated(f, -lean * 0.24).normalized()
 	f = (f - nb * f.dot(nb)).normalized(); sd = nb.cross(f).normalized()
-	# Submerge hull bottom & fins inside the wave when on water (rise cleanly out during airs)
-	var sink_n := lerpf(-0.010, 0.035, smoothstep(0.0, 0.22, lift))
-	var B := Vector3(X0, Wave.h(X0, Z0) + lift, Z0) + n * sink_n
+	# Keep board deck cleanly at/above water surface while submerged fins stay underneath
+	var sink_n := lerpf(-0.002, 0.035, smoothstep(0.0, 0.22, lift))
+	var B := Vector3(X0, wy_mid + lift, Z0) + n * sink_n
 	base = B; fwd = f; side = sd; up = nb
 	board.transform = Transform3D(Basis(sd, nb, f) * Basis.from_scale(Vector3.ONE * G), B)
-	# Keep stance frame closely parallel to the tilted surfboard deck so BOTH feet lock on wax
-	var upv := nb.lerp(Vector3.UP, 0.12 + 0.32 * smoothstep(0.0, 0.35, lift)).normalized(); var ch := upv.cross(f).normalized()
+	# Keep stance frame flush with deck on water (prevents back/front foot separation)
+	var upv := nb.lerp(Vector3.UP, 0.02 if (studio or lift < 0.04) else (0.06 + 0.34 * smoothstep(0.0, 0.35, lift))).normalized(); var ch := upv.cross(f).normalized()
 	if (cam_pos - B).length_squared() < 9.0:
 		if ch.x > 0.0: ch = -ch
 	elif ch.dot(cam_pos - B) < 0.0:
@@ -258,7 +273,7 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 	if mixamo:
 		var wall_k := clampf(maxf(1.0 if tube else 0.0, float(mv.get("stall", 0.0))) * (1.0 - claim), 0.0, 1.0)
 		wall_touch = wall_k
-		var hands: Array[Vector3] = mixamo.apply_pose(B, f, nb, upv, ch, G, tt, pad, push, lift, carve, comp, c, wall_k, claim, float(mv.get("strk_k", 0.0)), bool(mv.get("wipe", false)), float(mv.get("pad_ph", tt * 0.95)), float(mv.get("air_k", 0.0)), kick, alt, float(mv.get("grab_k", 0.0)))
+		var hands: Array[Vector3] = mixamo.apply_pose(B, f, nb, upv, ch, G, tt, pad, push, lift, carve, comp, c, wall_k, claim, float(mv.get("strk_k", 0.0)), bool(mv.get("wipe", false)), float(mv.get("pad_ph", tt * 0.95)), float(mv.get("air_k", 0.0)), kick, alt, float(mv.get("grab_k", 0.0)), 1.0 if studio else 0.0)
 		pad_hands[0] = hands[0]; pad_hands[1] = hands[1]
 		var fl_h := (ch.cross(upv).dot(f)) >= 0.0
 		drag_hand = hands[1] if fl_h else hands[0]

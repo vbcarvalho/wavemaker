@@ -11,10 +11,10 @@ const ZF := 0.06
 const ZB := 0.02
 const SY := 410.0
 const LH := 600.0
-const OT := {"tubarao": {"r": 9.0, "vf": 0.75}, "orca": {"r": 16.0, "vf": 0.6}, "surfista": {"r": 11.0, "vf": 0.55}}
+const OT := {"tubarao": {"r": 9.0, "vf": 0.75}, "orca": {"r": 16.0, "vf": 0.6}, "surfista": {"r": 11.0, "vf": 0.55}, "boia": {"r": 10.0, "vf": 0.48}, "rocha": {"r": 14.0, "vf": 0.42}, "anel": {"r": 18.0, "vf": 0.46}}
 const FISH := {"tubarao": true, "orca": true}
 const HB := {"tubarao": 10.0, "orca": 20.0}
-const NAMES := {"surfista": "outros surfistas", "orca": "orcas", "tubarao": "tubarões"}
+const NAMES := {"surfista": "outros surfistas", "orca": "orcas", "tubarao": "tubarões", "boia": "bóias slalom", "rocha": "rochas rasas", "anel": "anéis bónus"}
 const AIR_ZONE := 70.0
 const AIR_SPD := 175.0
 const HEAT_WAVES := 3
@@ -65,6 +65,27 @@ const SPOTS := {
 		"rivals": ["Jordy", "Bianca", "Matthew", "Sarah", "Mikey", "Tanika", "Ethan"],
 		"intro": "Supertubes, J-Bay. Onda longa e velocíssima — acelera na parede e dispara aéreos 360!",
 	},
+	"uluwatu": {
+		"id": "uluwatu", "name": "Uluwatu", "sub": "Bali, Indonésia · Esquerda de recife sob falésias", "tag": "Esq · Carves & Tubos",
+		"champ": "CAMPEÃO DE ULUWATU!", "hw": 6.2, "xw": 6.9, "exp": 4.25, "dir": 1.0, "face": 236.0,
+		"wave_s": 25.5, "cruise": 154.0, "pump": 1.04, "curl": 1.04, "grav": 10.0, "climb_k": 1.04, "max_spd": 362.0, "tube_m": 1.12, "air_m": 1.08, "mu0": 3.98,
+		"rivals": ["Rio", "Kailani", "Made", "Caitlin", "Mega", "Betty", "Darma"],
+		"intro": "Uluwatu, Bali. Esquerda clássica sob o templo da falésia — rasga a parede e encaixa no Racetrack!",
+	},
+	"snapper": {
+		"id": "snapper", "name": "Snapper Rocks", "sub": "Gold Coast, Austrália · Superbank de tubos seguidos", "tag": "Dir · Superbank & Tubos",
+		"champ": "CAMPEÃO DE SNAPPER!", "hw": 5.6, "xw": 6.5, "exp": 4.30, "dir": -1.0, "face": 228.0,
+		"wave_s": 29.0, "cruise": 156.0, "pump": 1.06, "curl": 1.02, "grav": 10.0, "climb_k": 1.06, "max_spd": 368.0, "tube_m": 1.16, "air_m": 1.06, "mu0": 4.02,
+		"rivals": ["Mick", "Stephanie", "Ethan", "Tyler", "Jack", "Molly", "Callum"],
+		"intro": "Superbank, Snapper Rocks. Direita interminável sobre banco de areia — liga tubos e batidas sem parar!",
+	},
+	"mavericks": {
+		"id": "mavericks", "name": "Mavericks", "sub": "Califórnia, EUA · Direita gelada de ondas gigantes", "tag": "Dir · Big-Wave & Tubo",
+		"champ": "CAMPEÃO DE MAVERICKS!", "hw": 13.8, "xw": 15.2, "exp": 3.25, "dir": -1.0, "face": 385.0,
+		"wave_s": 27.0, "cruise": 160.0, "pump": 0.86, "curl": 1.18, "grav": 86.0, "climb_k": 0.72, "max_spd": 386.0, "tube_m": 1.20, "air_m": 0.94, "mu0": 4.10,
+		"rivals": ["Lucas", "Bianca", "Peter", "Paige", "Grant", "Justine", "Kai"],
+		"intro": "Mavericks, Half Moon Bay. Muralha pesada no Pacífico Norte — desce forte e foge às rochas do Cauldron!",
+	},
 	"nazare": {
 		"id": "nazare", "name": "Nazaré", "sub": "Praia do Norte, Portugal · Ondas Gigantes do Canhão", "tag": "Dir · Ondas gigantes",
 		"champ": "CAMPEÃO DA NAZARÉ!", "hw": 16.5, "xw": 18.0, "exp": 2.65, "dir": -1.0, "face": 430.0,
@@ -73,13 +94,13 @@ const SPOTS := {
 		"intro": "Praia do Norte, Nazaré. O Canhão acordou — desce a muralha a fugir ao Promontório!",
 	},
 }
-const SPOT_ORDER := ["pipeline", "ericeira", "supertubos", "noronha", "teahupoo", "jbay", "nazare"]
+const SPOT_ORDER := ["pipeline", "ericeira", "supertubos", "noronha", "teahupoo", "jbay", "uluwatu", "snapper", "mavericks", "nazare"]
 
 const STYLES := [
 	{"n": "Remy · Lycra & Calções", "id": "remy", "fem": false, "long": true},
 	{"n": "Bryce · Calções & Rashguard", "id": "bryce", "fem": false, "long": false},
+	{"n": "Sophie · Biquíni", "id": "sophie", "fem": true, "long": true},
 	{"n": "Kate · Fato Neoprene 3/2", "id": "kate", "fem": true, "long": false},
-	{"n": "Sophie · Fato Curto", "id": "sophie", "fem": true, "long": true},
 	{"n": "Adam · Fato Nazaré 4/3", "id": "adam", "fem": false, "long": false},
 ]
 const JERSEYS := [
@@ -192,6 +213,12 @@ var rec_heat := 0.0
 var rec_titles := 0
 var rec_spot_titles := {}
 var is_new_record := false
+var arc_pts := 0
+var arc_wave_pts := 0
+var arc_mult := 1
+var arc_mult_t := 0.0
+var arc_best := {}
+var arc_board := {}
 
 const SAVE_PATH := "user://wavemaker.cfg"
 
@@ -204,6 +231,38 @@ func pure_surf() -> bool:
 
 func free_surf() -> bool:
 	return game_mode == "free"
+
+func arcade_mode() -> bool:
+	return game_mode == "arcade"
+
+func arcade_leaderboard(sid := "") -> Array:
+	var k := sid if sid != "" else spot
+	return arc_board.get(k, [])
+
+func arc_award(base_pts: int, label := "", col := Color("#ffd35a"), at_x := NAN, at_y := NAN) -> void:
+	if not arcade_mode(): return
+	var pts := base_pts * arc_mult
+	arc_pts += pts
+	arc_wave_pts += pts
+	arc_mult = mini(6, arc_mult + 1)
+	arc_mult_t = 4.6
+	if label != "":
+		var px: float = float(s.x) if is_nan(at_x) else at_x
+		var py := SY - 42.0 if is_nan(at_y) else at_y
+		txt(px, py, "%s +%d" % [label, pts], col, true)
+
+func _record_arcade_score() -> void:
+	if not arcade_mode() or arc_pts <= 0: return
+	var prev := int(arc_best.get(spot, 0))
+	if arc_pts > prev:
+		arc_best[spot] = arc_pts
+		is_new_record = true
+	var arr: Array = (arc_board.get(spot, []) as Array).duplicate()
+	arr.append({"n": player_name(), "pts": arc_pts})
+	arr.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.get("pts", 0)) > int(b.get("pts", 0)))
+	if arr.size() > 5: arr = arr.slice(0, 5)
+	arc_board[spot] = arr
+	_save_records()
 
 func is_golden() -> bool:
 	return tod == "golden"
@@ -253,6 +312,9 @@ func _load_records() -> void:
 		rec_titles = int(cf.get_value("records", "titles", 0))
 		for sid in SPOT_ORDER:
 			rec_spot_titles[sid] = int(cf.get_value("records", "titles_" + sid, 0))
+			arc_best[sid] = int(cf.get_value("arcade", "best_" + sid, 0))
+			var lb_raw = cf.get_value("arcade", "board_" + sid, [])
+			if lb_raw is Array: arc_board[sid] = lb_raw
 		spot = str(cf.get_value("player", "spot", "pipeline"))
 		if not SPOTS.has(spot): spot = "pipeline"
 		game_mode = str(cf.get_value("player", "mode", "tour"))
@@ -281,6 +343,8 @@ func _save_records() -> void:
 	cf.set_value("records", "titles", rec_titles)
 	for sid in SPOT_ORDER:
 		cf.set_value("records", "titles_" + sid, int(rec_spot_titles.get(sid, 0)))
+		cf.set_value("arcade", "best_" + sid, int(arc_best.get(sid, 0)))
+		cf.set_value("arcade", "board_" + sid, arc_board.get(sid, []))
 	cf.set_value("player", "spot", spot)
 	cf.set_value("player", "mode", game_mode)
 	cf.set_value("player", "tod", tod)
@@ -311,7 +375,8 @@ func new_game() -> void:
 		"stall": 0.0, "pocket_t": 0.0, "brake": false, "drive": false, "floater": false, "saida_k": "", "grab": false, "grab_t": 0.0}
 	texts = []; log = []; taken = []
 	d = {"ten": 40.0, "int": 0.6, "curl": float(cfg.curl), "tick": 0.0, "w": {"hits": 0, "near": 0, "air": 0}, "state": "flow", "flow_t": 0.0, "rest": 0.0,
-		"focus": {}, "pool": ([] if free_surf() else (["surfista"] if pure_surf() else ["surfista", "tubarao"])), "last": "", "quiet": 0}
+		"focus": {}, "pool": ([] if free_surf() else (["surfista"] if pure_surf() else ["surfista", "tubarao", "boia", "rocha", "anel"])), "last": "", "quiet": 0}
+	arc_pts = 0; arc_wave_pts = 0; arc_mult = 1; arc_mult_t = 0.0
 	tot = {"hits": 0, "near": 0, "airs": 0, "ko": 0, "tube_t": 0.0, "man": {}, "push": 0, "best": 0.0, "missions": 0}
 	ann = {}; run = true; pause = false; over = false; won_tour = false; stage = ""
 	add_log("Sessão livre em %s." % cfg.name if free_surf() else str(cfg.intro))
@@ -339,6 +404,7 @@ func new_heat() -> void:
 func start_wave() -> void:
 	wt = 0.0; wave_log = []; pen = 0.0; pen_log = []; chain = 0; chain_t = 0.0; perfect_t = 0.0; tube_time = 0.0
 	sec = "parede"; sec_t = 5.5
+	arc_wave_pts = 0; arc_mult = 1; arc_mult_t = 0.0
 	s.inv = 1.5; s.spd = 150.0; spawn_t = 2.0; pause = false; stage = ""; offer = []
 	start_forming()
 
@@ -365,7 +431,8 @@ func say(m: String, sub := "", dur := 2.6, c := Color.WHITE) -> void:
 func start_forming() -> void:
 	hk = 0.3; lipk = 0.0; brkk = 0.0; ph = "forma"; ph_t = 0.0; catch_v = 0.0; stroke = 0.0; pad_target = 0.0
 	var big_w := Game.base_face > 300.0
-	s.x = C + (26.0 if big_w else 75.0); s.tx = s.x; s.vx = 0.0; s.spd = 150.0; s.air = 0.0; s.wipe_t = 0.0; s.pop_t = 0.0
+	# Line up high near the crest/peak so every take-off drops down the full wave face
+	s.x = C + (14.0 if big_w else 24.0); s.tx = s.x; s.vx = 0.0; s.spd = 148.0; s.air = 0.0; s.wipe_t = 0.0; s.pop_t = 0.0
 	s.stall = 0.0; s.pocket_t = 0.0; s.brake = false; s.drive = false; s.floater = false; s.saida_k = ""; s.grab = false; s.grab_t = 0.0; gap = 240.0
 	vdir = 0; turn_min_x = s.x; turn_max_x = s.x; turn_spd = s.spd; last_ext_x = s.x; crest_t = 0.0; floater_armed = false
 	drop_armed = big_w
@@ -413,6 +480,8 @@ func man(k: String, extra := 1.0) -> void:
 	mission_add(k, 1.0)
 	mission_add("chain", float(chain + 1))
 	txt(s.x - 20, SY - 60, MAN[k][0] + (" ×%d" % (chain + 1) if chain > 0 else ""), Color("#ffe9a8"), true)
+	if arcade_mode():
+		arc_award(roundi(v * 140.0))
 	events.append({"e": "man", "k": k, "v": v, "chain": chain})
 
 func raw_score() -> float:
@@ -565,6 +634,8 @@ func strike() -> void:
 				if o.hp > 0:
 					o.vx = (-1.0 if o.x < s.x else 1.0) * 140.0; txt(o.x, o.y - 30, "mais um!", Color("#ffd1c4")); events.append({"e": "bump", "id": o.id}); continue
 			o.ko = 1.6; tot.ko += 1; man("golpe", 1.5 if o.type == "orca" else 1.0)
+			if arcade_mode():
+				arc_award(450 if o.type == "orca" else 300, "+GOLPE!", Color("#ffb25a"), o.x, o.y - 36)
 			events.append({"e": "ko", "id": o.id, "kind": o.type})
 			txt(o.x, o.y - 30, "PONTAPÉ!" if s.alt else "BASTONADA!", Color("#fff3c4"), true)
 	if got == 0:
@@ -578,6 +649,7 @@ const WIPES := {"catapulta": ["Catapulta!", "voaste por cima da prancha"], "maqu
 	"barriga": ["Chapão de barriga!", "isso deve ter doído"]}
 
 func start_wipe(kind: String) -> void:
+	arc_mult = 1; arc_mult_t = 0.0
 	s.wipe_t = 1.9; s.wipe_d = 1.9; s.wipe_k = kind; s.air = 0.0; s.stall = 0.0; s.pocket_t = 0.0; s.floater = false
 	crest_t = 0.0; floater_armed = false; chain = 0; chain_t = 0.0
 	events.append({"e": "wipe", "k": kind})
@@ -599,6 +671,9 @@ func mk(type: String, o := {}) -> void:
 	match type:
 		"tubarao": e.bx = e.get("x", randf_range(C + 30.0, T))
 		"surfista": e.bx = e.get("x", randf_range(C + 30.0, T - 20.0))
+		"boia": e.bx = e.get("x", randf_range(C + 42.0, T - 18.0))
+		"rocha": e.bx = e.get("x", randf_range(C + 48.0, C + Game.base_face * 0.65))
+		"anel": e.bx = e.get("x", randf_range(C + 26.0, C + Game.base_face * 0.56))
 		"orca":
 			if not e.has("x"): e.x = randf_range(C + 40.0, T - 20.0)
 			e.vx = randf_range(-25, 25); e.warn = 1.4; e.hp = 2
@@ -619,7 +694,7 @@ func pick() -> String:
 		if r <= 0.0: return p[i]
 	return p[0]
 
-const SIT_ARCADE := ["serie", "fila", "cardume", "orca"]
+const SIT_ARCADE := ["serie", "fila", "cardume", "orca", "slalom", "recife"]
 const SIT_TOUR := ["serie", "rapida", "tubo_oco", "fila"]
 const SIT_NAME := {
 	"serie": "uma série maior",
@@ -628,6 +703,8 @@ const SIT_NAME := {
 	"fila": "tráfego de surfistas no pico",
 	"cardume": "dois tubarões em patrulha",
 	"orca": "uma orca a caçar",
+	"slalom": "bóias slalom & anéis na parede",
+	"recife": "bancos de rocha para saltar",
 }
 
 func variation() -> String:
@@ -642,6 +719,13 @@ func variation() -> String:
 		"fila": for i in (2 if pure_surf() else 3): mk("surfista", {"y": -40.0 - i * 125.0})
 		"cardume": for i in 2: mk("tubarao", {"y": -40.0 - i * 120.0})
 		"orca": mk("orca")
+		"slalom":
+			mk("boia", {"y": -40.0})
+			mk("boia", {"y": -155.0})
+			mk("anel", {"y": -95.0})
+		"recife":
+			mk("rocha", {"y": -40.0})
+			mk("anel", {"y": -130.0})
 	return SIT_NAME[k]
 
 func novelty() -> String:
@@ -723,6 +807,7 @@ func end_wave() -> void:
 	if not free_surf() and htot > rec_heat:
 		rec_heat = htot; dirty = true
 	if dirty: _save_records()
+	_record_arcade_score()
 	if not free_surf():
 		for r in rivals: r.scores.append(clampf(snappedf(randfn(r.mu, 1.4), 0.01), 0.5, 9.8))
 	stage = "judges"
@@ -796,19 +881,28 @@ func update(dt: float) -> void:
 		lipk += (want_lip - lipk) * minf(1.0, dt * 1.1)
 		brkk = minf(1.0, brkk + dt * 0.35)
 	var big_w := Game.base_face > 300.0
-	var drop_dur := 1.05 if big_w else 2.2
-	if ph == "drop" and ph_t < 0.45: s.tx = s.x; s.vx = 0.0
-	elif ph == "drop" and ph_t < 0.58: s.tx = C + (Game.base_face * 0.80 if big_w else 200.0)
-	if ph == "drop" and ph_t > drop_dur and lipk > (0.42 if big_w else 0.6):
-		ph = "ride"; ph_t = 0.0; vdir = 1 if big_w else 0
-		last_ext_x = C + 22.0 if big_w else float(s.x)
-		turn_min_x = s.x; turn_max_x = s.x; turn_spd = s.spd
-		if not mission.is_empty():
-			announce("Missão: " + mission.txt, mission_how(kb_hint), 3.0, Color("#7ff0dd"))
-		elif free_surf():
-			announce("FREE SURF · %s" % str(spot_cfg().name).to_upper(), "onda longa sem juízes nem rivais — curte a parede!", 2.6, Color("#7ff0dd"))
+	var drop_dur := 1.65 if big_w else 1.35
+	if ph == "drop":
+		if ph_t < 0.32:
+			s.tx = C + (18.0 if big_w else 30.0)
+		elif ph_t < 0.92:
+			# Accelerate progressively down the upper face during the pop-up instead of snapping straight to the bottom
+			var du := (ph_t - 0.32) / 0.60
+			var drop_tgt := C + Game.base_face * (0.74 if big_w else 0.58)
+			s.tx = maxf(s.tx, lerpf(C + 22.0, drop_tgt, du))
+		if ph_t > drop_dur and lipk > (0.40 if big_w else 0.52):
+			ph = "ride"; ph_t = 0.0; vdir = 1 if big_w else 0
+			last_ext_x = C + 18.0 if big_w else float(s.x)
+			turn_min_x = s.x; turn_max_x = s.x; turn_spd = s.spd
+			if not mission.is_empty():
+				announce("Missão: " + mission.txt, mission_how(kb_hint), 3.0, Color("#7ff0dd"))
+			elif free_surf():
+				announce("FREE SURF · %s" % str(spot_cfg().name).to_upper(), "onda longa sem juízes nem rivais — curte a parede!", 2.6, Color("#7ff0dd"))
 	if ph == "ride":
 		wt += dt
+		if arc_mult_t > 0.0:
+			arc_mult_t -= dt
+			if arc_mult_t <= 0.0: arc_mult = 1
 		sec_t -= dt
 		if sec_t <= 0.0 and wt < WAVE - 4.0 and not tube:
 			var next_s := "parede"
@@ -977,11 +1071,27 @@ func update(dt: float) -> void:
 			else:
 				if s.esc > 0.0: o.vx += (-1.0 if o.x < s.x else 1.0) * 60.0 * dt
 				o.x = clampf(o.x + o.vx * dt, C + 20.0, T + 20.0)
-		if o.get("hit", false) or (o.type == "orca" and o.warn > 0.0) or s.air > 0.0 or s.wipe_t > 0.0: continue
+		elif o.type == "boia":
+			o.x = o.bx + sin(o.t * 1.1 + o.ph) * 6.0
+		if o.type == "anel" and not o.get("hit", false) and s.wipe_t <= 0.0:
+			var dr_a := Vector2(o.x - s.x, o.y - SY).length()
+			if dr_a < o.r + 14.0:
+				o.hit = true; s.spd += 28.0; gap += 18.0
+				arc_award(350, "ANEL!", Color("#7ff0dd"), o.x, o.y - 32.0)
+				events.append({"e": "pod"})
+		if o.type == "rocha" and s.air > 0.0 and s.wipe_t <= 0.0 and not o.get("hopped", false):
+			if absf(o.x - s.x) < 34.0 and absf(o.y - SY) < 22.0:
+				o.hopped = true; d.w.near += 1; tot.near += 1
+				arc_award(500, "SALTO NA ROCHA!", Color("#ffe9a8"), o.x, o.y - 38.0)
+		if o.get("hit", false) or (o.type == "orca" and o.warn > 0.0) or s.air > 0.0 or s.wipe_t > 0.0 or o.type == "anel": continue
 		var hb: float = HB.get(o.type, 0.0)
 		var dd := Vector2(o.x - s.x, (o.y - SY) * (o.r / hb if hb > 0.0 else 1.0)).length()
 		if dd < o.r + 5.0:
-			if FISH.has(o.type) and s.esc > 0.0:
+			if o.type == "boia":
+				o.hit = true; s.spd = maxf(120.0, s.spd * 0.78); arc_mult = 1
+				txt(o.x, SY - 32, "BATEU NA BÓIA!", Color("#ffb38a"))
+				events.append({"e": "bump", "id": o.id})
+			elif FISH.has(o.type) and s.esc > 0.0:
 				o.vx = (-1.0 if o.x < s.x else 1.0) * 120.0; o.bx = o.x + (-60.0 if o.x < s.x else 60.0)
 			else:
 				o.hit = true
@@ -989,9 +1099,13 @@ func update(dt: float) -> void:
 					_penalty(0.8, "interferência")
 					wipe("interferência!", "catapulta")
 				else:
-					wipe("tubarão!" if o.type == "tubarao" else ("orca!" if o.type == "orca" else "choque!"), "catapulta")
-		elif dd < o.r + 30.0 and not o.near:
-			o.near = true; d.w.near += 1; tot.near += 1; man("pouco")
+					wipe("tubarão!" if o.type == "tubarao" else ("orca!" if o.type == "orca" else ("rocha rasa!" if o.type == "rocha" else "choque!")), "catapulta")
+		elif dd < o.r + 36.0 and not o.near:
+			o.near = true; d.w.near += 1; tot.near += 1
+			if o.type == "boia":
+				arc_award(220, "SLALOM!", Color("#ffd35a"), o.x, o.y - 28.0)
+			else:
+				man("pouco")
 	ob = ob.filter(func(o): return o.y < LH + 50.0 and not (o.has("ko") and o.ko <= 0.0))
 	for p in pods:
 		p.t += dt; p.y += s.spd * dt * 0.4

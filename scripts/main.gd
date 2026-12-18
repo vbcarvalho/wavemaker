@@ -54,6 +54,7 @@ var kb_mode := false
 # director's camera
 const SHOTS := {
 	"lateral": [17.0, 5.4, 4.4, -0.8, 1.8],
+	"custom": [7.2, 2.05, 2.6, -0.35, 0.35],
 	"close": [8.5, 3.2, 4.2, -0.4, 0.4],
 	"tubo": [6.8, 2.0, 11.2, -0.6, -5.0],
 	"housing": [4.2, 0.42, 4.8, -0.4, 1.2],
@@ -434,7 +435,7 @@ func _show_start() -> void:
 	tp_sb.set_content_margin_all(5); tp_sb.content_margin_left = 14; tp_sb.content_margin_right = 14
 	tag_pill.add_theme_stylebox_override("panel", tp_sb); tag_pill.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	var tl := Label.new()
-	tl.text = "FREE SURF · SESSÃO LIVRE SEM PRESSÃO" if free_s else ("WORLD TOUR · CIRCUITO PRO (7 ETAPAS)" if pure else "MODO ARCADE · TUBARÕES, ORCAS & GOLPES")
+	tl.text = "FREE SURF · SESSÃO LIVRE SEM PRESSÃO" if free_s else (("WORLD TOUR · CIRCUITO PRO (%d ETAPAS)" % Game.SPOT_ORDER.size()) if pure else "MODO ARCADE · SLALOM, TUBARÕES & RANKING")
 	tl.add_theme_font_size_override("font_size", 12 if land else 14)
 	tl.add_theme_color_override("font_color", acc_col)
 	if font_bold: tl.add_theme_font_override("font", font_bold)
@@ -460,7 +461,10 @@ func _show_start() -> void:
 	var stop_i := maxi(0, Game.SPOT_ORDER.find(g.spot)) + 1
 	_text(sc_vb, "ETAPA %d/%d · %s  (%s)" % [stop_i, Game.SPOT_ORDER.size(), str(cfg.name).to_upper(), str(cfg.get("tag", ""))], 17 if land else 19, Color.WHITE, true)
 	_text(sc_vb, str(cfg.sub), 14 if land else 16, Color("#a9eae2"))
-	if g.rec_best > 0.0:
+	var arc_r := int(g.arc_best.get(g.spot, 0))
+	if g.arcade_mode() and arc_r > 0:
+		_text(sc_vb, "Recorde Arcade (%s): %d pts" % [cfg.name, arc_r], 13 if land else 15, Color("#ffd35a"))
+	elif g.rec_best > 0.0:
 		var tparts := []
 		for sid in Game.SPOT_ORDER:
 			var cnt := int(g.rec_spot_titles.get(sid, 0))
@@ -498,6 +502,8 @@ func _show_start() -> void:
 	b_mus.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var b_snd := _button(hb_row, slbl, func(): sound.toggle_mute(); _show_start(), false, false, 36.0 if land else 42.0, 14 if land else 15)
 	b_snd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var b_rnk := _button(hb_row, "★ Top Arcade", func(): _show_ranking(), false, false, 36.0 if land else 42.0, 14 if land else 15)
+	b_rnk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var b_tut := _button(hb_row, "? Regras", func(): _show_help(), false, false, 36.0 if land else 42.0, 14 if land else 15)
 	b_tut.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
@@ -519,7 +525,7 @@ func _show_spots(from_over := false) -> void:
 		var b := _button(grid, lbl, func():
 			g.set_spot(sid); g.save_state(); _apply_spot(); rec.clear(); best = {}; V = _snap()
 			if from_over: _close_menu()
-			else: _show_start(), active, active, 58.0 if land else 72.0, 16 if land else 18)
+			else: _show_start(), active, active, 48.0 if land else 60.0, 15 if land else 17)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_button(vb, "Voltar", func():
 		if from_over and g.stage == "judges": _show_judges()
@@ -561,7 +567,8 @@ func _show_customize() -> void:
 		g.profile.hair = (int(g.profile.hair) + 1) % Game.HAIRS.size()
 		g.save_state(); _rebuild_player_surfer(); _show_customize(), false, false, ch, cfsz)
 	b2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var b3 := _button(grid, "Fato / Calções\n%s" % jr_d.n, func():
+	var swim_lbl := "Biquíni" if str(st_d.id) == "sophie" else ("Fato Neoprene" if bool(st_d.fem) or str(st_d.id) == "adam" else "Calções / Lycra")
+	var b3 := _button(grid, "%s\n%s" % [swim_lbl, jr_d.n], func():
 		g.profile.jersey = (int(g.profile.jersey) + 1) % Game.JERSEYS.size()
 		g.save_state(); _rebuild_player_surfer(); _show_customize(), false, false, ch, cfsz)
 	b3.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -651,6 +658,28 @@ func _show_pause() -> void:
 	_button(vb, "Menu inicial (etapa / surfista)", func():
 		paused = false; started = false; replay.clear(); rec.clear(); best = {}; g.new_game(); V = _snap(); _show_start(), false, false, 46.0 if land else 54.0, 18 if land else 20)
 
+func _show_ranking() -> void:
+	var land := _is_landscape()
+	var vb := _panel("ranking")
+	_text(vb, "RANKING ARCADE · %s" % str(g.spot_cfg().name).to_upper(), 28 if land else 34, Color("#ffd35a"), true)
+	var lb := g.arcade_leaderboard()
+	if lb.is_empty():
+		_text(vb, "Ainda não há pontuações em %s.\nJoga no Modo Arcade: passa bóias slalom (+220), atravessa anéis (+350), salta rochas (+500) e acumula combos até ×6!" % g.spot_cfg().name, 17 if land else 20, Color("#cfe6e4"))
+	else:
+		var lines := []
+		for i in lb.size():
+			var row: Dictionary = lb[i]
+			lines.append("%d.º   %s   —   %d pts" % [i + 1, str(row.get("n", "Tu")), int(row.get("pts", 0))])
+		_text(vb, "\n".join(lines), 21 if land else 25, Color.WHITE)
+	var best_s := []
+	for sid in Game.SPOT_ORDER:
+		var bp := int(g.arc_best.get(sid, 0))
+		if bp > 0: best_s.append("%s: %d" % [Game.SPOTS[sid].name, bp])
+	if not best_s.is_empty():
+		_text(vb, "Recordes por praia · " + "  |  ".join(best_s), 14 if land else 16, Color("#ffd35a"))
+	_button(vb, "Jogar Arcade aqui", func(): g.set_game_mode("arcade"); g.save_state(); _close_menu(); started = true, true, false, 54.0 if land else 68.0, 21 if land else 24)
+	_button(vb, "Voltar", func(): _show_start(), false, false, 48.0 if land else 58.0, 18 if land else 21)
+
 func _show_help() -> void:
 	var land := _is_landscape()
 	var vb := _panel("help")
@@ -678,9 +707,13 @@ func _show_judges() -> void:
 	var vb := _panel("judges")
 	var hdr := ("%s · FREE SURF · ONDA %d" % [g.spot_cfg().name, g.heat_wave]).to_upper() if g.free_surf() else ("%s · %s · ONDA %d DE %d" % [g.spot_cfg().name, Game.ROUNDS[g.rnd], g.heat_wave, Game.HEAT_WAVES]).to_upper()
 	_text(vb, hdr, 18 if land else 21, Color("#7ff0dd"), true)
-	_text(vb, "%.2f" % g.last_score, 60 if land else 86, Color("#ffd35a"), true)
+	if g.arcade_mode():
+		_text(vb, "%d pts" % g.arc_pts, 54 if land else 76, Color("#ffd35a"), true)
+		_text(vb, "Nesta onda: +%d pts · Nota %.2f" % [g.arc_wave_pts, g.last_score], 17 if land else 20, Color("#cfe6e4"))
+	else:
+		_text(vb, "%.2f" % g.last_score, 60 if land else 86, Color("#ffd35a"), true)
 	if g.is_new_record: _text(vb, "NOVO RECORDE PESSOAL!", 18 if land else 22, Color("#7ff0dd"), true)
-	if not g.free_surf():
+	if not g.free_surf() and not g.arcade_mode():
 		var cards := ""
 		var lo := 0; var hi := 0
 		for i in g.last_judges.size():
@@ -697,6 +730,15 @@ func _show_judges() -> void:
 	for k in mans: parts.append(k + (" ×%d" % mans[k] if mans[k] > 1 else ""))
 	_text(vb, ("Manobras: " + ", ".join(parts)) if parts.size() > 0 else "Sem manobras: só uma descida limpa.", 18 if land else 22, Color("#cfe6e4"))
 	if g.pen_log.size() > 0: _text(vb, "Penalizações: " + ", ".join(g.pen_log), 18 if land else 22, Color("#ffb38a"))
+	if g.arcade_mode():
+		var lb := g.arcade_leaderboard()
+		if not lb.is_empty():
+			var ltxt := "TOP %s:  " % str(g.spot_cfg().name).to_upper()
+			var rstrs := []
+			for li in lb.size():
+				var row: Dictionary = lb[li]
+				rstrs.append("%d.º %s (%d)" % [li + 1, str(row.get("n", "Tu")), int(row.get("pts", 0))])
+			_text(vb, ltxt + " · ".join(rstrs), 15 if land else 18, Color("#ffe9a8"))
 	if not g.free_surf():
 		_standings(vb, land)
 		_button(vb, "Próxima onda" if g.heat_wave < Game.HEAT_WAVES else "Resultado da bateria", func(): _close_menu(); g.after_judges(); rec.clear(); best = {}, true, false, 58.0 if land else 88.0, 24 if land else 28)
@@ -991,7 +1033,7 @@ func _snap() -> Dictionary:
 	var obs := []
 	for o in g.ob:
 		obs.append({"id": o.id, "type": o.type, "x": o.x, "y": o.y, "t": o.t, "ph": o.ph, "warn": o.warn, "vx": o.vx, "ko": o.get("ko", -1.0),
-			"fall": o.get("fall", 0.0), "r": o.r})
+			"fall": o.get("fall", 0.0), "r": o.r, "hit": o.get("hit", false)})
 	var pds := []
 	for p in g.pods: pds.append({"id": p.id, "x": p.x, "y": p.y, "t": p.t})
 	var wake := 2 if (s.spd >= g.air_360_spd() or (g.chain >= 2 and g.chain_t > 0.0)) else (1 if s.spd >= g.air_spd() else 0)
@@ -1053,13 +1095,15 @@ func _render(dt: float) -> void:
 		pad = 0.0; push = 0.0; head = 0.10 if customizing else (sin(t * 1.10) * 0.34 - 0.15)
 	elif V.ph == "forma": pad = 1.0; head = PI * 0.5
 	elif V.ph == "drop":
-		push = clampf(V.ph_t / 0.35, 0.0, 1.0)
-		pad = 1.0 - clampf((V.ph_t - 0.35) / 0.5, 0.0, 1.0)
-		head = lerp_angle(PI * 0.5, ride_va, smoothstep(0.3, 1.2, V.ph_t))
+		# Quick athletic pop-up (0..0.44s) angled diagonally down the shoulder so feet plant cleanly before racing down the wall
+		var p_t := float(V.ph_t)
+		push = sin(PI * clampf(p_t / 0.46, 0.0, 1.0))
+		pad = 1.0 - smoothstep(0.04, 0.44, p_t)
+		head = lerp_angle(0.46, ride_va, smoothstep(0.06, 0.68, p_t))
 	elif float(s.get("pop_t", 0.0)) > 0.0:
-		var pu := 1.0 - clampf(float(s.get("pop_t", 0.0)) / 0.65, 0.0, 1.0)
-		push = sin(PI * clampf(pu / 0.72, 0.0, 1.0))
-		pad = 1.0 - smoothstep(0.20, 1.0, pu)
+		var pu := 1.0 - clampf(float(s.get("pop_t", 0.0)) / 0.72, 0.0, 1.0)
+		push = sin(PI * clampf(pu / 0.68, 0.0, 1.0))
+		pad = 1.0 - smoothstep(0.18, 0.92, pu)
 	var wiping: bool = s.wipe_t > 0.0
 	var popping: bool = float(s.get("pop_t", 0.0)) > 0.0
 	var kick := maxf(sin(PI * (1.0 - s.sk / 0.35)) if s.sk > 0.0 else 0.0, clampf((golpe_t - 0.92) / 0.48, 0.0, 1.0) * 0.92)
@@ -1100,15 +1144,15 @@ func _render(dt: float) -> void:
 	var ref_cam := Vector3.ZERO if fp_want else (cam.global_position if cam_pos != Vector3.ZERO else Vector3(X0 + 18.0, 6.0, 5.0))
 	if fp_want: ref_cam = Wave.point(X0)
 	var idle_demo := customizing or not started
-	var demo_carve := (sin(t * 0.9) * 0.08 if customizing else sin(t * 1.15) * 0.42) if idle_demo else 0.0
-	var demo_comp := (0.12 if customizing else (0.5 + 0.5 * sin(t * 2.30 - 0.6)) * 0.36) if idle_demo else 0.0
-	var demo_ang := (0.04 * sin(t * 0.8) if customizing else sin(t * 1.15) * 0.22) if idle_demo else 0.0
+	var demo_carve := (0.0 if customizing else sin(t * 1.15) * 0.42) if idle_demo else 0.0
+	var demo_comp := (0.0 if customizing else (0.5 + 0.5 * sin(t * 2.30 - 0.6)) * 0.36) if idle_demo else 0.0
+	var demo_ang := (0.05 if customizing else sin(t * 1.15) * 0.22) if idle_demo else 0.0
 	var demo_lift := 0.0
 	var pose_ang := demo_ang if idle_demo else float(s.ang)
-	var pose_lean := ((sin(t * 0.8) * 0.06) if customizing else (sin(t * 1.15 + 0.3) * 0.46)) if idle_demo else clampf(s.ang * 1.2 + s.accs / 7000.0, -1, 1)
-	surfer.pose(X0, 0.0, pose_ang, air * 2.2 + flt_lift + pump_hop + s_hop + demo_lift, spin, (0.24 + 0.14 * demo_comp) if idle_demo else (1.0 if V.tube else (0.25 if air > 0.0 else 0.34 + turn)), V.tube,
+	var pose_lean := (0.0 if customizing else (sin(t * 1.15 + 0.3) * 0.46)) if idle_demo else clampf(s.ang * 1.2 + s.accs / 7000.0, -1, 1)
+	surfer.pose(X0, 0.0, pose_ang, air * 2.2 + flt_lift + pump_hop + s_hop + demo_lift, spin, (0.08 if customizing else (0.24 + 0.14 * demo_comp)) if idle_demo else (1.0 if V.tube else (0.25 if air > 0.0 else 0.34 + turn)), V.tube,
 		pose_lean, t, pad, ref_cam, head, push, kick, s.alt,
-		{"comp": demo_comp if idle_demo else comp_s, "carve": demo_carve if idle_demo else carve_s, "stall": s.get("stall", 0.0), "pad_ph": pad_ph, "strk_k": strk_k, "pump_c": pump_c, "pump_pitch": pump_pitch, "claim": claim, "air_k": air, "grab_k": (1.0 if bool(s.get("grab", false)) else 0.0)})
+		{"comp": demo_comp if idle_demo else comp_s, "carve": demo_carve if idle_demo else carve_s, "stall": s.get("stall", 0.0), "pad_ph": pad_ph, "strk_k": strk_k, "pump_c": pump_c, "pump_pitch": pump_pitch, "claim": claim, "air_k": air, "grab_k": (1.0 if bool(s.get("grab", false)) else 0.0), "studio": customizing})
 	var fp_now := shot == "pov" and not customizing and not wiping
 	surfer.set_first_person(fp_now, pad < 0.20)
 	var Lp := Foam.lip_at(0.0)
@@ -1256,6 +1300,16 @@ func _hazards() -> void:
 					var at := os.wipe_pose("catapulta", k, t)
 					os.visible = k < 0.97
 					_splash_once(o.id, k, 0.78, Vector3(at.x, Wave.h(at.x, at.z) + 0.2, at.z), 60)
+			"boia":
+				var n := _node(o.id, Creatures.buoy_gate); seen[o.id] = true
+				Creatures.on_surface(n, X, Z, sin(t * 2.6 + o.ph) * 0.08, 0.25, cos(t * 2.0 + o.ph) * 0.14, sin(t * 2.3 + o.ph) * 0.14)
+			"rocha":
+				var n := _node(o.id, Creatures.reef_rock); seen[o.id] = true
+				Creatures.on_surface(n, X, Z, -0.05, o.ph, 0.0, 0.0)
+			"anel":
+				var n := _node(o.id, Creatures.bonus_ring); seen[o.id] = true
+				n.visible = not bool(o.get("hit", false))
+				Creatures.on_surface(n, X, Z, 0.12 + sin(t * 3.0 + o.ph) * 0.10, t * 2.2 + o.ph, 0.0, 0.0)
 	for k in others.keys():
 		if not oseen.has(k): _release_rival(others[k]); others.erase(k)
 	for p in V.pods:
@@ -1289,7 +1343,9 @@ func _hazards() -> void:
 # ---------------------------------------------------------------- the director's camera
 func _choose_shot(dt: float) -> String:
 	var s: Dictionary = V.s
-	if customizing or not started:
+	if customizing:
+		return "custom"
+	if not started:
 		return "lateral"
 	if not replay.is_empty():
 		if cam_mode == "pov" and s.wipe_t <= 0.0: return "pov"
@@ -1340,23 +1396,31 @@ func _camera(X0: float, dt: float, pad := 0.0, s := {}, push := 0.0, strk_k := 0
 			var rsd := n.cross(rf).normalized()
 			var spn := smoothstep(0.0, 1.0, 1.0 - air_t / maxf(float(s.get("airD", 0.8)), 0.01)) * TAU
 			rf = (rf * cos(spn) + rsd * sin(spn)).normalized()
-		var p_up := (surfer.up * lerpf(0.34, 0.72, pad) + Vector3.UP * lerpf(0.66, 0.28, pad)).normalized()
+		var p_up := (surfer.up * lerpf(0.60, 0.82, pad) + Vector3.UP * lerpf(0.40, 0.18, pad)).normalized()
 		var look_f := rf.lerp(surfer.fwd, pad).normalized()
-		var cr_k := 1.0 if bool(V.get("tube", false)) else 0.35
-		var h_stand := (1.02 - 0.14 * cr_k) * Surfer.G
-		var h_pad := (0.66 + 0.28 * push) * Surfer.G
+		var cr_k := 1.0 if bool(V.get("tube", false)) else (0.72 if V.ph == "drop" else 0.35)
+		var h_stand := (1.16 - 0.18 * cr_k) * Surfer.G
+		var h_pad := (0.68 + 0.38 * push) * Surfer.G
 		var h_eye := lerpf(h_stand, h_pad, pad)
-		var f_off := lerpf(0.06, 0.30 + 0.08 * push, pad) * Surfer.G
+		# Mount GoPro lens cleanly forward of chin/eyes so neck/shoulders never slice the lens frame
+		var f_off := lerpf(0.24, 0.36 + 0.10 * push, pad) * Surfer.G
 		var p_want := surfer.base + p_up * h_eye + look_f * f_off
 		if pad > 0.05 and push < 0.5:
 			var bob_amp := (0.45 + 0.55 * strk_k) * pad * (1.0 - push)
 			p_want += p_up * sin(pad_ph * TAU * 2.0) * 0.022 * bob_amp + look_f * cos(pad_ph * TAU * 2.0) * 0.020 * bob_amp + p_up.cross(look_f) * sin(pad_ph * TAU) * 0.026 * bob_amp
+		# Feel the ocean swell lift & pitch as the wave forms under you, then look steeply down the drop wall!
+		var pitch_dn := lerpf(0.18, 0.24 - 0.08 * push, pad) + (0.26 if V.ph == "drop" else (0.08 if air_t > 0.0 else 0.0))
+		if V.ph == "forma":
+			var swell_p := clampf((float(V.get("hk", 0.3)) - 0.3) / 0.7, 0.0, 1.0)
+			pitch_dn = lerpf(-0.04, 0.24, swell_p)
+		elif float(s.get("vx", 0.0)) < -25.0 and V.ph == "ride":
+			# Bottom turn sweep: look back UP toward the throwing lip
+			pitch_dn = maxf(-0.08, pitch_dn - clampf(absf(float(s.get("vx", 0.0))) / 260.0, 0.0, 0.26))
 		# Physical hydro-turbulence camera rumble as the roaring whitewater closes in behind you
 		var gp := float(V.get("gap", 240.0))
 		if V.ph == "ride" and gp < 68.0:
 			var shk := pow(clampf((68.0 - gp) / 48.0, 0.0, 1.0), 1.5) * 0.055
 			p_want += p_up * sin(t * 49.0) * shk + p_up.cross(look_f) * cos(t * 63.0) * shk * 0.8
-		var pitch_dn := lerpf(0.24, 0.34 - 0.08 * push, pad) + (0.08 if air_t > 0.0 else 0.0)
 		var want_dir := (look_f - p_up * pitch_dn).normalized()
 		if prev_shot != "pov" or pov_dir == Vector3.ZERO:
 			pov_dir = want_dir; pov_up_s = p_up
@@ -1364,7 +1428,7 @@ func _camera(X0: float, dt: float, pad := 0.0, s := {}, push := 0.0, strk_k := 0
 			pov_dir = pov_dir.lerp(want_dir, minf(1.0, dt * 14.0)).normalized()
 			pov_up_s = pov_up_s.lerp(p_up, minf(1.0, dt * 10.0)).normalized()
 		cam_pos = p_want; cam_look = p_want + pov_dir * 12.0
-		cam.fov = lerpf(cam.fov, 78.0, minf(1.0, dt * 12.0) if prev_shot == "pov" else 1.0)
+		cam.fov = lerpf(cam.fov, 86.0, minf(1.0, dt * 12.0) if prev_shot == "pov" else 1.0)
 		cam.look_at_from_position(cam_pos, cam_look, pov_up_s)
 		return
 	var fov_want := 74.0 if shot == "housing" else (30.0 if shot == "tele" else (52.0 if (not started and not customizing) else (48.0 if shot == "golpe" else (52.0 if shot == "wipe" else 60.0))))
