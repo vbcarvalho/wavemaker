@@ -441,8 +441,19 @@ func _show_start() -> void:
 	if font_bold: tl.add_theme_font_override("font", font_bold)
 	tag_pill.add_child(tl); vb.add_child(tag_pill)
 
-	# Punchy masthead title with ocean drop-shadow + accent bar
-	var ttl_l := _text(vb, "WAVEMAKER", 48 if land else 56, Color("#ffd35a"), true)
+	# Punchy masthead title with retro wave surfer emblem + ocean drop-shadow + accent bar
+	var ttl_row := HBoxContainer.new(); ttl_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	ttl_row.add_theme_constant_override("separation", 12 if land else 14); vb.add_child(ttl_row)
+	var logo_tex := ResourceLoader.load("res://assets/icon_retro.png") as Texture2D
+	if logo_tex:
+		var logo_tr := TextureRect.new(); logo_tr.texture = logo_tex
+		logo_tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; logo_tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		var lsz := 54.0 if land else 64.0
+		logo_tr.custom_minimum_size = Vector2(lsz, lsz)
+		logo_tr.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		ttl_row.add_child(logo_tr)
+	var ttl_l := _text(ttl_row, "WAVEMAKER", 46 if land else 54, Color("#ffd35a"), true)
+	ttl_l.autowrap_mode = TextServer.AUTOWRAP_OFF
 	ttl_l.add_theme_color_override("font_shadow_color", Color(0.0, 0.08, 0.14, 0.95))
 	ttl_l.add_theme_constant_override("shadow_offset_x", 0); ttl_l.add_theme_constant_override("shadow_offset_y", 4)
 	ttl_l.add_theme_color_override("font_outline_color", Color(0.02, 0.22, 0.28, 0.95))
@@ -504,6 +515,8 @@ func _show_start() -> void:
 	b_snd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var b_rnk := _button(hb_row, "★ Top Arcade", func(): _show_ranking(), false, false, 36.0 if land else 42.0, 14 if land else 15)
 	b_rnk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var b_glo := _button(hb_row, "Dicionário", func(): _show_glossary(0, "start"), false, false, 36.0 if land else 42.0, 14 if land else 15)
+	b_glo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var b_tut := _button(hb_row, "? Regras", func(): _show_help(), false, false, 36.0 if land else 42.0, 14 if land else 15)
 	b_tut.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
@@ -647,12 +660,15 @@ func _show_pause() -> void:
 		var br := _button(grid, "Nova onda %s" % g.spot_cfg().name, func():
 			paused = false; _close_menu(); g.new_game(); rec.clear(); best = {}; V = _snap(), false, false, 44.0, 16)
 		br.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var bg := _button(vb, "Dicionário de Surf", func(): _show_glossary(0, "pause"), false, false, 42.0, 16)
+		bg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	else:
 		_button(vb, clbl, func(): _toggle_cam_mode(); _show_pause(), false, false, 46.0, 18)
 		_button(vb, tlbl, func(): _toggle_tod(); _show_pause(), false, false, 46.0, 18)
 		_button(vb, mlbl, func(): _toggle_music(); _show_pause(), false, false, 46.0, 18)
 		_button(vb, slbl, func(): sound.toggle_mute(); _show_pause(), false, false, 46.0, 18)
 		_button(vb, vlbl, func(): _toggle_haptic(); _show_pause(), false, false, 46.0, 18)
+		_button(vb, "Dicionário de Surf", func(): _show_glossary(0, "pause"), false, false, 46.0, 18)
 		_button(vb, "Nova onda %s" % g.spot_cfg().name, func():
 			paused = false; _close_menu(); g.new_game(); rec.clear(); best = {}; V = _snap(), false, false, 46.0, 18)
 	_button(vb, "Menu inicial (etapa / surfista)", func():
@@ -680,6 +696,83 @@ func _show_ranking() -> void:
 	_button(vb, "Jogar Arcade aqui", func(): g.set_game_mode("arcade"); g.save_state(); _close_menu(); started = true, true, false, 54.0 if land else 68.0, 21 if land else 24)
 	_button(vb, "Voltar", func(): _show_start(), false, false, 48.0 if land else 58.0, 18 if land else 21)
 
+const GLOSSARY := [
+	{"t": "Onda & Mar", "items": [
+		["Pico (Peak / Spot)", "Sítio onde a onda ganha altura e começa a partir, ou o nome da praia onde surfas."],
+		["Parede (Face)", "Parte inclinada e lisa à frente da crista por onde deslizas e fazes manobras."],
+		["Crista & Lábio (Lip)", "Crista é o topo da onda; lábio é a borda de água que dobra e cai para a frente."],
+		["Espuma (Whitewater)", "Água branca atrás onde a onda já partiu. Se te apanhar em cheio, perdes a onda."],
+		["Canal (Channel)", "Zona funda e calma ao lado da onda para onde sais no fim ou personalizas o surfista."],
+		["Pocket", "Faixa mais íngreme e potente junto à espuma — surfar no pocket acelera e sobe a nota."],
+		["Tubo & Spit", "Tubo é o túnel de água sob o lábio; spit é o jato de nevoeiro que sai pela boca do tubo."],
+		["Direita vs. Esquerda", "Da perspetiva do surfista a olhar para a praia: avança para a direita (Nazaré, Coxos) ou esquerda (Pipeline, Teahupo'o)."],
+		["Point-Break & Slab", "Point-Break corre longo junto a rochas (Coxos, J-Bay); Slab explode em recife raso (Teahupo'o)."],
+	]},
+	{"t": "Manobras", "items": [
+		["Remada & Take-off", "Remar deitado no tempo certo até ficares de pé na prancha para descer a parede."],
+		["Drop & Drop Gigante", "Descida a pique desde a crista até à base; na Nazaré/Mavericks com velocidade dá bónus extra."],
+		["Pump (Bombear)", "Sobe/desce rápido na parede para gerar velocidade contínua sem perder ritmo."],
+		["Bottom Turn", "Curva forte feita cá em baixo na base para lançar a prancha lá para cima rumo à crista."],
+		["Carve & Cutback", "Carve é curva larga na parede; Cutback é volta em S para regressar ao pocket perto da espuma."],
+		["Batida (Snap)", "Subir à crista e rodar a prancha bruscamente no topo atirando um leque de água."],
+		["Floater", "Passar a planar por cima da crista ou espuma e cair de volta na parede limpa."],
+		["Aéreo & 360", "Saltar acima da crista (Aéreo) ou dar uma volta completa no ar (360) e aterrar na parede."],
+		["Rail Grab", "Segurar AGARRA / [E] no ar para agarrar a borda da prancha com a mão e pontuar extra."],
+		["Pigdog & Layback", "Pigdog: agachado dentro do tubo a agarrar a borda; Layback: inclinado para trás no carve."],
+		["Stall, Kick-out & Claim", "Stall abranda p/ entrar no tubo; Kick-out sai por cima da crista; Claim festeja no fim da onda."],
+	]},
+	{"t": "Pranchas & Quiver", "items": [
+		["Quiver", "O conjunto de pranchas de um surfista para diferentes tipos de ondas."],
+		["Shortboard (3 quilhas)", "Prancha curta e ágil para curvas verticais, batidas rápidas e aéreos."],
+		["Twin-Fin Fish (2 quilhas)", "Mais larga e solta, acelera com facilidade em carves fluídos."],
+		["Longboard (Single-fin)", "Comprida e muito estável com uma só quilha central — ótimo controlo no tubo."],
+		["Gun Big-Wave", "Longa e estreita de ponta afiada para ondas gigantes como Nazaré e Mavericks."],
+		["Rail, Nose & Tail", "Rail = borda lateral; Nose = ponta da frente; Tail = cauda traseira."],
+		["Quilhas (Fins)", "Barbatanas debaixo da cauda que dão aderência e direção nas curvas."],
+		["Leash & Cera (Wax)", "Leash prende a prancha ao tornozelo; cera dá tração aos pés no deck."],
+		["Lycra & Fatos 3/2 / 4/3", "Lycra protege do sol; Fato Neoprene 3/2 (água amena) ou 4/3 (água fria como a Nazaré)."],
+	]},
+	{"t": "Jogo & Câmaras", "items": [
+		["Bateria (Heat)", "Ronda de 3 ondas contra rivais avaliada por 5 juízes."],
+		["Modo Arcade", "Pontuação combo até ×6, ranking Top 5 por praia, bóias slalom, rochas rasas e anéis bónus."],
+		["Free Surf", "Sessão livre sem juízes, sem rivais e sem limite de tempo."],
+		["POV / Water Housing / Tele", "POV = 1.ª pessoa; Housing = caixa estanque dentro de água; Tele = telefoto da praia."],
+		["Flow & Snaking", "Flow liga manobras sem hesitar; Snaking (roubar onda a locais) dá penalização!"],
+		["Golden Hour", "Luz dourada e quente do pôr do sol sobre a parede e o horizonte."],
+	]},
+]
+
+func _show_glossary(cat_idx := 0, ret_to := "start") -> void:
+	var land := _is_landscape()
+	var vb := _panel("glossary")
+	_text(vb, "DICIONÁRIO DE SURF", 28 if land else 34, Color("#ffd35a"), true)
+	var tabs := HBoxContainer.new(); tabs.add_theme_constant_override("separation", 6); vb.add_child(tabs)
+	for ci in GLOSSARY.size():
+		var c_d: Dictionary = GLOSSARY[ci]
+		var act := ci == cat_idx
+		var tb := _button(tabs, str(c_d.t), func(): _show_glossary(ci, ret_to), act, act, 36.0 if land else 44.0, 13 if land else 15)
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sc := ScrollContainer.new()
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.custom_minimum_size = Vector2(0, 260.0 if land else 430.0)
+	vb.add_child(sc)
+	var list_vb := VBoxContainer.new()
+	list_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list_vb.add_theme_constant_override("separation", 6)
+	sc.add_child(list_vb)
+	var items: Array = GLOSSARY[posmod(cat_idx, GLOSSARY.size())].items
+	for pair in items:
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", _btn_box(Color(1, 1, 1, 0.06), Color(0.5, 0.94, 0.87, 0.22), 8))
+		var cv := VBoxContainer.new(); cv.add_theme_constant_override("separation", 2); card.add_child(cv)
+		_text(cv, str(pair[0]), 16 if land else 18, Color("#ffd35a"), true)
+		_text(cv, str(pair[1]), 14 if land else 16, Color("#d9eeec"))
+		list_vb.add_child(card)
+	_button(vb, "Voltar", func():
+		if ret_to == "pause": _show_pause()
+		elif ret_to == "help": _show_help()
+		else: _show_start(), false, false, 44.0 if land else 56.0, 18 if land else 21)
+
 func _show_help() -> void:
 	var land := _is_landscape()
 	var vb := _panel("help")
@@ -696,11 +789,14 @@ func _show_help() -> void:
 		var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 10); vb.add_child(row)
 		var bs := _button(row, slbl, func(): sound.toggle_mute(); _show_help(), false, false, 48.0, 18)
 		bs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var bg := _button(row, "Dicionário", func(): _show_glossary(0, "help"), false, false, 48.0, 18)
+		bg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var bv := _button(row, "Voltar", func(): _show_start(), false, false, 48.0, 19)
 		bv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	else:
-		_button(vb, slbl, func(): sound.toggle_mute(); _show_help(), false, false, 58.0, 21)
-		_button(vb, "Voltar", func(): _show_start(), false, false, 58.0, 22)
+		_button(vb, slbl, func(): sound.toggle_mute(); _show_help(), false, false, 54.0, 20)
+		_button(vb, "Dicionário de Surf", func(): _show_glossary(0, "help"), false, false, 54.0, 20)
+		_button(vb, "Voltar", func(): _show_start(), false, false, 54.0, 21)
 
 func _show_judges() -> void:
 	var land := _is_landscape()
@@ -1150,11 +1246,11 @@ func _render(dt: float) -> void:
 	var demo_lift := 0.0
 	var pose_ang := demo_ang if idle_demo else float(s.ang)
 	var pose_lean := (0.0 if customizing else (sin(t * 1.15 + 0.3) * 0.46)) if idle_demo else clampf(s.ang * 1.2 + s.accs / 7000.0, -1, 1)
+	var fp_now := shot == "pov" and not customizing and not wiping
+	surfer.set_first_person(fp_now, pad < 0.20)
 	surfer.pose(X0, 0.0, pose_ang, air * 2.2 + flt_lift + pump_hop + s_hop + demo_lift, spin, (0.08 if customizing else (0.24 + 0.14 * demo_comp)) if idle_demo else (1.0 if V.tube else (0.25 if air > 0.0 else 0.34 + turn)), V.tube,
 		pose_lean, t, pad, ref_cam, head, push, kick, s.alt,
 		{"comp": demo_comp if idle_demo else comp_s, "carve": demo_carve if idle_demo else carve_s, "stall": s.get("stall", 0.0), "pad_ph": pad_ph, "strk_k": strk_k, "pump_c": pump_c, "pump_pitch": pump_pitch, "claim": claim, "air_k": air, "grab_k": (1.0 if bool(s.get("grab", false)) else 0.0), "studio": customizing})
-	var fp_now := shot == "pov" and not customizing and not wiping
-	surfer.set_first_person(fp_now, pad < 0.20)
 	var Lp := Foam.lip_at(0.0)
 	var b_sh := clampf(float(Lp.w) * (1.0 - 0.65 * X0 / maxf(float(Lp.Lr), 0.5)) * (1.0 - float(Lp.b)), 0.0, 1.0) if (X0 >= 0.0 and X0 < float(Lp.Lr) * 1.15 and air <= 0.0) else 0.0
 	if bool(V.get("tube", false)): b_sh = maxf(b_sh, 0.82)

@@ -431,8 +431,8 @@ func say(m: String, sub := "", dur := 2.6, c := Color.WHITE) -> void:
 func start_forming() -> void:
 	hk = 0.3; lipk = 0.0; brkk = 0.0; ph = "forma"; ph_t = 0.0; catch_v = 0.0; stroke = 0.0; pad_target = 0.0
 	var big_w := Game.base_face > 300.0
-	# Line up high near the crest/peak so every take-off drops down the full wave face
-	s.x = C + (14.0 if big_w else 24.0); s.tx = s.x; s.vx = 0.0; s.spd = 148.0; s.air = 0.0; s.wipe_t = 0.0; s.pop_t = 0.0
+	# Line up high right near the top crest (~85% wave height) so every take-off drops down from the peak
+	s.x = C + (8.0 if big_w else 14.0); s.tx = s.x; s.vx = 0.0; s.spd = 148.0; s.air = 0.0; s.wipe_t = 0.0; s.pop_t = 0.0
 	s.stall = 0.0; s.pocket_t = 0.0; s.brake = false; s.drive = false; s.floater = false; s.saida_k = ""; s.grab = false; s.grab_t = 0.0; gap = 240.0
 	vdir = 0; turn_min_x = s.x; turn_max_x = s.x; turn_spd = s.spd; last_ext_x = s.x; crest_t = 0.0; floater_armed = false
 	drop_armed = big_w
@@ -1122,7 +1122,7 @@ func _forma(dt: float) -> void:
 	hk = minf(1.0, hk + dt * 0.12); lipk = maxf(0.0, (hk - 0.75) * 1.2); brkk = 0.0
 	catch_v = maxf(0.0, catch_v - dt * 0.22); stroke = maxf(0.0, stroke - dt)
 	var big_w := Game.base_face > 300.0
-	s.x = C + ((32.0 - 12.0 * hk) if big_w else (80.0 - 18.0 * hk)); s.tx = s.x; s.vx = 0.0; gap = 240.0
+	s.x = C + ((10.0 - 4.0 * hk) if big_w else (18.0 - 6.0 * hk)); s.tx = s.x; s.vx = 0.0; gap = 240.0
 	if hk >= 1.0 and ph_t > 2.0:
 		announce("A onda passou por baixo de ti", "começa a remar quando ela levanta (zona verde)", 3.0, Color("#ffd1c4"))
 		hk = 0.3; lipk = 0.0; ph_t = 0.0; catch_v = 0.0

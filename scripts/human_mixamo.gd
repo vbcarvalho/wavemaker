@@ -615,12 +615,16 @@ func set_barrel_shade(sh: float, glow_c := Color(0.22, 0.88, 0.80)) -> void:
 		tm.albedo_color = tc * tint
 
 func set_first_person(fp_mode: int) -> void:
-	if first_person == fp_mode: return
 	first_person = fp_mode
 	visible = fp_mode != 2
 	var show_hd := fp_mode == 0
 	for hm in head_meshes:
 		if hm != null: hm.visible = show_hd
+	if sk:
+		var hs := 0.001 if fp_mode == 1 else 1.0
+		var ns := 0.25 if fp_mode == 1 else 1.0
+		if B.has("mixamorig_Head"): sk.set_bone_pose_scale(B["mixamorig_Head"], Vector3.ONE * hs)
+		if B.has("mixamorig_Neck"): sk.set_bone_pose_scale(B["mixamorig_Neck"], Vector3.ONE * ns)
 
 ## Applies a subtle skeleton-space delta rotation on top of Mixamo's evaluated clip.
 func _rot_bone(bn: String, skel_axis: Vector3, angle: float) -> void:
@@ -796,9 +800,10 @@ func apply_pose(base: Vector3, f: Vector3, nb: Vector3, upv: Vector3, ch: Vector
 			sk.force_update_all_bone_transforms()
 			_align_hand(sn, sg, u_hand, u_palm)
 
-		if first_person == 1:
-			if B.has("mixamorig_Head"): sk.set_bone_pose_scale(B["mixamorig_Head"], Vector3.ONE * 0.001)
-			if B.has("mixamorig_Neck"): sk.set_bone_pose_scale(B["mixamorig_Neck"], Vector3.ONE * 0.25)
+		var hs_p := 0.001 if first_person == 1 else 1.0
+		var ns_p := 0.25 if first_person == 1 else 1.0
+		if B.has("mixamorig_Head"): sk.set_bone_pose_scale(B["mixamorig_Head"], Vector3.ONE * hs_p)
+		if B.has("mixamorig_Neck"): sk.set_bone_pose_scale(B["mixamorig_Neck"], Vector3.ONE * ns_p)
 		sk.force_update_all_bone_transforms()
 		var pop_lift := nb * (lerpf(0.145, 0.16, push) * G) - f * (lerpf(0.94, 0.24, push) * G)
 		transform = Transform3D(scaled_b, base + pop_lift)
@@ -902,9 +907,10 @@ func apply_pose(base: Vector3, f: Vector3, nb: Vector3, upv: Vector3, ch: Vector
 				sk.force_update_all_bone_transforms()
 				_aim_bone("mixamorig_%sForeArm" % front_side, "mixamorig_%sHand" % front_side, Vector3(fl * 0.94, 0.12, 0.30), 0.96 * kkr)
 
-		if first_person == 1:
-			if B.has("mixamorig_Head"): sk.set_bone_pose_scale(B["mixamorig_Head"], Vector3.ONE * 0.001)
-			if B.has("mixamorig_Neck"): sk.set_bone_pose_scale(B["mixamorig_Neck"], Vector3.ONE * 0.25)
+		var hs_r := 0.001 if first_person == 1 else 1.0
+		var ns_r := 0.25 if first_person == 1 else 1.0
+		if B.has("mixamorig_Head"): sk.set_bone_pose_scale(B["mixamorig_Head"], Vector3.ONE * hs_r)
+		if B.has("mixamorig_Neck"): sk.set_bone_pose_scale(B["mixamorig_Neck"], Vector3.ONE * ns_r)
 		sk.force_update_all_bone_transforms()
 
 		# Exact per-frame dual-foot sole leveling + grounding directly onto 0.068*G surfboard wax
@@ -955,8 +961,10 @@ func apply_pose(base: Vector3, f: Vector3, nb: Vector3, upv: Vector3, ch: Vector
 		_rot_bone("mixamorig_RightLeg", Vector3.RIGHT, 0.75 - cos(tt * 15.5) * 0.55)
 		_rot_bone("mixamorig_Spine1", Vector3.UP, sin(tt * 9.5) * 0.45)
 		_rot_bone("mixamorig_Spine2", Vector3.RIGHT, cos(tt * 8.5) * 0.35)
-		if first_person == 1 and B.has("mixamorig_Head"):
-			sk.set_bone_pose_scale(B["mixamorig_Head"], Vector3.ONE * 0.001)
+		var hs_w := 0.001 if first_person == 1 else 1.0
+		var ns_w := 0.25 if first_person == 1 else 1.0
+		if B.has("mixamorig_Head"): sk.set_bone_pose_scale(B["mixamorig_Head"], Vector3.ONE * hs_w)
+		if B.has("mixamorig_Neck"): sk.set_bone_pose_scale(B["mixamorig_Neck"], Vector3.ONE * ns_w)
 		sk.force_update_all_bone_transforms()
 		transform = Transform3D(scaled_b, base + nb * (0.068 * G))
 		var wa_i: int = B.get("mixamorig_RightFoot", -1)
