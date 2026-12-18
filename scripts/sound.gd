@@ -8,6 +8,7 @@ const PENT := [1.0, 1.12246, 1.25992, 1.49831, 1.68179, 2.0]
 
 var sfx := {}
 var ocean_p: AudioStreamPlayer
+var ocean_big_p: AudioStreamPlayer
 var foam_p: AudioStreamPlayer
 var carve_p: AudioStreamPlayer
 var music_menu_p: AudioStreamPlayer
@@ -27,6 +28,7 @@ func _ready() -> void:
 	_setup_bus()
 	_load_streams()
 	ocean_p = _mk_loop(sfx.get("ocean"), "Ocean", -11.0)
+	ocean_big_p = _mk_loop(sfx.get("ocean_big"), "Ocean", -45.0)
 	foam_p = _mk_loop(sfx.get("foam"), "Ocean", -21.0)
 	carve_p = _mk_loop(sfx.get("carve_loop"), "Ocean", -42.0)
 	music_menu_p = _mk_loop(sfx.get("music_menu"), "Master", -40.0)
@@ -83,6 +85,7 @@ func _load_ogg(fname: String, looped := false) -> AudioStream:
 
 func _load_streams() -> void:
 	sfx.ocean = _load_ogg("ocean_loop.ogg", true)
+	sfx.ocean_big = _load_ogg("ocean_big.ogg", true)
 	sfx.foam = _load_ogg("foam_loop.ogg", true)
 	sfx.carve_loop = _load_ogg("carve_loop.ogg", true)
 	sfx.music_menu = _load_ogg("music_menu.ogg", true)
@@ -171,7 +174,7 @@ func on_event(e: Dictionary) -> void:
 
 func update_mix(dt: float, V: Dictionary, active: bool, in_menu: bool, silent_test := false) -> void:
 	if silent_test or muted:
-		for p: AudioStreamPlayer in [ocean_p, foam_p, carve_p, music_menu_p, music_ride_p]:
+		for p: AudioStreamPlayer in [ocean_p, ocean_big_p, foam_p, carve_p, music_menu_p, music_ride_p]:
 			if p and p.playing: p.stop()
 		return
 	var s: Dictionary = V.get("s", {})
@@ -184,7 +187,7 @@ func update_mix(dt: float, V: Dictionary, active: bool, in_menu: bool, silent_te
 	if music_on:
 		if menu_state:
 			if music_menu_p.stream and not music_menu_p.playing: music_menu_p.play()
-			music_menu_p.volume_db = lerpf(music_menu_p.volume_db, -11.5, minf(1.0, dt * 3.5))
+			music_menu_p.volume_db = lerpf(music_menu_p.volume_db, -8.0, minf(1.0, dt * 3.5))
 			if music_ride_p.playing:
 				music_ride_p.volume_db = lerpf(music_ride_p.volume_db, -45.0, minf(1.0, dt * 4.5))
 				if music_ride_p.volume_db < -42.0: music_ride_p.stop()
@@ -201,6 +204,7 @@ func update_mix(dt: float, V: Dictionary, active: bool, in_menu: bool, silent_te
 
 	# Keep real ocean swell alive even on start menu for immediate coastal atmosphere
 	if not ocean_p.playing and ocean_p.stream: ocean_p.play()
+	if not ocean_big_p.playing and ocean_big_p.stream: ocean_big_p.play()
 	if not foam_p.playing and foam_p.stream: foam_p.play()
 	if active and not carve_p.playing and carve_p.stream: carve_p.play()
 	elif not active and carve_p.playing: carve_p.stop()
@@ -230,12 +234,17 @@ func update_mix(dt: float, V: Dictionary, active: bool, in_menu: bool, silent_te
 	if lpf:
 		lpf.cutoff_hz = cutoff; lpf.resonance = reson
 
-	# Ambient ocean & chasing-foam proximity (deeper weight at Nazaré & Teahupo'o)
-	var big := Wave.HW > 12.0
+	# Ambient ocean & chasing-foam proximity (custom mastered big-wave roar on Nazaré / Mavericks)
+	var big := Wave.HW > 11.0
 	var slab := Wave.HW > 7.1 and not big
-	var menu_duck := -8.5 if menu_state else 0.0
-	ocean_p.volume_db = lerpf(ocean_p.volume_db, (-8.5 if big else (-9.5 if slab else -10.8)) + 2.4 * float(V.get("hk", 0.5)) + menu_duck, minf(1.0, dt * 5.0))
-	ocean_p.pitch_scale = lerpf(ocean_p.pitch_scale, 0.78 if big else (0.90 if slab else 1.0), minf(1.0, dt * 4.0))
+	var hk_v := float(V.get("hk", 0.5))
+	var menu_duck := -10.5 if menu_state else 0.0
+	var want_ocean_db := (-17.5 if big else (-11.0 if slab else -10.8)) + 2.2 * hk_v + menu_duck
+	ocean_p.volume_db = lerpf(ocean_p.volume_db, want_ocean_db, minf(1.0, dt * 5.0))
+	ocean_p.pitch_scale = lerpf(ocean_p.pitch_scale, 0.86 if big else (0.92 if slab else 1.0), minf(1.0, dt * 4.0))
+	var want_big_db := (-6.2 + 2.8 * hk_v + menu_duck) if big else ((-14.5 + 2.4 * hk_v + menu_duck) if slab else -45.0)
+	ocean_big_p.volume_db = lerpf(ocean_big_p.volume_db, want_big_db, minf(1.0, dt * 5.0))
+	ocean_big_p.pitch_scale = lerpf(ocean_big_p.pitch_scale, 0.94 if big else 1.0, minf(1.0, dt * 4.0))
 	var prox := clampf(1.0 - (gap - 22.0) / 210.0, 0.0, 1.0)
 	var want_foam_db := ((-17.5 if big else (-18.5 if slab else -20.0)) + 15.0 * float(V.get("brkk", 0.0)) * (0.35 + 0.65 * prox * prox) + (3.2 if in_tube else 0.0)) + menu_duck
 	if ph == "forma" or menu_state: want_foam_db = -21.0 + 5.0 * float(V.get("hk", 0.4)) + menu_duck
