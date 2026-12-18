@@ -851,7 +851,7 @@ func _unhandled_input(e: InputEvent) -> void:
 				touch = {"p": e.position, "u": ax.u, "bd": ax.bd, "ppu": ax.ppu, "sx": g.s.x, "t0": Time.get_ticks_msec(), "mv": 0.0, "last": e.position, "vel": Vector2.ZERO, "braking": false}
 		else:
 			if e.index == air_idx:
-				if not air_fired: _trigger_air(false)
+				if not air_fired and g.s.air <= 0.0: _trigger_air(false)
 				air_idx = -1; air_fired = false
 				return
 			if touch_down and e.index == steer_idx:
@@ -895,6 +895,8 @@ func _keys() -> void:
 		g.s.brake = true
 	if Input.is_key_pressed(KEY_RIGHT) or Input.is_key_pressed(KEY_D):
 		g.s.drive = true
+	if g.s.air > 0.0 and (Input.is_key_pressed(KEY_E) or Input.is_key_pressed(KEY_R) or Input.is_key_pressed(KEY_SPACE) or Input.is_key_pressed(KEY_SHIFT) or air_idx >= 0):
+		g.s.grab = true
 
 # ---------------------------------------------------------------- frame
 func _process(dt_in: float) -> void:
@@ -959,14 +961,23 @@ func _events() -> void:
 			"mission": _haptic_seq([[0.0, 18], [0.10, 26]])
 			"takeoff": _haptic(22)
 			"tube_in": _haptic(20)
-			"tube_out": _haptic(28)
-			"snap": _haptic(16); foam.burst(surfer.base + Vector3(0, 0.6, 0), 40)
+			"tube_out":
+				_haptic(28)
+				var Lp := Foam.lip_at(0.0)
+				foam.spit_burst(float(Lp.Lr), float(Lp.H), Wave.zf + 0.35 * Wave.dir, 50)
+			"snap":
+				_haptic(16); foam.burst(surfer.base + Vector3(0, 0.6, 0), 40)
+				var sw_s := -1.0 if float(g.s.vx) > 0.0 else 1.0
+				foam.fan_spray(surfer.base - surfer.fwd * 0.72 * Surfer.G, surfer.up, surfer.fwd, surfer.side * sw_s, 1.0, 22)
 			"land": _haptic(26); foam.burst(surfer.base + Vector3(0, 0.15, 0), 26)
 			"remount":
 				foam.burst(surfer.base + Vector3(0, 0.18, 0), 18)
 				sound.play("paddle", -6.0, 1.15)
 			"man":
 				if e.k == "pouco": _haptic(10)
+				elif str(e.k) in ["bottom", "cutback", "batida", "floater"]:
+					var sw_m := -1.0 if float(g.s.vx) > 0.0 else 1.0
+					foam.fan_spray(surfer.base - surfer.fwd * 0.72 * Surfer.G, surfer.up, surfer.fwd, surfer.side * sw_m, 0.92, 18)
 				if e.v > best.get("v", 0.0) and e.k != "pouco": best = {"t": g.t, "v": e.v, "k": e.k}
 	g.events.clear()
 
@@ -988,7 +999,7 @@ func _snap() -> Dictionary:
 		"stroke": g.stroke, "catch_v": g.catch_v, "pad_target": g.pad_target,
 		"s": {"x": s.x, "ang": s.ang, "air": s.air, "airD": s.airD, "air360": s.air360, "accs": s.accs, "vx": s.vx, "spd": s.spd, "wipe_t": s.wipe_t,
 			"wipe_d": s.wipe_d, "wipe_k": s.wipe_k, "pop_t": s.get("pop_t", 0.0), "esc": s.esc, "sk": s.sk, "alt": s.alt, "inv": s.inv,
-			"stall": s.get("stall", 0.0), "floater": s.get("floater", false), "saida_k": s.get("saida_k", ""), "wake": wake}, "ob": obs, "pods": pds}
+			"stall": s.get("stall", 0.0), "floater": s.get("floater", false), "grab": s.get("grab", false), "saida_k": s.get("saida_k", ""), "wake": wake}, "ob": obs, "pods": pds}
 
 func _record() -> void:
 	rec.append(V)
@@ -1016,17 +1027,21 @@ func _render(dt: float) -> void:
 	var showcase := not started and not customizing
 	if showcase:
 		Wave.hk = 0.96; Wave.lipk = 0.64; Wave.brkk = 0.38; Wave.zf = -0.6 * Wave.dir
+	elif customizing:
+		Wave.hk = 0.40; Wave.lipk = 0.0; Wave.brkk = 0.0; Wave.zf = -12.0 * Wave.dir
 	else:
 		Wave.hk = V.hk; Wave.lipk = V.lipk; Wave.brkk = V.brkk; Wave.zf = -V.gap * 0.02 * Wave.dir
 	var s: Dictionary = V.s
-	if showcase: scroll += 5.2 * dt * Wave.dir
+	var prev_scroll := scroll
+	if showcase or customizing: scroll += (5.2 if showcase else 1.2) * dt * Wave.dir
 	elif V.ph != "forma": scroll += s.spd * dt * Game.ZF * Wave.dir
 	else: scroll += 2.0 * dt * Wave.dir
+	var scroll_dz := scroll - prev_scroll
 	if scenery: scenery.update_scroll(scroll, t)
 	for m in water_mats:
 		m.set_shader_parameter("tim", t); m.set_shader_parameter("zf", Wave.zf); m.set_shader_parameter("scroll", scroll)
 		m.set_shader_parameter("hk", Wave.hk); m.set_shader_parameter("lipk", Wave.lipk); m.set_shader_parameter("brkk", Wave.brkk)
-	var X0 := Wave.XW * (0.44 + 0.14 * sin(t * 1.10)) if showcase else Game.X(s.x)
+	var X0 := Wave.XW * 0.94 if customizing else (Wave.XW * (0.44 + 0.14 * sin(t * 1.10)) if showcase else Game.X(s.x))
 	var air := sin(PI * (1.0 - s.air / s.airD)) if s.air > 0.0 else 0.0
 	var turn := clampf(absf(s.accs) / 9000.0, 0.0, 0.4)
 	comp_s = lerpf(comp_s, clampf(absf(s.accs) / 7000.0, 0.0, 1.0) * (1.0 if s.x > Game.C + 140.0 else 0.6), minf(1.0, dt * 5.0))
@@ -1085,15 +1100,15 @@ func _render(dt: float) -> void:
 	var ref_cam := Vector3.ZERO if fp_want else (cam.global_position if cam_pos != Vector3.ZERO else Vector3(X0 + 18.0, 6.0, 5.0))
 	if fp_want: ref_cam = Wave.point(X0)
 	var idle_demo := customizing or not started
-	var demo_carve := sin(t * 1.25) * 0.34 if idle_demo else 0.0
-	var demo_comp := (0.5 + 0.5 * sin(t * 2.50 - 0.6)) * 0.32 if idle_demo else 0.0
-	var demo_ang := sin(t * 1.25) * 0.14 if idle_demo else 0.0
-	var demo_lift := (sin(t * 2.50) * 0.05) if idle_demo else 0.0
+	var demo_carve := (sin(t * 0.9) * 0.08 if customizing else sin(t * 1.15) * 0.42) if idle_demo else 0.0
+	var demo_comp := (0.12 if customizing else (0.5 + 0.5 * sin(t * 2.30 - 0.6)) * 0.36) if idle_demo else 0.0
+	var demo_ang := (0.04 * sin(t * 0.8) if customizing else sin(t * 1.15) * 0.22) if idle_demo else 0.0
+	var demo_lift := 0.0
 	var pose_ang := demo_ang if idle_demo else float(s.ang)
-	var pose_lean := (sin(t * 1.25 + 0.4) * 0.38) if idle_demo else clampf(s.ang * 1.2 + s.accs / 7000.0, -1, 1)
+	var pose_lean := ((sin(t * 0.8) * 0.06) if customizing else (sin(t * 1.15 + 0.3) * 0.46)) if idle_demo else clampf(s.ang * 1.2 + s.accs / 7000.0, -1, 1)
 	surfer.pose(X0, 0.0, pose_ang, air * 2.2 + flt_lift + pump_hop + s_hop + demo_lift, spin, (0.24 + 0.14 * demo_comp) if idle_demo else (1.0 if V.tube else (0.25 if air > 0.0 else 0.34 + turn)), V.tube,
 		pose_lean, t, pad, ref_cam, head, push, kick, s.alt,
-		{"comp": demo_comp if idle_demo else comp_s, "carve": demo_carve if idle_demo else carve_s, "stall": s.get("stall", 0.0), "pad_ph": pad_ph, "strk_k": strk_k, "pump_c": pump_c, "pump_pitch": pump_pitch, "claim": claim, "air_k": air})
+		{"comp": demo_comp if idle_demo else comp_s, "carve": demo_carve if idle_demo else carve_s, "stall": s.get("stall", 0.0), "pad_ph": pad_ph, "strk_k": strk_k, "pump_c": pump_c, "pump_pitch": pump_pitch, "claim": claim, "air_k": air, "grab_k": (1.0 if bool(s.get("grab", false)) else 0.0)})
 	var fp_now := shot == "pov" and not customizing and not wiping
 	surfer.set_first_person(fp_now, pad < 0.20)
 	var Lp := Foam.lip_at(0.0)
@@ -1168,6 +1183,10 @@ func _render(dt: float) -> void:
 			_haptic(8); wall_haptic_cd = 0.42
 	if fp_now and V.ph == "ride":
 		foam.pov_chasing_spray(t, surfer.base, surfer.fwd, surfer.up, float(V.gap))
+	var on_water := not wiping and not customizing and air <= 0.0 and pad < 0.2
+	foam.step_wake(dt, on_water, surfer.base - surfer.fwd * 0.85 * Surfer.G, scroll_dz, clampf(float(s.spd) / 360.0, 0.25, 1.0) if not showcase else 0.65, absf(carve_s) if not showcase else 0.55)
+	if V.ph == "ride" and air <= 0.0 and not wiping and turn > 0.22 and randf() < dt * 22.0:
+		foam.fan_spray(surfer.base - surfer.fwd * 0.72 * Surfer.G, surfer.up, surfer.fwd, surfer.side * sideways, clampf(turn * 2.1, 0.45, 1.0), 12)
 	foam.rail_spray(dt, emit, surfer.base - surfer.fwd * 1.0 * Surfer.G + surfer.side * sideways * 0.3 * Surfer.G,
 		surfer.side * sideways * (1.5 + turn * 9.0) + surfer.up * (1.5 + turn * 8.0), spray_col)
 	foam.finish()

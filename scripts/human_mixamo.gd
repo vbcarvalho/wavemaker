@@ -56,6 +56,7 @@ var toe_rest_y := 0.025
 var last_tt := -1.0
 var cur_state := ""
 var first_person := 0
+var back_ankle_w := Vector3.ZERO
 
 static func _get_surf_shader() -> Shader:
 	if _surf_shader == null:
@@ -512,7 +513,7 @@ func _align_hand(sn: String, sg: float, want_fingers: Vector3, want_palm: Vector
 			ang = 0.0
 	_rot_bone(h_bn, f_v, ang)
 
-func apply_pose(base: Vector3, f: Vector3, nb: Vector3, upv: Vector3, ch: Vector3, G: float, tt: float, pad: float, push: float, air: float, carve: float, comp: float, crouch_in: float, wall_touch: float, claim: float, strk_k: float, wiping: bool, pad_ph := -1.0, air_k := 0.0, kick_k := 0.0, kick_alt := 0) -> Array[Vector3]:
+func apply_pose(base: Vector3, f: Vector3, nb: Vector3, upv: Vector3, ch: Vector3, G: float, tt: float, pad: float, push: float, air: float, carve: float, comp: float, crouch_in: float, wall_touch: float, claim: float, strk_k: float, wiping: bool, pad_ph := -1.0, air_k := 0.0, kick_k := 0.0, kick_alt := 0, grab_k := 0.0) -> Array[Vector3]:
 	var dt := 0.016 if last_tt < 0.0 else clampf(tt - last_tt, 0.0, 0.05)
 	last_tt = tt
 	var st: Dictionary = SURF_STYLES.get(char_id, SURF_STYLES.remy)
@@ -626,7 +627,7 @@ func apply_pose(base: Vector3, f: Vector3, nb: Vector3, upv: Vector3, ch: Vector
 		var stagger := float(st.stagger) * w * (1.0 - 0.35 * claim)
 		var breathe := sin(tt * 2.1 * fl_w) * 0.05 + cos(tt * 3.4 * fl_w) * 0.025
 		var knee_flex := (0.10 + clampf(crouch_in * 0.28 + comp * 0.26, 0.0, 0.42)) * w * (1.0 - 0.7 * claim)
-		var air_tuck := clampf(air_k, 0.0, 1.0) if cur_state == "air" else 0.0
+		var air_tuck := clampf(maxf(air_k * 0.56, grab_k), 0.0, 1.0) if cur_state == "air" else 0.0
 		var layback := clampf((absf(carve) - 0.48) / 0.52, 0.0, 1.0) * (1.0 - wall_touch) * (1.0 - air_tuck) * (1.0 - claim)
 		var pigdog := clampf(wall_touch, 0.0, 1.0) * (1.0 - air_tuck) * (1.0 - claim)
 
@@ -716,10 +717,10 @@ func apply_pose(base: Vector3, f: Vector3, nb: Vector3, upv: Vector3, ch: Vector
 			sk.set_bone_pose_scale(B["mixamorig_Head"], Vector3.ONE * 0.001)
 		sk.force_update_all_bone_transforms()
 
-		# Exact per-frame sole grounding in standing orientation: keep the lowest sole flush ON TOP of the 0.088*G surfboard deck
+		# Exact per-frame sole grounding directly onto the 0.068*G surfboard wax (zero hovering air gap!)
 		var stand_sb := stand_b * Basis.from_scale(Vector3.ONE * (model_scale * G))
 		var min_sole_nb := 999.0
-		var boot_pad := 0.020 if char_id == "adam" else 0.008
+		var boot_pad := 0.009 if char_id == "adam" else 0.002
 		for sp_pair in [
 			[B.get("mixamorig_LeftFoot", -1), foot_rest_y + boot_pad * 0.6],
 			[B.get("mixamorig_RightFoot", -1), foot_rest_y + boot_pad * 0.6],
@@ -732,9 +733,11 @@ func apply_pose(base: Vector3, f: Vector3, nb: Vector3, upv: Vector3, ch: Vector
 			min_sole_nb = minf(min_sole_nb, rel_w.dot(nb) - sh * G)
 		if min_sole_nb > 100.0: min_sole_nb = 0.0
 		min_sole_nb = clampf(min_sole_nb, -0.16 * G, 0.28 * G)
-		var deck_lift := nb * (0.088 * G - min_sole_nb)
+		var deck_lift := nb * (0.068 * G - min_sole_nb)
 		var stand_off := deck_lift.lerp(nb * (0.145 * G) - f * (0.94 * G), use_pad)
 		transform = Transform3D(scaled_b, base + stand_off)
+		var ba_i: int = B.get("mixamorig_%sFoot" % back_side, -1)
+		back_ankle_w = (transform * sk.get_bone_global_pose(ba_i).origin) if ba_i >= 0 else (base - f * (0.65 * G))
 	else:
 		# Dramatic animated ragdoll flail (windmilling arms + bicycling legs) during wipeout tumble
 		_rot_bone("mixamorig_LeftArm", Vector3.BACK, 0.85 + sin(tt * 14.5) * 0.85)
@@ -752,7 +755,9 @@ func apply_pose(base: Vector3, f: Vector3, nb: Vector3, upv: Vector3, ch: Vector
 		if first_person == 1 and B.has("mixamorig_Head"):
 			sk.set_bone_pose_scale(B["mixamorig_Head"], Vector3.ONE * 0.001)
 		sk.force_update_all_bone_transforms()
-		transform = Transform3D(scaled_b, base + nb * (0.086 * G))
+		transform = Transform3D(scaled_b, base + nb * (0.068 * G))
+		var wa_i: int = B.get("mixamorig_RightFoot", -1)
+		back_ankle_w = (transform * sk.get_bone_global_pose(wa_i).origin) if wa_i >= 0 else base
 
 	var lh_i: int = B.get("mixamorig_LeftHand", -1)
 	var rh_i: int = B.get("mixamorig_RightHand", -1)

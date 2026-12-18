@@ -155,6 +155,8 @@ var pause := false
 var over := false
 var ph := "forma"
 var ph_t := 0.0
+var sec := "parede"  # "parede", "tubo_oco", "rampa"
+var sec_t := 6.0
 var catch_v := 0.0
 var stroke := 0.0
 var pad_target := 0.0
@@ -306,7 +308,7 @@ func new_game() -> void:
 	s = {"x": 102.0, "tx": 102.0, "vx": 0.0, "accs": 0.0, "spd": cr + 10.0, "cruise": cr, "fr": 0.35, "agi": 430.0 * float(bt.get("agi", 1.0)), "pump": float(cfg.pump) * float(bt.get("pump", 1.0)),
 		"inv": 0.0, "air": 0.0, "airD": 0.8, "airCd": 0.0, "airM": float(cfg.get("air_m", 1.0)) * float(bt.get("air", 1.0)), "airOk": true, "air360": false, "tubeM": float(cfg.get("tube_m", 1.0)) * float(bt.get("tube", 1.0)),
 		"ang": 0.0, "esc": 0.0, "scd": 0.0, "sk": 0.0, "alt": 0, "wipe_t": 0.0, "wipe_d": 1.9, "wipe_k": "", "pop_t": 0.0,
-		"stall": 0.0, "pocket_t": 0.0, "brake": false, "drive": false, "floater": false, "saida_k": ""}
+		"stall": 0.0, "pocket_t": 0.0, "brake": false, "drive": false, "floater": false, "saida_k": "", "grab": false, "grab_t": 0.0}
 	texts = []; log = []; taken = []
 	d = {"ten": 40.0, "int": 0.6, "curl": float(cfg.curl), "tick": 0.0, "w": {"hits": 0, "near": 0, "air": 0}, "state": "flow", "flow_t": 0.0, "rest": 0.0,
 		"focus": {}, "pool": ([] if free_surf() else (["surfista"] if pure_surf() else ["surfista", "tubarao"])), "last": "", "quiet": 0}
@@ -336,6 +338,7 @@ func new_heat() -> void:
 
 func start_wave() -> void:
 	wt = 0.0; wave_log = []; pen = 0.0; pen_log = []; chain = 0; chain_t = 0.0; perfect_t = 0.0; tube_time = 0.0
+	sec = "parede"; sec_t = 5.5
 	s.inv = 1.5; s.spd = 150.0; spawn_t = 2.0; pause = false; stage = ""; offer = []
 	start_forming()
 
@@ -363,7 +366,7 @@ func start_forming() -> void:
 	hk = 0.3; lipk = 0.0; brkk = 0.0; ph = "forma"; ph_t = 0.0; catch_v = 0.0; stroke = 0.0; pad_target = 0.0
 	var big_w := Game.base_face > 300.0
 	s.x = C + (26.0 if big_w else 75.0); s.tx = s.x; s.vx = 0.0; s.spd = 150.0; s.air = 0.0; s.wipe_t = 0.0; s.pop_t = 0.0
-	s.stall = 0.0; s.pocket_t = 0.0; s.brake = false; s.drive = false; s.floater = false; s.saida_k = ""; gap = 240.0
+	s.stall = 0.0; s.pocket_t = 0.0; s.brake = false; s.drive = false; s.floater = false; s.saida_k = ""; s.grab = false; s.grab_t = 0.0; gap = 240.0
 	vdir = 0; turn_min_x = s.x; turn_max_x = s.x; turn_spd = s.spd; last_ext_x = s.x; crest_t = 0.0; floater_armed = false
 	drop_armed = big_w
 	ob.clear(); pods.clear()
@@ -500,26 +503,36 @@ func mission_add(k: String, v: float) -> void:
 		add_log("Missão cumprida: %s." % mission.txt)
 
 # ------------------------------------------------------------------ actions
-func air_spd() -> float: return AIR_SPD / maxf(s.get("airM", 1.0), 0.25)
+func air_spd() -> float:
+	var sec_m := 0.88 if sec == "rampa" else 1.0
+	return AIR_SPD * sec_m / maxf(s.get("airM", 1.0), 0.25)
 
-func air_360_spd() -> float: return AIR_SPD * 1.26 / maxf(s.get("airM", 1.0), 0.25)
+func air_360_spd() -> float:
+	var sec_m := 0.88 if sec == "rampa" else 1.0
+	return AIR_SPD * 1.26 * sec_m / maxf(s.get("airM", 1.0), 0.25)
 
 func try_air(spin := false) -> bool:
 	if not run or pause or ph != "ride" or s.air > 0.0 or s.airCd > 0.0 or s.wipe_t > 0.0 or s.x > C + AIR_ZONE: return false
 	var req := air_360_spd() if spin else air_spd()
 	var lo := 125.0 if spin else 110.0
 	var q := clampf((s.spd - lo) / maxf(req - lo, 1.0), 0.0, 1.0)
-	s.air360 = spin
-	s.airD = 0.45 + 0.35 * q + clampf((s.spd - air_spd()) / 260.0, 0.0, 0.6) + (0.12 if spin else 0.0); s.air = s.airD; s.airCd = 1.0
+	s.air360 = spin; s.grab_t = 0.0; s.grab = false
+	var air_boost := 1.14 if sec == "rampa" else 1.0
+	s.airD = (0.45 + 0.35 * q + clampf((s.spd - air_spd()) / 260.0, 0.0, 0.6) + (0.12 if spin else 0.0)) * air_boost; s.air = s.airD; s.airCd = 1.0
 	s.airOk = true if q >= 0.999 else (randf() < 0.22 + 0.78 * q)
 	events.append({"e": "air", "spin": spin, "q": q})
 	return true
 
 func _land() -> void:
+	var held_g := float(s.get("grab_t", 0.0))
+	s.grab = false; s.grab_t = 0.0
 	if s.airOk:
 		tot.airs += 1; d.w.air += 1
-		events.append({"e": "land", "spin": s.air360})
-		man("aereo360" if s.air360 else "aereo", 0.6 + 0.4 * clampf((s.spd - air_spd() * 0.85) / 100.0, 0.0, 1.0))
+		events.append({"e": "land", "spin": s.air360, "grab": held_g >= 0.22})
+		var g_bonus := clampf(held_g * 0.95, 0.0, 0.75) if held_g >= 0.22 else 0.0
+		if held_g >= 0.22:
+			txt(s.x, SY - 44, "RAIL GRAB!", Color("#ffe9a8"))
+		man("aereo360" if s.air360 else "aereo", 0.6 + 0.4 * clampf((s.spd - air_spd() * 0.85) / 100.0, 0.0, 1.0) + g_bonus)
 	else:
 		s.spd = maxf(100.0, s.spd * 0.55); gap -= 30.0; s.inv = maxf(s.inv, 2.4)
 		_penalty(0.8, "queda no aéreo"); start_wipe("barriga")
@@ -777,7 +790,11 @@ func update(dt: float) -> void:
 		lipk = maxf(0.0, lipk - dt * 1.6)
 		brkk = maxf(0.0, brkk - dt * 0.90)
 	else:
-		hk = minf(1.0, hk + dt * 0.6); lipk = minf(1.0, lipk + dt * 0.45); brkk = minf(1.0, brkk + dt * 0.35)
+		var want_hk := 1.06 if sec == "rampa" else 1.0
+		var want_lip := 1.12 if sec == "tubo_oco" else 1.0
+		hk += (want_hk - hk) * minf(1.0, dt * 1.2)
+		lipk += (want_lip - lipk) * minf(1.0, dt * 1.1)
+		brkk = minf(1.0, brkk + dt * 0.35)
 	var big_w := Game.base_face > 300.0
 	var drop_dur := 1.05 if big_w else 2.2
 	if ph == "drop" and ph_t < 0.45: s.tx = s.x; s.vx = 0.0
@@ -790,7 +807,19 @@ func update(dt: float) -> void:
 			announce("Missão: " + mission.txt, mission_how(kb_hint), 3.0, Color("#7ff0dd"))
 		elif free_surf():
 			announce("FREE SURF · %s" % str(spot_cfg().name).to_upper(), "onda longa sem juízes nem rivais — curte a parede!", 2.6, Color("#7ff0dd"))
-	if ph == "ride": wt += dt
+	if ph == "ride":
+		wt += dt
+		sec_t -= dt
+		if sec_t <= 0.0 and wt < WAVE - 4.0 and not tube:
+			var next_s := "parede"
+			if sec == "parede":
+				next_s = "tubo_oco" if randf() < 0.55 else "rampa"
+			sec = next_s
+			sec_t = randf_range(5.2, 7.8)
+			if sec == "tubo_oco":
+				say("Secção oca à frente!", "trava na linha para encaixar no tubo", 2.1, Color("#7ff0dd"))
+			elif sec == "rampa":
+				say("Secção em rampa!", "ganha balanço e salta na crista", 2.1, Color("#ffd35a"))
 	if d.state == "flow": d.flow_t += dt
 	size_tm -= dt
 	if size_tm <= 0.0: size_t = 1.0
@@ -831,7 +860,7 @@ func update(dt: float) -> void:
 	var dx: float = s.x - px
 	if s.air <= 0.0 and ph != "saida": s.spd += dx * s.pump if dx > 0.0 else dx * (0.52 if big_w else 0.45)
 	if s.x > T and ph != "saida": s.spd -= (s.x - T) * 0.8 * dt
-	var curl_spd: float = (100.0 + 30.0 * d.int) * d.curl * (0.9 + 0.1 * size)
+	var curl_spd: float = (100.0 + 30.0 * d.int) * d.curl * (0.9 + 0.1 * size) * (1.08 if sec == "tubo_oco" else (0.94 if sec == "rampa" else 1.0))
 	# pocket stall: holding a high line on the wall (or explicit braking) drags the inside hand to pull into the tube
 	var stall_delay := 0.95 if s.x <= C + 42.0 else 0.42
 	if ph == "ride" and not s.drive and s.air <= 0.0 and s.wipe_t <= 0.0 and s.x < C + 95.0 and absf(s.vx) < 85.0:
@@ -857,6 +886,8 @@ func update(dt: float) -> void:
 	s.ang += (atan2(dx / maxf(dt, 0.001), s.spd) * 0.8 - s.ang) * minf(1.0, dt * 10.0)
 	s.inv = maxf(0.0, s.inv - dt); s.airCd -= dt; s.scd = maxf(0.0, s.scd - dt); s.sk = maxf(0.0, s.sk - dt)
 	if s.air > 0.0:
+		if s.get("grab", false): s.grab_t = float(s.get("grab_t", 0.0)) + dt
+		s.grab = false
 		s.air -= dt
 		if s.air <= 0.0: s.spd *= 0.92; _land()
 	# crest floater, giant Nazaré peak-to-base drop & apex-based manoeuvres

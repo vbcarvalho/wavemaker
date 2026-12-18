@@ -361,15 +361,20 @@ func _draw() -> void:
 		elif near_lip and rdy_air: abg = Color(0.11, 0.72, 0.66, 0.92)
 		elif rdy_air: abg = Color(0.03, 0.24, 0.28, 0.82)
 		draw_circle(ac, ar, abg)
-		if s.airCd > 0.0:
-			draw_arc(ac, ar, -PI / 2, -PI / 2 + TAU * clampf(1.0 - s.airCd / 1.0, 0.0, 1.0), 36, Color(0.5, 0.94, 0.87, 0.55), 4)
-		elif rdy_air:
-			draw_arc(ac, ar, 0.0, TAU, 36, GOLD if rdy360 else TEAL, 3.5)
+		if s.air > 0.0:
+			draw_arc(ac, ar, 0.0, TAU, 36, GOLD if bool(s.get("grab", false)) else TEAL, 3.5)
+			_txt(Vector2(ac.x - ar, ac.y + 1), "GRAB" if bool(s.get("grab", false)) else "AGARRA", 18, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, ar * 2.0, font_disp)
+			_txt(Vector2(ac.x - ar, ac.y + 21), "solta p/ aterrar" if bool(s.get("grab", false)) else ("segura [E/Esp]" if kb else "segura: rail grab"), 11, GOLD, HORIZONTAL_ALIGNMENT_CENTER, ar * 2.0, font_bold)
 		else:
-			draw_arc(ac, ar, 0.0, TAU, 36, Color(0.5, 0.94, 0.87, 0.25), 2.0)
-		_txt(Vector2(ac.x - ar, ac.y + 1), "AÉREO", 19, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, ar * 2.0, font_disp)
-		var asub := "[E / R]" if kb else ("arrasta: 360" if rdy360 else ("sobe crista" if (rdy_air and not near_lip) else "360 ↻"))
-		_txt(Vector2(ac.x - ar, ac.y + 21), asub, 12, GOLD if (rdy360 and not near_lip) else Color(1, 1, 1, 0.88), HORIZONTAL_ALIGNMENT_CENTER, ar * 2.0, font_bold)
+			if s.airCd > 0.0:
+				draw_arc(ac, ar, -PI / 2, -PI / 2 + TAU * clampf(1.0 - s.airCd / 1.0, 0.0, 1.0), 36, Color(0.5, 0.94, 0.87, 0.55), 4)
+			elif rdy_air:
+				draw_arc(ac, ar, 0.0, TAU, 36, GOLD if rdy360 else TEAL, 3.5)
+			else:
+				draw_arc(ac, ar, 0.0, TAU, 36, Color(0.5, 0.94, 0.87, 0.25), 2.0)
+			_txt(Vector2(ac.x - ar, ac.y + 1), "AÉREO", 19, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, ar * 2.0, font_disp)
+			var asub := "[E / R]" if kb else ("arrasta: 360" if rdy360 else ("sobe crista" if (rdy_air and not near_lip) else "360 ↻"))
+			_txt(Vector2(ac.x - ar, ac.y + 21), asub, 12, GOLD if (rdy360 and not near_lip) else Color(1, 1, 1, 0.88), HORIZONTAL_ALIGNMENT_CENTER, ar * 2.0, font_bold)
 
 		if not g.pure_surf() and g.ph in ["drop", "ride"]:
 			var sc := strike_center(); var sr := strike_radius()
@@ -384,19 +389,22 @@ func _forma(g: Game, cx: float, cw: float, H: float, land: bool) -> void:
 	var px := (size.x - pw) * 0.5 if land else (cx + 4.0)
 	var hsz := 19 if land else 22
 	var hstep := 24 if land else 28
-	var how := _wrap(g.mission_how(kb), hsz, pw - 48.0)
-	var ch := (94.0 if land else 120.0) + how.size() * hstep
+	var has_m := not g.free_surf and not g.mission.is_empty()
+	var how := _wrap(g.mission_how(kb), hsz, pw - 48.0) if has_m else _wrap("Remar ao ritmo · procura velocidade na parede e tubos", hsz, pw - 48.0)
+	var ch := (88.0 if land else 112.0) + how.size() * hstep + ((22.0 if land else 26.0) if has_m else 0.0)
 	var pad_h := 124.0 if land else 150.0
 	var in_pov: bool = main.shot == "pov"
 	var y1_def := (H - 196.0) if land else (H - 330.0)
 	var y0 := 74.0 if land else (y1_def - 16.0 - ch)
 	var y1 := (y0 + ch + 12.0) if (land and in_pov) else y1_def
 	draw_style_box(card_sb, Rect2(px, y0, pw, ch))
-	_txt(Vector2(px + 20, y0 + (26 if land else 34)), "%s · ONDA %d/%d · MISSÃO DA BATERIA" % [Game.ROUNDS[g.rnd].to_upper(), g.heat_wave, Game.HEAT_WAVES], 15 if land else 17, TEAL, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_disp)
-	_txt(Vector2(px + 20, y0 + (58 if land else 74)), g.mission.txt + ("  ✓" if g.mission.done else ""), 24 if land else 30, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_bold)
+	var m_hdr := ("%s · ONDA %d/%d · MISSÃO DA BATERIA" % [Game.ROUNDS[g.rnd].to_upper(), g.heat_wave, Game.HEAT_WAVES]) if has_m else ("SESSÃO LIVRE · %s" % str(g.spot_cfg().name).to_upper())
+	var m_title := (str(g.mission.get("txt", "")) + ("  ✓" if bool(g.mission.get("done", false)) else "")) if has_m else "Surfa ao teu ritmo"
+	_txt(Vector2(px + 20, y0 + (26 if land else 34)), m_hdr, 15 if land else 17, TEAL, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_disp)
+	_txt(Vector2(px + 20, y0 + (58 if land else 74)), m_title, 24 if land else 30, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_bold)
 	var hy0 := y0 + (84.0 if land else 108.0)
 	for i in how.size(): _txt(Vector2(px + 20, hy0 + i * hstep), how[i], hsz, Color("#cfe6e4"))
-	_txt(Vector2(px + 20, hy0 + how.size() * hstep), "Recompensa: +1,0 no total da bateria", 17 if land else 20, Color("#ffe9a8"), HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_bold)
+	if has_m: _txt(Vector2(px + 20, hy0 + how.size() * hstep), "Recompensa: +1,0 no total da bateria", 17 if land else 20, Color("#ffe9a8"), HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_bold)
 	draw_style_box(card_sb, Rect2(px, y1, pw, pad_h))
 	var pad_msg := ("AGORA! CARREGA EM ESPAÇO" if kb else "AGORA! TOCA DEPRESSA PARA REMAR") if g.hk >= 0.5 else "A onda está a formar-se…"
 	_txt(Vector2(px, y1 + (34 if land else 42)), pad_msg, (24 if land else 28) if g.hk >= 0.5 else (25 if land else 30), GOLD if g.hk >= 0.5 else Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, pw, font_disp if g.hk >= 0.5 else font_bold)

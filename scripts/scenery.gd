@@ -61,6 +61,11 @@ var boat_cfg := [
 	{"x": 20.0, "z": 36.0, "yaw": -0.35},
 	{"x": 27.0, "z": 58.0, "yaw": 0.22},
 ]
+var cloud_group: Node3D
+var cloud_cfg: Array[Dictionary] = []
+var cloud_mats: Array[StandardMaterial3D] = []
+var bird_nodes: Array[Node3D] = []
+var bird_wings: Array[Array] = []
 var buoys: Array[Node3D] = []
 var buoy_cfg := [
 	{"x": -20.5, "z0": 18.0, "c": Color("#ff6b4a")},
@@ -72,6 +77,8 @@ func _ready() -> void:
 	_build_sun()
 	haze_mat = _haze_material()
 	_build_buoys()
+	_build_clouds()
+	_build_birds()
 
 func _ensure_spot(spot_id: String) -> Node3D:
 	if spot_groups.has(spot_id): return spot_groups[spot_id]
@@ -132,6 +139,7 @@ func set_spot(spot_id: String, golden := false) -> Dictionary:
 		sun_mi.look_at_from_position(sdir * 900.0, Vector3.ZERO)
 	if sun_sm:
 		sun_sm.set_shader_parameter("golden", 1.0 if golden else 0.0)
+	_tint_clouds(spot_id, golden)
 	return pal
 
 static func _haze_material() -> ShaderMaterial:
@@ -809,6 +817,107 @@ func update_scroll(scroll_z: float, t: float) -> void:
 		b.position = Vector3(x, Wave.h(x, z) + 0.05, z)
 		b.rotation.x = sin(t * 1.9 + i) * 0.06
 		b.rotation.z = cos(t * 1.6 + i * 1.4) * 0.08
+	for i in cloud_cfg.size():
+		var cc: Dictionary = cloud_cfg[i]
+		var cn: Node3D = cc.node
+		var z0 := fposmod(float(cc.z0) + t * float(cc.spd) + 460.0, 920.0) - 460.0
+		cn.position = Vector3(float(cc.x), float(cc.y) + sin(t * 0.25 + i * 1.7) * 0.6, z0)
+	for i in bird_nodes.size():
+		var bd: Node3D = bird_nodes[i]
+		var ph := float(i) * 2.15
+		var ang := t * (0.28 + 0.05 * i) + ph
+		var bx := -48.0 - 16.0 * i + cos(ang) * (14.0 + 4.0 * i)
+		var bz := sin(ang) * (24.0 + 8.0 * i) + 12.0 * dr
+		var by := 12.5 + 3.2 * i + sin(t * 0.9 + ph) * 1.1
+		var nx := -48.0 - 16.0 * i + cos(ang + 0.06) * (14.0 + 4.0 * i)
+		var nz := sin(ang + 0.06) * (24.0 + 8.0 * i) + 12.0 * dr
+		bd.position = Vector3(bx, by, bz)
+		bd.look_at(Vector3(nx, by, nz), Vector3.UP)
+		var flap := sin(t * (7.2 + 0.8 * i) + ph * 3.0) * 0.42
+		if bird_wings[i].size() == 2:
+			(bird_wings[i][0] as Node3D).rotation.z = flap
+			(bird_wings[i][1] as Node3D).rotation.z = -flap
+
+func _build_clouds() -> void:
+	cloud_group = Node3D.new()
+	add_child(cloud_group)
+	var puff_m := SphereMesh.new(); puff_m.radius = 1.0; puff_m.height = 1.65; puff_m.radial_segments = 11; puff_m.rings = 7
+	for layer in 2:
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.97, 0.98, 1.0) if layer == 0 else Color(0.84, 0.90, 0.95)
+		m.roughness = 0.95; m.metallic = 0.0
+		m.emission_enabled = true; m.emission = Color(1.0, 0.98, 0.95); m.emission_energy_multiplier = 0.16 if layer == 0 else 0.08
+		cloud_mats.append(m)
+	var specs := [
+		{"x": -360.0, "y": 72.0, "z0": -300.0, "spd": 2.1, "sc": 20.0},
+		{"x": -410.0, "y": 86.0, "z0": -120.0, "spd": 1.6, "sc": 26.0},
+		{"x": -350.0, "y": 64.0, "z0": 70.0, "spd": 2.3, "sc": 19.0},
+		{"x": -430.0, "y": 92.0, "z0": 250.0, "spd": 1.5, "sc": 29.0},
+		{"x": -340.0, "y": 58.0, "z0": 390.0, "spd": 2.0, "sc": 18.0},
+		{"x": -395.0, "y": 78.0, "z0": -420.0, "spd": 1.8, "sc": 24.0},
+	]
+	var puffs := [
+		{"dz": -1.45, "dy": -0.18, "dx": 0.25, "r": 0.72, "sy": 0.56, "sz": 0.95, "mat": 1},
+		{"dz": -0.68, "dy": 0.16,  "dx": -0.18, "r": 0.92, "sy": 0.78, "sz": 1.05, "mat": 0},
+		{"dz": 0.0,   "dy": 0.34,  "dx": 0.12, "r": 1.05, "sy": 0.92, "sz": 1.10, "mat": 0},
+		{"dz": 0.72,  "dy": 0.12,  "dx": -0.22, "r": 0.88, "sy": 0.72, "sz": 1.02, "mat": 0},
+		{"dz": 1.50,  "dy": -0.16, "dx": 0.20, "r": 0.70, "sy": 0.54, "sz": 0.94, "mat": 1},
+		{"dz": -0.15, "dy": -0.22, "dx": 0.48, "r": 0.84, "sy": 0.52, "sz": 1.28, "mat": 1},
+	]
+	for idx in specs.size():
+		var sp: Dictionary = specs[idx]
+		var cl := Node3D.new()
+		var sc: float = float(sp.sc)
+		for po in puffs:
+			var mi := MeshInstance3D.new(); mi.mesh = puff_m
+			mi.material_override = cloud_mats[int(po.mat)]
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var r: float = float(po.r)
+			mi.scale = Vector3(sc * r * 0.78, sc * float(po.sy) * 0.62, sc * float(po.sz))
+			mi.position = Vector3(float(po.dx) * sc * 0.55, float(po.dy) * sc * 0.48, float(po.dz) * sc * 0.95)
+			cl.add_child(mi)
+		cloud_group.add_child(cl)
+		cloud_cfg.append({"node": cl, "x": sp.x, "y": sp.y, "z0": sp.z0, "spd": sp.spd})
+
+func _tint_clouds(spot_id: String, golden: bool) -> void:
+	if cloud_mats.size() < 2: return
+	if golden:
+		cloud_mats[0].albedo_color = Color(1.0, 0.80, 0.56)
+		cloud_mats[0].emission = Color(1.0, 0.64, 0.34)
+		cloud_mats[0].emission_energy_multiplier = 0.34
+		cloud_mats[1].albedo_color = Color(0.96, 0.66, 0.56)
+		cloud_mats[1].emission = Color(0.88, 0.48, 0.36)
+		cloud_mats[1].emission_energy_multiplier = 0.28
+	elif spot_id == "nazare":
+		cloud_mats[0].albedo_color = Color(0.85, 0.89, 0.93)
+		cloud_mats[0].emission = Color(0.80, 0.85, 0.90)
+		cloud_mats[0].emission_energy_multiplier = 0.24
+		cloud_mats[1].albedo_color = Color(0.74, 0.79, 0.84)
+		cloud_mats[1].emission = Color(0.68, 0.74, 0.80)
+		cloud_mats[1].emission_energy_multiplier = 0.18
+	else:
+		cloud_mats[0].albedo_color = Color(0.98, 0.99, 1.0)
+		cloud_mats[0].emission = Color(1.0, 0.99, 0.96)
+		cloud_mats[0].emission_energy_multiplier = 0.28
+		cloud_mats[1].albedo_color = Color(0.90, 0.94, 0.98)
+		cloud_mats[1].emission = Color(0.84, 0.90, 0.96)
+		cloud_mats[1].emission_energy_multiplier = 0.22
+
+func _build_birds() -> void:
+	var bm := Surfer.mat(Color(0.95, 0.96, 0.98), 0.7)
+	var body_m := BoxMesh.new(); body_m.size = Vector3(0.16, 0.14, 0.52)
+	var wing_m := BoxMesh.new(); wing_m.size = Vector3(0.72, 0.04, 0.22)
+	for i in 3:
+		var root := Node3D.new()
+		var body := MeshInstance3D.new(); body.mesh = body_m; body.material_override = bm; root.add_child(body)
+		var lw_piv := Node3D.new(); lw_piv.position = Vector3(-0.06, 0.02, 0.02)
+		var lw := MeshInstance3D.new(); lw.mesh = wing_m; lw.material_override = bm; lw.position = Vector3(-0.34, 0.0, 0.0); lw_piv.add_child(lw); root.add_child(lw_piv)
+		var rw_piv := Node3D.new(); rw_piv.position = Vector3(0.06, 0.02, 0.02)
+		var rw := MeshInstance3D.new(); rw.mesh = wing_m; rw.material_override = bm; rw.position = Vector3(0.34, 0.0, 0.0); rw_piv.add_child(rw); root.add_child(rw_piv)
+		body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		lw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		rw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(root); bird_nodes.append(root); bird_wings.append([lw_piv, rw_piv])
 
 static func _box(st: SurfaceTool, c: Vector3, sz: Vector3, top_c: Color, side_c: Color) -> void:
 	var h := sz * 0.5

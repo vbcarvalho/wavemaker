@@ -19,6 +19,10 @@ var drag_hand := Vector3.ZERO
 var wall_touch := 0.0
 var pad_hands: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var pad_in_water: Array[bool] = [false, false]
+var board_tail_z := -0.80
+var board_th := 0.068
+var leash_mi: MeshInstance3D
+var leash_im: ImmediateMesh
 
 static var _cyl: CylinderMesh
 static var _cyl_up: CylinderMesh     # thicker at the top end (thighs, shins)
@@ -42,6 +46,11 @@ func _init(cols := {}, use_human := true, female := false, long_hair := false, c
 	for k in cols: colors[k] = cols[k]
 	var bk := str(colors.get("bkind", "short"))
 	board = MeshInstance3D.new(); board.mesh = Surfer.get_board_mesh(bk); add_child(board)
+	_sync_board_dims(bk)
+	leash_im = ImmediateMesh.new()
+	leash_mi = MeshInstance3D.new(); leash_mi.mesh = leash_im
+	leash_mi.material_override = Surfer.mat(Color("#12171d"), 0.42, 0.55)
+	add_child(leash_mi)
 	if use_human and char_id != "" and ResourceLoader.exists(MixamoHuman.MODELS.get(char_id, "")):
 		mixamo = MixamoHuman.new(char_id); add_child(mixamo)
 	elif use_human and ResourceLoader.exists(Human.SCENE):
@@ -80,9 +89,17 @@ void fragment(){
 	var m := ShaderMaterial.new(); m.shader = _wood_shader; m.set_shader_parameter("base_col", c)
 	return m
 
+func _sync_board_dims(bk: String) -> void:
+	match bk:
+		"fish": board_tail_z = -0.72; board_th = 0.072
+		"long": board_tail_z = -1.10; board_th = 0.078
+		"gun": board_tail_z = -1.02; board_th = 0.072
+		_: board_tail_z = -0.80; board_th = 0.068
+
 func set_palette(cols: Dictionary) -> void:
 	for k in cols: colors[k] = cols[k]
 	var bk := str(colors.get("bkind", "short"))
+	_sync_board_dims(bk)
 	if board: board.mesh = Surfer.get_board_mesh(bk)
 	var is_w := bool(colors.get("wood", false))
 	board.set_surface_override_material(0, Surfer._wood_mat(colors.board) if is_w else Surfer.mat(colors.board, 0.20, 0.80))
@@ -209,12 +226,15 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 	var sd := n.cross(f).normalized()
 	if spin != 0.0:
 		f = (f * cos(spin) + sd * sin(spin)).normalized(); sd = n.cross(f).normalized()
-	var nb := n.lerp(Vector3.UP, 0.45 + 0.4 * pad).normalized().rotated(f, -lean * 0.32).normalized()
+	var nb := n.lerp(Vector3.UP, 0.14 + 0.36 * pad).normalized().rotated(f, -lean * 0.24).normalized()
 	f = (f - nb * f.dot(nb)).normalized(); sd = nb.cross(f).normalized()
-	var B := Vector3(X0, Wave.h(X0, Z0) + lift, Z0) + n * 0.165
+	# Submerge hull bottom & fins inside the wave when on water (rise cleanly out during airs)
+	var sink_n := lerpf(-0.010, 0.035, smoothstep(0.0, 0.22, lift))
+	var B := Vector3(X0, Wave.h(X0, Z0) + lift, Z0) + n * sink_n
 	base = B; fwd = f; side = sd; up = nb
 	board.transform = Transform3D(Basis(sd, nb, f) * Basis.from_scale(Vector3.ONE * G), B)
-	var upv := (nb * 0.6 + Vector3.UP).normalized(); var ch := upv.cross(f).normalized()
+	# Keep stance frame closely parallel to the tilted surfboard deck so BOTH feet lock on wax
+	var upv := nb.lerp(Vector3.UP, 0.12 + 0.32 * smoothstep(0.0, 0.35, lift)).normalized(); var ch := upv.cross(f).normalized()
 	if (cam_pos - B).length_squared() < 9.0:
 		if ch.x > 0.0: ch = -ch
 	elif ch.dot(cam_pos - B) < 0.0:
@@ -238,7 +258,7 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 	if mixamo:
 		var wall_k := clampf(maxf(1.0 if tube else 0.0, float(mv.get("stall", 0.0))) * (1.0 - claim), 0.0, 1.0)
 		wall_touch = wall_k
-		var hands: Array[Vector3] = mixamo.apply_pose(B, f, nb, upv, ch, G, tt, pad, push, lift, carve, comp, c, wall_k, claim, float(mv.get("strk_k", 0.0)), bool(mv.get("wipe", false)), float(mv.get("pad_ph", tt * 0.95)), float(mv.get("air_k", 0.0)), kick, alt)
+		var hands: Array[Vector3] = mixamo.apply_pose(B, f, nb, upv, ch, G, tt, pad, push, lift, carve, comp, c, wall_k, claim, float(mv.get("strk_k", 0.0)), bool(mv.get("wipe", false)), float(mv.get("pad_ph", tt * 0.95)), float(mv.get("air_k", 0.0)), kick, alt, float(mv.get("grab_k", 0.0)))
 		pad_hands[0] = hands[0]; pad_hands[1] = hands[1]
 		var fl_h := (ch.cross(upv).dot(f)) >= 0.0
 		drag_hand = hands[1] if fl_h else hands[0]
@@ -247,6 +267,7 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 			pad_in_water[1] = hands[1].y <= Wave.h(maxf(0.0, hands[1].x), hands[1].z) + 0.42
 		else:
 			pad_in_water[0] = false; pad_in_water[1] = false
+		_update_leash(mixamo.back_ankle_w, false)
 		return
 	var hx := -0.05 + 0.10 * carve + 0.045 * sway; var hh := 0.99 - 0.41 * c + bob
 	var dk := clampf(c * 0.65 + maxf(-carve, 0.0) * 0.25, 0.0, 0.85) * (1.0 - claim)
@@ -384,5 +405,36 @@ func wipe_pose(kind: String, k: float, tt: float) -> Vector3:
 	var Bt := Transform3D(Basis.IDENTITY, base + brd.origin) * Transform3D(brd.basis, Vector3.ZERO) * Transform3D(Basis.IDENTITY, -base)
 	board.transform = Bt * board.transform
 	if human: human.transform = T * human.transform
-	if mixamo: mixamo.transform = T * mixamo.transform
+	if mixamo:
+		mixamo.transform = T * mixamo.transform
+		_update_leash(T * mixamo.back_ankle_w, true)
 	return at
+
+func _update_leash(ankle_w: Vector3, taut: bool) -> void:
+	if leash_im == null or board == null or mixamo == null: return
+	leash_im.clear_surfaces()
+	if not mixamo.visible: return
+	var plug := board.transform * Vector3(0.0, board_th * G, board_tail_z * G)
+	var dist := plug.distance_to(ankle_w)
+	if dist < 0.04 or dist > 9.0: return
+	var mid := plug.lerp(ankle_w, 0.5)
+	var sag := (0.04 if taut else clampf(0.24 - dist * 0.14, 0.05, 0.22))
+	var w_surf := Wave.h(mid.x, mid.z) + 0.02
+	mid.y = maxf(w_surf, mid.y - sag)
+	var chord := (ankle_w - plug).normalized()
+	var n1 := chord.cross(Vector3.UP)
+	if n1.length_squared() < 0.01: n1 = chord.cross(Vector3.RIGHT)
+	n1 = n1.normalized()
+	var n2 := chord.cross(n1).normalized()
+	var r := 0.0085 * G
+	leash_im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	const SEG := 6
+	for s_i in SEG:
+		var u0 := float(s_i) / float(SEG)
+		var u1 := float(s_i + 1) / float(SEG)
+		var p0 := plug.lerp(mid, u0).lerp(mid.lerp(ankle_w, u0), u0)
+		var p1 := plug.lerp(mid, u1).lerp(mid.lerp(ankle_w, u1), u1)
+		for side_dir: Vector3 in [n1, n2, -n1, -n2]:
+			leash_im.surface_add_vertex(p0 + side_dir * r)
+			leash_im.surface_add_vertex(p1 + side_dir * r)
+	leash_im.surface_end()

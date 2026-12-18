@@ -4,7 +4,8 @@ extends MultiMeshInstance3D
 
 const MAX := 3000
 var n := 0
-var spray := []   # rail spray particles {p, v, l}
+var spray := []   # rail spray particles {p, v, l, sz}
+var wake_pts := [] # persistent carved water trail {p, age, sz}
 
 func _init() -> void:
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.instance_count = MAX
@@ -138,14 +139,50 @@ func _bez(L: Dictionary, u: float) -> Vector2:
 func rail_spray(dt: float, emit: int, from: Vector3, vel: Vector3, tint := Color.WHITE) -> void:
 	var dr := Wave.dir
 	for i in emit:
-		spray.append({"p": from, "v": vel * randf_range(0.5, 1.2) + Vector3(randf_range(-1, 1), randf_range(0, 2), randf_range(-1.5, 0) * dr), "l": randf_range(0.5, 0.9), "c": tint})
+		spray.append({"p": from, "v": vel * randf_range(0.55, 1.25) + Vector3(randf_range(-0.9, 0.9), randf_range(0.2, 2.2), randf_range(-1.6, 0.1) * dr), "l": randf_range(0.45, 0.85), "c": tint, "sz": randf_range(0.26, 0.44)})
 	var keep := []
 	for s in spray:
 		s.l -= dt
 		if s.l <= 0.0: continue
-		s.v.y -= 9.0 * dt; s.p += s.v * dt
-		add(s.p, 0.35 + (0.9 - s.l) * 0.5, minf(0.85, s.l * 1.6), s.get("c", Color.WHITE)); keep.append(s)
-	spray = keep.slice(maxi(0, keep.size() - 400))
+		s.v.y -= 9.2 * dt; s.p += s.v * dt
+		var sz0: float = float(s.get("sz", 0.35))
+		add(s.p, sz0 + (0.85 - s.l) * 0.42, minf(0.88, s.l * 1.65), s.get("c", Color.WHITE)); keep.append(s)
+	spray = keep.slice(maxi(0, keep.size() - 480))
+
+## Persistent carved wake ribbon left behind the board fins directly on the moving wave surface.
+func step_wake(dt: float, on_water: bool, tail_p: Vector3, scroll_dz: float, spd_k: float, carve_k: float) -> void:
+	if on_water and tail_p != Vector3.ZERO:
+		var wy := Wave.h(maxf(0.0, tail_p.x), tail_p.z) + 0.04
+		wake_pts.append({"p": Vector3(tail_p.x, wy, tail_p.z), "age": 0.0, "sz": 0.24 + 0.28 * spd_k + 0.22 * carve_k})
+	var keep := []
+	for w in wake_pts:
+		w.age += dt
+		if w.age > 1.85: continue
+		var p: Vector3 = w.p
+		p.z -= scroll_dz
+		if absf(p.z) > 65.0: continue
+		p.y = Wave.h(maxf(0.0, p.x), p.z) + 0.04 + 0.05 * minf(1.0, float(w.age))
+		w.p = p
+		var u: float = float(w.age) / 1.85
+		add(p, float(w.sz) * (0.85 + 1.45 * u), (1.0 - u) * (1.0 - u) * 0.56, Color(0.95, 0.99, 1.0))
+		keep.append(w)
+	wake_pts = keep.slice(maxi(0, keep.size() - 120))
+
+## Wide fan-shaped rooster-tail spray sheet thrown off aggressive carves, snaps, and cutbacks.
+func fan_spray(at: Vector3, up_v: Vector3, fwd_v: Vector3, side_v: Vector3, power: float, count := 16) -> void:
+	for i in count:
+		var f_u := float(i) / maxf(1.0, float(count - 1)) - 0.35
+		var v := up_v * randf_range(2.6, 5.2) * (0.65 + 0.6 * power) + side_v * randf_range(2.2, 6.2) * (0.7 + f_u) - fwd_v * randf_range(1.2, 3.8)
+		spray.append({"p": at + side_v * (f_u * 0.25), "v": v, "l": randf_range(0.45, 0.85), "c": Color(0.96, 0.99, 1.0), "sz": randf_range(0.24, 0.42)})
+
+## Pressurized 3D barrel spit mist jetting forward out of a heavy closing tube mouth.
+func spit_burst(lip_x: float, lip_h: float, z0: float, count := 48) -> void:
+	var dr := Wave.dir
+	for i in count:
+		var ang := randf() * TAU; var rad := randf_range(0.1, 1.0)
+		var p := Vector3(maxf(0.2, lip_x * 0.55 + cos(ang) * rad * 0.8), lip_h * 0.52 + sin(ang) * rad * 0.55, z0 + 0.6 * dr)
+		var v := Vector3(cos(ang) * randf_range(1.2, 4.0), sin(ang) * randf_range(0.6, 3.2) + 1.4, dr * randf_range(10.0, 17.5))
+		spray.append({"p": p, "v": v, "l": randf_range(0.55, 1.05), "c": Color.WHITE, "sz": randf_range(0.48, 0.88)})
 
 ## a splash: white water thrown up and out
 func burst(at: Vector3, count: int) -> void:
