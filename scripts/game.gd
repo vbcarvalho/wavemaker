@@ -97,7 +97,7 @@ const SPOTS := {
 const SPOT_ORDER := ["pipeline", "ericeira", "supertubos", "noronha", "teahupoo", "jbay", "uluwatu", "snapper", "mavericks", "nazare"]
 
 const STYLES := [
-	{"n": "Remy · Lycra & Calções", "id": "remy", "fem": false, "long": true},
+	{"n": "Remy · Tronco Nu & Calções", "id": "remy", "fem": false, "long": true},
 	{"n": "Bryce · Calções & Rashguard", "id": "bryce", "fem": false, "long": false},
 	{"n": "Sophie · Biquíni", "id": "sophie", "fem": true, "long": true},
 	{"n": "Kate · Fato Neoprene 3/2", "id": "kate", "fem": true, "long": false},

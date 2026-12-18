@@ -2,3 +2,6 @@
 *.tmp
 export/
 build/
+android/build/
+android/.build_version
+android/plugins/*.aar

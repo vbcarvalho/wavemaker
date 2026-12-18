@@ -32,13 +32,21 @@ jobs:
           path: ~/.android/wavemaker-keystore
           key: wavemaker-android-keystore-v1
 
+      - name: Cache Gradle wrapper and dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: wavemaker-gradle-godot43-v1
+
       - name: Install Godot 4.3 and Android export templates
         run: |
           cd /tmp
           wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
           wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz
           unzip -q Godot_v4.3-stable_linux.x86_64.zip
-          unzip -q Godot_v4.3-stable_export_templates.tpz "templates/android_*.apk" "templates/version.txt"
+          unzip -q Godot_v4.3-stable_export_templates.tpz "templates/android_*.apk" "templates/android_source.zip" "templates/version.txt"
           mkdir -p ~/.local/share/godot/export_templates/4.3.stable
           mv templates/* ~/.local/share/godot/export_templates/4.3.stable/
 
@@ -96,6 +104,34 @@ jobs:
           echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=${REL_USER}" >> "$GITHUB_ENV"
           echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=${REL_PASS}" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_DIR=${SDK_DIR}" >> "$GITHUB_ENV"
+
+      - name: Prepare Gradle template and build WavemakerCamera native plugin (.aar)
+        run: |
+          TPL_DIR="${HOME}/.local/share/godot/export_templates/4.3.stable"
+          mkdir -p android/build android/plugins /tmp/wm_plug/classes
+          unzip -q -o "${TPL_DIR}/android_source.zip" -d android/build
+          chmod +x android/build/gradlew || true
+          cp "${TPL_DIR}/version.txt" android/.build_version
+
+          GODOT_AAR=$(find android/build "${TPL_DIR}" -name "godot-lib*release*.aar" | head -n 1)
+          if [ -z "$GODOT_AAR" ]; then
+            GODOT_AAR=$(find android/build "${TPL_DIR}" -name "godot-lib*.aar" | head -n 1)
+          fi
+          test -f "$GODOT_AAR"
+          unzip -p "$GODOT_AAR" classes.jar > /tmp/wm_plug/godot-lib.jar
+
+          ANDROID_JAR=$(find "$ANDROID_SDK_DIR/platforms" -name "android.jar" | sort -V | tail -n 1)
+          test -f "$ANDROID_JAR"
+
+          javac --release 17 \
+            -cp "/tmp/wm_plug/godot-lib.jar:${ANDROID_JAR}" \
+            -d /tmp/wm_plug/classes \
+            android_plugin/WavemakerCameraPlugin.java
+
+          jar cf /tmp/wm_plug/classes.jar -C /tmp/wm_plug/classes .
+          cp android_plugin/AndroidManifest.xml /tmp/wm_plug/AndroidManifest.xml
+          (cd /tmp/wm_plug && zip -q "${GITHUB_WORKSPACE}/android/plugins/WavemakerCamera.aar" AndroidManifest.xml classes.jar)
+          ls -lh android/plugins/WavemakerCamera.aar
 
       - name: Export and verify signed Android APK
         run: |

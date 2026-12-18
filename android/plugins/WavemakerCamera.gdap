@@ -1,0 +1,11 @@
+[config]
+
+name="WavemakerCamera"
+binary_type="local"
+binary="WavemakerCamera.aar"
+
+[dependencies]
+
+local=[]
+remote=[]
+custom_maven_repos=[]

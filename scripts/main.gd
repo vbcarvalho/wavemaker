@@ -103,6 +103,12 @@ var ghost_surfer: Surfer
 var ghost_vis := false
 var ghost_head_w := Vector3.ZERO
 var share_toast := ""
+var face_state := {}
+var face_raw_img: Image
+var face_baked_img: Image
+var face_preview_tr: TextureRect
+var face_dragging := false
+var face_drag_p := Vector2.ZERO
 
 # replay
 var rec := []            # snapshots of the current wave
@@ -123,6 +129,8 @@ var dbg_marine := ""
 
 func _ready() -> void:
 	g = Game.new()
+	face_state = FaceCustomizer.load_saved_state()
+	face_raw_img = FaceCustomizer.load_raw_image()
 	font_disp = FontVariation.new(); font_disp.base_font = ThemeDB.fallback_font; font_disp.variation_embolden = 0.62; font_disp.spacing_glyph = 2
 	font_bold = FontVariation.new(); font_bold.base_font = ThemeDB.fallback_font; font_bold.variation_embolden = 0.34; font_bold.spacing_glyph = 1
 	_build_env(); _build_water()
@@ -144,6 +152,8 @@ func _ready() -> void:
 	var open_custom := false
 	var open_lab := false
 	var open_daily := false
+	var open_face := false
+	var face_cli := ""
 	var wm_arg := ""
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="): shot_path = a.substr(7)
@@ -159,6 +169,8 @@ func _ready() -> void:
 		if a == "--custom": open_custom = true
 		if a == "--lab": open_lab = true
 		if a == "--daily": open_daily = true
+		if a == "--face-studio": open_face = true
+		if a.begins_with("--face="): face_cli = a.substr(7)
 		if a.begins_with("--wm="): wm_arg = a.substr(5)
 		if a.begins_with("--when="): shot_when = a.substr(7)
 		if a.begins_with("--wipe="): wipe_kind = a.substr(7)
@@ -166,6 +178,13 @@ func _ready() -> void:
 			var c := a.substr(10).split(","); closeup = Vector3(float(c[0]), float(c[1]), float(c[2]))
 			if c.size() > 3: closeup_look_y = float(c[3])
 		if a.begins_with("--marine="): dbg_marine = a.substr(9)
+	if face_cli != "":
+		var imp := FaceCustomizer.import_external_image(face_cli)
+		if imp != null:
+			face_raw_img = imp
+			var bk := FaceCustomizer.bake_face(face_raw_img, 0.0, 0.0, 1.25, 0.04)
+			face_state = {"enabled": true, "ox": 0.0, "oy": 0.0, "zoom": 1.25, "tan_bias": 0.04, "skin": bk.skin_col, "tex": bk.face_tex}
+			_apply_saved_face()
 	if wm_arg == "" and OS.has_feature("web"):
 		var url_q := str(JavaScriptBridge.eval("window.location.search || ''"))
 		if url_q.find("WM1-") >= 0: wm_arg = url_q
@@ -179,11 +198,19 @@ func _ready() -> void:
 	elif loaded_wm:
 		if g.special_mode == "daily": _show_daily()
 		else: _show_challenge_card()
+	elif open_face: _show_face_studio()
 	elif open_lab: _show_lab()
 	elif open_daily: _show_daily()
 	elif open_custom: _show_customize()
 	else: _show_start()
 	V = _snap()
+
+func _apply_saved_face() -> void:
+	if surfer == null: return
+	if bool(face_state.get("enabled", false)) and face_state.get("tex") != null:
+		surfer.set_custom_face(face_state.tex as Texture2D, face_state.get("skin", Color("#c98e6b")) as Color)
+	else:
+		surfer.set_custom_face(null, Color.WHITE)
 
 func _rebuild_player_surfer() -> void:
 	var st := g.player_style()
@@ -193,11 +220,13 @@ func _rebuild_player_surfer() -> void:
 	var cid: String = str(st.get("id", "remy"))
 	if surfer != null and surfer.get_meta("cid", "") == cid:
 		surfer.set_palette(pal)
+		_apply_saved_face()
 		return
 	if surfer != null: surfer.queue_free()
 	surfer = Surfer.new(pal, true, fem, lng, cid)
 	surfer.set_meta("cid", cid); surfer.set_meta("fem", fem); surfer.set_meta("long", lng)
 	add_child(surfer)
+	_apply_saved_face()
 
 func _apply_spot() -> void:
 	if scenery == null: return
@@ -342,6 +371,7 @@ func _on_vp_resized() -> void:
 			"lab": _show_lab()
 			"daily": _show_daily()
 			"challenge": _show_challenge_card()
+			"face": _show_face_studio()
 
 func _reset_touches() -> void:
 	touch_down = false; steer_idx = -1; air_idx = -1; air_fired = false; air_buf_t = 0.0
@@ -626,9 +656,145 @@ func _show_customize() -> void:
 
 	_button(vb, "Tipo de Prancha: %s  ·  %s" % [bt_d.n, bt_d.tag], func():
 		g.profile.board_type = (int(g.profile.board_type) + 1) % Game.BOARD_TYPES.size()
-		g.save_state(); _rebuild_player_surfer(); _show_customize(), false, false, 48.0 if land else 56.0, 17 if land else 18)
+		g.save_state(); _rebuild_player_surfer(); _show_customize(), false, false, 44.0 if land else 52.0, 16 if land else 18)
 
-	_button(vb, "Guardar e voltar", func(): g.new_game(); V = _snap(); _show_start(), true, false, 58.0 if land else 72.0, 22 if land else 25)
+	var has_fc := bool(face_state.get("enabled", false))
+	var b_fc := _button(vb, "📸 A Minha Cara: %s  ·  Tirar Selfie / Ajustar" % ("ATIVA ✔" if has_fc else "Original"), func():
+		_show_face_studio(), false, false, 46.0 if land else 54.0, 16 if land else 18)
+	b_fc.add_theme_stylebox_override("normal", _btn_box(Color(0.06, 0.30, 0.34, 0.88), Color("#7ff0dd"), 9))
+
+	_button(vb, "Guardar e voltar", func(): g.new_game(); V = _snap(); _show_start(), true, false, 54.0 if land else 68.0, 21 if land else 24)
+
+func _rebake_face_live() -> void:
+	if face_raw_img == null or face_raw_img.is_empty(): return
+	var ox := float(face_state.get("ox", 0.0))
+	var oy := float(face_state.get("oy", 0.0))
+	var zm := float(face_state.get("zoom", 1.25))
+	var tb := float(face_state.get("tan_bias", 0.04))
+	var res := FaceCustomizer.bake_face(face_raw_img, ox, oy, zm, tb)
+	face_baked_img = res.baked_img
+	face_state.tex = res.face_tex
+	face_state.skin = res.skin_col
+	face_state.enabled = true
+	if face_preview_tr != null:
+		face_preview_tr.texture = res.guide_tex
+	_apply_saved_face()
+
+func _open_desktop_face_picker() -> void:
+	var fd := FileDialog.new()
+	fd.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	fd.access = FileDialog.ACCESS_FILESYSTEM
+	fd.filters = PackedStringArray(["*.png, *.jpg, *.jpeg, *.webp ; Fotos"])
+	fd.size = Vector2i(760, 480)
+	ui.add_child(fd)
+	fd.file_selected.connect(func(p: String):
+		var img := FaceCustomizer.import_external_image(p)
+		fd.queue_free()
+		if img != null:
+			face_raw_img = img
+			face_state.ox = 0.0; face_state.oy = 0.0; face_state.zoom = 1.25; face_state.enabled = true
+			_show_face_studio())
+	fd.canceled.connect(func(): fd.queue_free())
+	fd.popup_centered()
+
+func _show_face_studio() -> void:
+	var land := _is_landscape()
+	var vb := _panel("face", true, true)
+	_text(vb, "📸 A TUA CARA NO SURFISTA", 24 if land else 28, Color("#ffd35a"), true)
+	_text(vb, "Alinha os olhos na linha dourada e a boca na linha coral — o tom de pele ajusta-se ao corpo todo!", 13 if land else 15, Color("#cfe6e4"))
+
+	var cap_row := HBoxContainer.new(); cap_row.add_theme_constant_override("separation", 8); vb.add_child(cap_row)
+	var b_cam := _button(cap_row, "📷 Tirar Selfie", func():
+		if not FaceCustomizer.trigger_capture(true):
+			_open_desktop_face_picker(), false, false, 42.0 if land else 48.0, 15 if land else 16)
+	b_cam.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b_cam.add_theme_stylebox_override("normal", _btn_box(Color(0.08, 0.34, 0.38, 0.90), Color("#7ff0dd"), 8))
+	var b_gal := _button(cap_row, "🖼 Escolher Foto", func():
+		if not FaceCustomizer.trigger_capture(false):
+			_open_desktop_face_picker(), false, false, 42.0 if land else 48.0, 15 if land else 16)
+	b_gal.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	if face_raw_img != null and not face_raw_img.is_empty():
+		var mid_row := HBoxContainer.new(); mid_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		mid_row.add_theme_constant_override("separation", 12); vb.add_child(mid_row)
+
+		var p_frame := PanelContainer.new()
+		p_frame.add_theme_stylebox_override("panel", _btn_box(Color(0, 0.08, 0.12, 0.9), Color("#7ff0dd"), 4))
+		mid_row.add_child(p_frame)
+		face_preview_tr = TextureRect.new()
+		var psz := 156.0 if land else 176.0
+		face_preview_tr.custom_minimum_size = Vector2(psz, psz)
+		face_preview_tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		face_preview_tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		face_preview_tr.mouse_filter = Control.MOUSE_FILTER_STOP
+		face_preview_tr.gui_input.connect(func(ev: InputEvent):
+			if ev is InputEventMouseButton:
+				var mb := ev as InputEventMouseButton
+				if mb.button_index == MOUSE_BUTTON_LEFT:
+					face_dragging = mb.pressed
+					face_drag_p = mb.position
+			elif ev is InputEventMouseMotion and face_dragging:
+				var mm := ev as InputEventMouseMotion
+				var d_uv := (mm.position - face_drag_p) / maxf(psz, 60.0)
+				face_drag_p = mm.position
+				var zm_k := maxf(float(face_state.get("zoom", 1.25)), 0.7)
+				face_state.ox = clampf(float(face_state.get("ox", 0.0)) - d_uv.x / zm_k, -0.42, 0.42)
+				face_state.oy = clampf(float(face_state.get("oy", 0.0)) - d_uv.y / zm_k, -0.42, 0.42)
+				_rebake_face_live()
+			elif ev is InputEventScreenDrag:
+				var sd := ev as InputEventScreenDrag
+				var d_uv2 := sd.relative / maxf(psz, 60.0)
+				var zm_k2 := maxf(float(face_state.get("zoom", 1.25)), 0.7)
+				face_state.ox = clampf(float(face_state.get("ox", 0.0)) - d_uv2.x / zm_k2, -0.42, 0.42)
+				face_state.oy = clampf(float(face_state.get("oy", 0.0)) - d_uv2.y / zm_k2, -0.42, 0.42)
+				_rebake_face_live())
+		p_frame.add_child(face_preview_tr)
+
+		var ctrl_vb := VBoxContainer.new(); ctrl_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ctrl_vb.add_theme_constant_override("separation", 6); mid_row.add_child(ctrl_vb)
+		_text(ctrl_vb, "Arrasta a foto para centrar", 13 if land else 14, Color("#a9eae2"))
+
+		var z_row := HBoxContainer.new(); z_row.add_theme_constant_override("separation", 6); ctrl_vb.add_child(z_row)
+		var bz_m := _button(z_row, "Zoom −", func():
+			face_state.zoom = clampf(float(face_state.get("zoom", 1.25)) - 0.14, 0.75, 3.0); _rebake_face_live(), false, false, 36.0, 14)
+		bz_m.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var bz_p := _button(z_row, "Zoom +", func():
+			face_state.zoom = clampf(float(face_state.get("zoom", 1.25)) + 0.14, 0.75, 3.0); _rebake_face_live(), false, false, 36.0, 14)
+		bz_p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+		var t_row := HBoxContainer.new(); t_row.add_theme_constant_override("separation", 6); ctrl_vb.add_child(t_row)
+		var bt_m := _button(t_row, "Pele −Sol", func():
+			face_state.tan_bias = clampf(float(face_state.get("tan_bias", 0.04)) - 0.06, -0.18, 0.24); _rebake_face_live(), false, false, 36.0, 14)
+		bt_m.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var bt_p := _button(t_row, "Pele +Sol", func():
+			face_state.tan_bias = clampf(float(face_state.get("tan_bias", 0.04)) + 0.06, -0.18, 0.24); _rebake_face_live(), false, false, 36.0, 14)
+		bt_p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+		var br_rst := _button(ctrl_vb, "Centrar Mira", func():
+			face_state.ox = 0.0; face_state.oy = 0.0; face_state.zoom = 1.25; face_state.tan_bias = 0.04; _rebake_face_live(), false, false, 34.0, 13)
+		br_rst.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+		_rebake_face_live()
+	else:
+		_text(vb, "Tira uma selfie frontal com boa luz para projetar o teu rosto em 3D e ajustar a pele do surfista!", 14 if land else 16, Color("#ffe9a8"))
+
+	var bot_row := HBoxContainer.new(); bot_row.add_theme_constant_override("separation", 8); vb.add_child(bot_row)
+	if face_raw_img != null and not face_raw_img.is_empty():
+		var b_ok := _button(bot_row, "✔ Guardar a Minha Cara", func():
+			if face_baked_img != null:
+				FaceCustomizer.save_baked(face_baked_img, face_state.get("skin", Color("#c98e6b")) as Color, float(face_state.get("ox", 0.0)), float(face_state.get("oy", 0.0)), float(face_state.get("zoom", 1.25)), float(face_state.get("tan_bias", 0.04)))
+			_show_customize(), true, false, 48.0 if land else 56.0, 17 if land else 19)
+		b_ok.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if bool(face_state.get("enabled", false)):
+		var b_clr := _button(bot_row, "🗑 Cara Original", func():
+			FaceCustomizer.clear_saved()
+			face_state.enabled = false; face_state.tex = null
+			_apply_saved_face(); _show_customize(), false, false, 48.0 if land else 56.0, 15 if land else 17)
+		b_clr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var b_back := _button(bot_row, "Voltar", func():
+		face_state = FaceCustomizer.load_saved_state()
+		_apply_saved_face(); _show_customize(), false, false, 48.0 if land else 56.0, 16 if land else 18)
+	b_back.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 func _preview_spec(sp: Dictionary, is_daily := false) -> void:
 	var cfg := WaveDNA.spec_to_cfg(sp, is_daily)
@@ -1270,6 +1436,11 @@ func _process(dt_in: float) -> void:
 		elif g.stage == "heat" and not menu: _show_heat()
 		elif g.stage == "gear" and not menu: _show_gear()
 		elif g.stage == "over" and not menu: _show_over()
+	var cap_img := FaceCustomizer.poll_capture()
+	if cap_img != null:
+		face_raw_img = cap_img
+		face_state.ox = 0.0; face_state.oy = 0.0; face_state.zoom = 1.25; face_state.tan_bias = 0.04; face_state.enabled = true
+		_show_face_studio()
 	_render(dt)
 	sound.update_mix(real_dt, V, started, menu != null, shot_path != "")
 	hud.queue_redraw()
@@ -1399,7 +1570,7 @@ func _render(dt: float) -> void:
 	var pad := 0.0; var push := 0.0; var head := NAN
 	var ride_va: float = s.ang * 0.8 - 0.15
 	if customizing or showcase:
-		pad = 0.0; push = 0.0; head = 0.10 if customizing else (sin(t * 1.10) * 0.34 - 0.15)
+		pad = 0.0; push = 0.0; head = (0.72 if active_menu == "face" else 0.48) if customizing else (sin(t * 1.10) * 0.34 - 0.15)
 	elif V.ph == "forma": pad = 1.0; head = PI * 0.5
 	elif V.ph == "drop":
 		# Quick athletic pop-up (0..0.44s) angled diagonally down the shoulder so feet plant cleanly before racing down the wall
@@ -1453,13 +1624,13 @@ func _render(dt: float) -> void:
 	var idle_demo := customizing or not started
 	var demo_carve := (0.0 if customizing else sin(t * 1.15) * 0.42) if idle_demo else 0.0
 	var demo_comp := (0.0 if customizing else (0.5 + 0.5 * sin(t * 2.30 - 0.6)) * 0.36) if idle_demo else 0.0
-	var demo_ang := (0.05 if customizing else sin(t * 1.15) * 0.22) if idle_demo else 0.0
+	var demo_ang := ((0.46 if active_menu == "face" else 0.32) if customizing else sin(t * 1.15) * 0.22) if idle_demo else 0.0
 	var demo_lift := 0.0
 	var pose_ang := demo_ang if idle_demo else float(s.ang)
 	var pose_lean := (0.0 if customizing else (sin(t * 1.15 + 0.3) * 0.46)) if idle_demo else clampf(s.ang * 1.2 + s.accs / 7000.0, -1, 1)
 	var fp_now := shot == "pov" and not customizing and not wiping
 	surfer.set_first_person(fp_now, pad < 0.20)
-	surfer.pose(X0, 0.0, pose_ang, air * 2.2 + flt_lift + pump_hop + s_hop + demo_lift, spin, (0.08 if customizing else (0.24 + 0.14 * demo_comp)) if idle_demo else (1.0 if V.tube else (0.25 if air > 0.0 else 0.34 + turn)), V.tube,
+	surfer.pose(X0, 0.0, pose_ang, air * 2.2 + flt_lift + pump_hop + s_hop + demo_lift, spin, ((0.08 if active_menu == "face" else 0.18) if customizing else (0.24 + 0.14 * demo_comp)) if idle_demo else (1.0 if V.tube else (0.25 if air > 0.0 else 0.34 + turn)), V.tube,
 		pose_lean, t, pad, ref_cam, head, push, kick, s.alt,
 		{"comp": demo_comp if idle_demo else comp_s, "carve": demo_carve if idle_demo else carve_s, "stall": s.get("stall", 0.0), "pad_ph": pad_ph, "strk_k": strk_k, "pump_c": pump_c, "pump_pitch": pump_pitch, "claim": claim, "air_k": air, "grab_k": (1.0 if bool(s.get("grab", false)) else 0.0), "studio": customizing})
 	var Lp := Foam.lip_at(0.0)
@@ -1856,11 +2027,18 @@ func _camera(X0: float, dt: float, pad := 0.0, s := {}, push := 0.0, strk_k := 0
 		var ca := t * (0.45 if customizing else 0.32)
 		var dist_k := 1.0 if customizing else 1.22
 		if _is_landscape():
-			# Frame surfer & curling wave on left half while panel sits cleanly on right
-			want = sp + Vector3((3.8 + 0.35 * cos(ca)) * dist_k, 1.28 if customizing else 1.15, (2.2 * sin(ca) + 1.35) * dr3)
-			var fwd_h := Vector3(sp.x - want.x, 0.0, sp.z - want.z).normalized()
-			var cam_right := fwd_h.cross(Vector3.UP)
-			look = sp + Vector3(0.0, 0.66 if customizing else 0.72, 0.0) + cam_right * (1.12 if customizing else 1.25)
+			if active_menu == "face":
+				# Direct front-portrait bust framing matching surfer's forward-3/4 gaze (+X, +Z*dr3)!
+				want = sp + Vector3(0.95, 1.55, 0.92 * dr3)
+				var fwd_f := (sp + Vector3(0.0, 1.50, 0.0) - want).normalized()
+				var right_f := fwd_f.cross(Vector3.UP).normalized()
+				look = sp + Vector3(0.0, 1.48, 0.0) + right_f * 0.38
+			else:
+				# Frame surfer & curling wave on left half in 3/4 athletic stance clear of the right panel
+				want = sp + Vector3((3.15 + 0.22 * cos(ca)) if customizing else (3.8 + 0.35 * cos(ca)) * dist_k, 1.22 if customizing else 1.15, ((1.45 * sin(ca) + 1.35) if customizing else (2.2 * sin(ca) + 1.35)) * dr3)
+				var fwd_h := Vector3(sp.x - want.x, 0.0, sp.z - want.z).normalized()
+				var cam_right := fwd_h.cross(Vector3.UP)
+				look = sp + Vector3(0.0, 0.78 if customizing else 0.72, 0.0) + cam_right * (0.98 if customizing else 1.25)
 		else:
 			# Frame hero wave & surfer in upper 42% above lower panel
 			want = sp + Vector3((3.6 + 0.4 * cos(ca)) * dist_k, 1.48 if customizing else 1.26, (2.4 * sin(ca) + 1.45) * dr3)

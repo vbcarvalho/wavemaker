@@ -11,11 +11,18 @@ const MODELS := {
 	"adam": "res://assets/mixamo/adam.glb",
 }
 const SKIN_TONES := {
-	"remy": Color("#d6a382"),
-	"bryce": Color("#d29b79"),
-	"sophie": Color("#cfa082"),
-	"kate": Color("#cfa082"),
-	"adam": Color("#c89574"),
+	"remy": Color("#c98e6b"),
+	"bryce": Color("#c68c69"),
+	"sophie": Color("#cc9372"),
+	"kate": Color("#ca9272"),
+	"adam": Color("#c28867"),
+}
+const FACE_CFG := {
+	"remy":   {"eye_y": 1.648, "neck_y": 1.485, "fz": 0.038, "fw": 0.076, "fh": 0.098},
+	"bryce":  {"eye_y": 1.618, "neck_y": 1.465, "fz": 0.028, "fw": 0.072, "fh": 0.094},
+	"sophie": {"eye_y": 1.638, "neck_y": 1.480, "fz": -0.002, "fw": 0.068, "fh": 0.090},
+	"kate":   {"eye_y": 1.634, "neck_y": 1.475, "fz": 0.052, "fw": 0.069, "fh": 0.091},
+	"adam":   {"eye_y": 1.628, "neck_y": 1.495, "fz": 0.024, "fw": 0.072, "fh": 0.095},
 }
 const ANIMS_PATH := "res://assets/mixamo/anims.res"
 const TARGET_H := 1.76
@@ -34,6 +41,7 @@ static var _scenes := {}
 static var _scaled_libs := {}
 static var _surf_shader: Shader
 static var _bikini_shader: Shader
+static var _body_skin_shader: Shader
 static var _tight_meshes := {}
 
 var char_id := "remy"
@@ -52,6 +60,10 @@ var head_meshes: Array[MeshInstance3D] = []
 var base_colors := {} # mat -> Color
 var bikini_mats: Array[ShaderMaterial] = []
 var bikini_top_mats: Array[StandardMaterial3D] = []
+var body_skin_mats: Array[ShaderMaterial] = []
+var face_overlay_meshes: Array[MeshInstance3D] = []
+var has_custom_face := false
+var custom_skin_col := Color.WHITE
 
 var model_scale := 1.0
 var foot_rest_y := 0.09
@@ -68,10 +80,11 @@ static func _get_surf_shader() -> Shader:
 uniform vec3 accent : source_color = vec3(1.0, 0.35, 0.24);
 uniform vec3 neo_col : source_color = vec3(0.08, 0.11, 0.14);
 uniform vec3 trim_col : source_color = vec3(0.95, 0.98, 0.98);
+uniform vec3 skin_col : source_color = vec3(0.79, 0.56, 0.42);
 uniform vec3 tube_tint : source_color = vec3(0.22, 0.88, 0.80);
 uniform float tube_sh = 0.0;
 uniform float ms = 1.0;
-uniform float mode = 0.0; // 0 = full/top neoprene wetsuit, 1 = surf rashguard top, 2 = boardshorts
+uniform float mode = 0.0; // 0 = full/top neoprene wetsuit, 1 = surf rashguard top, 2 = boardshorts, 3 = shirtless athletic skin
 varying highp vec3 mp;
 varying vec3 mn;
 
@@ -82,16 +95,27 @@ void vertex() {
 
 void fragment() {
 	// Subtle neoprene / lycra micro-knit weave texture
-	highp float knit = sin(mp.x * 240.0) * sin(mp.y * 240.0) * 0.018;
+	highp float knit = sin(mp.x * 240.0) * sin(mp.y * 240.0) * 0.016;
 	vec3 col = neo_col + vec3(knit);
 	float is_accent = 0.0;
+	float is_skin = 0.0;
 
-	if (mode > 1.5) {
+	if (mode > 2.5) {
+		// Sculpted shirtless sun-bronzed male surfer torso
+		is_skin = 1.0;
+		float pec_line = exp(-pow((mp.y - 1.245) / 0.022, 2.0)) * smoothstep(0.018, 0.12, abs(mp.x)) * (1.0 - smoothstep(0.12, 0.17, abs(mp.x))) * step(0.02, mp.z);
+		float sternum = exp(-pow(mp.x / 0.016, 2.0)) * smoothstep(1.02, 1.32, mp.y) * (1.0 - smoothstep(1.34, 1.42, mp.y)) * step(0.02, mp.z);
+		float abs_groove = sin((mp.y - 1.02) * 52.0) * 0.5 + 0.5;
+		float abs_k = abs_groove * exp(-pow((abs(mp.x) - 0.045) / 0.035, 2.0)) * smoothstep(0.98, 1.05, mp.y) * (1.0 - smoothstep(1.18, 1.23, mp.y)) * step(0.03, mp.z);
+		float micro = sin(mp.x * 95.0 + mp.y * 70.0) * 0.012;
+		float shade = 0.96 + micro - 0.08 * pec_line - 0.05 * sternum - 0.04 * abs_k;
+		col = skin_col * shade;
+	} else if (mode > 1.5) {
 		// Boardshorts: vibrant surf color with contrast waistband, side surf stripe & bottom thigh trim
 		col = accent + vec3(knit * 0.8);
 		float hem_y = 0.565 + 0.018 * clamp(abs(mp.x) / 0.17, 0.0, 1.0);
 		float hem = smoothstep(hem_y - 0.008, hem_y + 0.006, mp.y) * (1.0 - smoothstep(hem_y + 0.028, hem_y + 0.036, mp.y));
-		float waist = smoothstep(0.915, 0.928, mp.y) * (1.0 - smoothstep(0.975, 0.990, mp.y));
+		float waist = smoothstep(0.915, 0.928, mp.y);
 		float side = (1.0 - smoothstep(0.012, 0.024, abs(mp.z))) * step(0.11, abs(mp.x)) * step(hem_y, mp.y) * step(mp.y, 0.94);
 		float pat = clamp(max(waist, max(hem, side * 0.88)), 0.0, 1.0);
 		col = mix(col, trim_col, pat);
@@ -118,10 +142,10 @@ void fragment() {
 		col = mix(col, col * mix(vec3(0.56, 0.80, 0.84), tube_tint * 0.96 + vec3(0.18), 0.45), tube_sh * 0.56);
 	}
 	ALBEDO = col;
-	ROUGHNESS = mode > 1.5 ? 0.54 : 0.48;
-	SPECULAR = mode > 1.5 ? 0.42 : 0.48;
-	RIM = 0.20 + 0.24 * tube_sh;
-	RIM_TINT = 0.36;
+	ROUGHNESS = is_skin > 0.5 ? 0.44 : (mode > 1.5 ? 0.54 : 0.46);
+	SPECULAR = is_skin > 0.5 ? 0.46 : (mode > 1.5 ? 0.42 : 0.50);
+	RIM = (is_skin > 0.5 ? 0.12 : 0.20) + 0.22 * tube_sh;
+	RIM_TINT = 0.32;
 	METALLIC = 0.0;
 }"""
 	return _surf_shader
@@ -130,7 +154,7 @@ static func _get_bikini_shader() -> Shader:
 	if _bikini_shader == null:
 		_bikini_shader = Shader.new()
 		_bikini_shader.code = """shader_type spatial;
-uniform vec3 skin_col : source_color = vec3(0.76, 0.59, 0.50);
+uniform vec3 skin_col : source_color = vec3(0.80, 0.58, 0.45);
 uniform vec3 accent : source_color = vec3(1.0, 0.35, 0.24);
 uniform vec3 trim_col : source_color = vec3(0.95, 0.98, 0.98);
 uniform vec3 tube_tint : source_color = vec3(0.22, 0.88, 0.80);
@@ -143,26 +167,145 @@ void vertex() {
 }
 
 void fragment() {
-	// Pure bikini bottoms band on Ch02_Cloth (everything above waist / sleeves discarded cleanly)
-	if (mp.y > 0.908 || abs(mp.x) > 0.215) discard;
-	highp float knit = sin(mp.x * 260.0) * sin(mp.y * 260.0) * 0.015;
-	float hip_dip = 0.030 * (1.0 - smoothstep(0.02, 0.13, abs(mp.x)));
-	float bot_top = 0.905 - hip_dip * 0.42;
-	float bot_trim = smoothstep(bot_top - 0.014, bot_top - 0.006, mp.y);
-	vec3 col = mix(accent + vec3(knit), trim_col, bot_trim * 0.88);
+	// Skinned female torso, arms, triangle halter bikini top & V-cut bikini bottom on smooth-normal sculpted Ch02_Cloth
+	if (mp.y < 0.752) discard;
+	highp float knit = sin(mp.x * 260.0) * sin(mp.y * 260.0) * 0.014;
+	float ax = abs(mp.x);
+
+	// 1. Athletic V-cut bikini bottoms covering hips & inner briefs completely (y = 0.755..0.892)
+	float hip_v = 0.026 * smoothstep(0.02, 0.12, ax);
+	float bot_top = 0.874 + hip_v;
+	float is_bot = (1.0 - smoothstep(bot_top - 0.005, bot_top + 0.005, mp.y)) * step(ax, 0.19);
+	float bot_trim = smoothstep(bot_top - 0.015, bot_top - 0.005, mp.y) * is_bot;
+
+	// 2. Sculpted triangle halter bikini top + thin shoulder straps + back clasp band
+	float cup_cx = 0.056;
+	float cup_w = clamp(1.0 - (mp.y - 1.215) / 0.135, 0.14, 1.0) * 0.064;
+	float in_cup = (1.0 - smoothstep(cup_w - 0.007, cup_w + 0.005, abs(ax - cup_cx)))
+		* smoothstep(1.208, 1.218, mp.y) * (1.0 - smoothstep(1.345, 1.355, mp.y)) * step(-0.01, mp.z);
+	float center_tie = (1.0 - smoothstep(0.020, 0.028, ax)) * smoothstep(1.218, 1.226, mp.y) * (1.0 - smoothstep(1.244, 1.252, mp.y)) * step(0.02, mp.z);
+	float strap_x = mix(0.054, 0.042, clamp((mp.y - 1.34) / 0.12, 0.0, 1.0));
+	float halter = (1.0 - smoothstep(0.010, 0.015, abs(ax - strap_x))) * smoothstep(1.335, 1.345, mp.y) * (1.0 - smoothstep(1.465, 1.475, mp.y)) * step(-0.045, mp.z);
+	float back_band = smoothstep(1.228, 1.236, mp.y) * (1.0 - smoothstep(1.262, 1.270, mp.y)) * step(mp.z, 0.015) * step(ax, 0.155);
+	float is_top = clamp(max(max(in_cup, center_tie), max(halter, back_band)), 0.0, 1.0);
+	float top_trim = clamp(in_cup * smoothstep(cup_w - 0.014, cup_w - 0.004, abs(ax - cup_cx)), 0.0, 1.0);
+
+	float fabric = clamp(max(is_bot, is_top), 0.0, 1.0);
+	float trim_k = clamp(max(bot_trim, top_trim), 0.0, 1.0);
+	vec3 fab_col = mix(accent + vec3(knit), trim_col, trim_k * 0.88);
+
+	// Smooth athletic midriff toning matched seamlessly to Ch02_Body skin brightness
+	float linea = exp(-pow(mp.x / 0.014, 2.0)) * smoothstep(0.95, 1.03, mp.y) * (1.0 - smoothstep(1.17, 1.21, mp.y)) * step(0.02, mp.z);
+	vec3 sk_col = skin_col * (0.88 - 0.04 * linea);
+	vec3 col = mix(sk_col, fab_col, fabric);
+
 	if (tube_sh > 0.01) {
 		col = mix(col, col * mix(vec3(0.56, 0.80, 0.84), tube_tint * 0.96 + vec3(0.18), 0.45), tube_sh * 0.50);
 	}
 	ALBEDO = col;
-	ROUGHNESS = 0.46;
-	SPECULAR = 0.44;
-	RIM = 0.22 + 0.20 * tube_sh;
-	RIM_TINT = 0.36;
+	ROUGHNESS = mix(0.44, 0.46, fabric);
+	SPECULAR = 0.46;
+	RIM = mix(0.12, 0.22, fabric) + 0.20 * tube_sh;
+	RIM_TINT = 0.34;
 	METALLIC = 0.0;
 }"""
 	return _bikini_shader
 
-static func _get_tight_mesh(orig: Mesh, key: String, cid: String, ms: float) -> Mesh:
+static func _get_body_skin_shader() -> Shader:
+	if _body_skin_shader == null:
+		_body_skin_shader = Shader.new()
+		_body_skin_shader.code = """shader_type spatial;
+uniform sampler2D orig_tex : source_color, filter_linear_mipmap;
+uniform sampler2D face_tex : source_color, filter_linear_mipmap;
+uniform vec3 skin_tone : source_color = vec3(0.79, 0.56, 0.42);
+uniform vec3 swim_accent : source_color = vec3(1.0, 0.35, 0.24);
+uniform vec3 swim_trim : source_color = vec3(0.95, 0.98, 0.98);
+uniform vec3 tube_tint : source_color = vec3(0.22, 0.88, 0.80);
+uniform float is_bikini_body = 0.0;
+uniform float has_orig = 1.0;
+uniform float has_face = 0.0;
+uniform float eye_y = 1.635;
+uniform float neck_y = 1.48;
+uniform float face_z = 0.03;
+uniform float face_w = 0.072;
+uniform float face_h = 0.094;
+uniform float tube_sh = 0.0;
+uniform float ms = 1.0;
+varying highp vec3 mp;
+varying vec3 mn;
+
+void vertex() {
+	mp = VERTEX * ms;
+	mn = NORMAL;
+}
+
+void fragment() {
+	vec3 base_t = has_orig > 0.5 ? texture(orig_tex, UV).rgb : vec3(0.86, 0.72, 0.62);
+	// Convert pale studio skin into rich sun-bronzed surfer skin while preserving tattoos, brows & shading detail
+	float lum = dot(base_t, vec3(0.299, 0.587, 0.114));
+	float detail = clamp(lum / 0.72, 0.34, 1.06);
+	vec3 bronzed = mix(base_t * vec3(0.88, 0.77, 0.70), skin_tone * detail, 0.72);
+	// Keep dark ink/tattoos/brows crisp, while recoloring Sophie's painted navy pelvis briefs & Remy's black inner briefs!
+	float is_pelvis_brief = step(0.71, mp.y) * step(mp.y, 0.96) * (1.0 - smoothstep(0.32, 0.48, lum));
+	float ink = (1.0 - smoothstep(0.18, 0.46, lum)) * (1.0 - is_pelvis_brief);
+	vec3 col = mix(bronzed, base_t * 0.85, ink * (1.0 - has_face * step(neck_y, mp.y)));
+	if (is_pelvis_brief > 0.02) {
+		if (is_bikini_body > 0.5) {
+			float b_trim = smoothstep(0.865, 0.882, mp.y);
+			vec3 b_col = mix(swim_accent, swim_trim, b_trim * 0.85);
+			col = mix(col, b_col, is_pelvis_brief);
+		} else {
+			col = mix(col, skin_tone * 0.88, is_pelvis_brief);
+		}
+	}
+
+	if (has_face > 0.5 && mp.y > neck_y && mp.z > face_z && mn.z > 0.05) {
+		float u = 0.5 + mp.x / (face_w * 2.0);
+		float v = 0.38 - (mp.y - eye_y) / (face_h * 2.0);
+		if (u > 0.01 && u < 0.99 && v > 0.01 && v < 0.99) {
+			vec3 f_col = texture(face_tex, vec2(u, v)).rgb;
+			float rx = (u - 0.5) / 0.44;
+			float ry = (v - 0.52) / 0.45;
+			float r2 = rx * rx + ry * ry;
+			float f_mask = (1.0 - smoothstep(0.50, 0.98, r2))
+				* smoothstep(0.06, 0.44, mn.z)
+				* smoothstep(neck_y, neck_y + 0.032, mp.y);
+			col = mix(col, f_col, clamp(f_mask, 0.0, 1.0));
+		}
+	}
+
+	if (tube_sh > 0.01) {
+		col = mix(col, col * mix(vec3(0.56, 0.80, 0.84), tube_tint * 0.96 + vec3(0.18), 0.45), tube_sh * 0.46);
+	}
+	ALBEDO = col;
+	ROUGHNESS = 0.44;
+	SPECULAR = 0.46;
+	RIM = 0.11 + 0.18 * tube_sh;
+	RIM_TINT = 0.28;
+	METALLIC = 0.0;
+}"""
+	return _body_skin_shader
+
+static func _seg_closest(p: Vector3, a: Vector3, b: Vector3) -> Vector3:
+	var ab := b - a
+	var l2 := ab.length_squared()
+	if l2 < 1e-6: return a
+	return a + ab * clampf((p - a).dot(ab) / l2, 0.0, 1.0)
+
+static func _clamp_to_seg(p: Vector3, a: Vector3, b: Vector3, r0: float, r1: float, blend: float) -> Vector3:
+	var ab := b - a
+	var l2 := ab.length_squared()
+	if l2 < 1e-6: return p
+	var t := clampf((p - a).dot(ab) / l2, 0.0, 1.0)
+	var c := a + ab * t
+	var d := p - c
+	var dist := d.length()
+	var target_r := lerpf(r0, r1, t)
+	if dist > target_r and dist > 1e-5:
+		return c + (d / dist) * lerpf(dist, target_r, blend)
+	return p
+
+static func _get_tight_mesh(orig: Mesh, key: String, cid: String, ms: float, sk_ref: Skeleton3D = null) -> Mesh:
 	if _tight_meshes.has(key):
 		return _tight_meshes[key]
 	if not (orig is ArrayMesh):
@@ -174,30 +317,153 @@ static func _get_tight_mesh(orig: Mesh, key: String, cid: String, ms: float) -> 
 	var verts := (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).duplicate()
 	var nv := verts.size()
 	var changed := false
+	var bp := {}
+	if sk_ref != null:
+		for bn: String in ["LeftArm", "LeftForeArm", "LeftHand", "RightArm", "RightForeArm", "RightHand", "Neck", "Head", "LeftUpLeg", "LeftLeg", "RightUpLeg", "RightLeg"]:
+			var bi := sk_ref.find_bone("mixamorig_" + bn)
+			if bi >= 0: bp[bn] = sk_ref.get_bone_global_rest(bi).origin * ms
 	for i in nv:
 		var v := verts[i]
 		var mv := v * ms
-		if cid == "remy" and "Bottom" in key:
-			# Trim Remy's baggy cargo pockets smoothly into straight boardshorts cut
-			var rx := absf(mv.x)
-			if rx > 0.175 and mv.y < 0.90:
-				v.x = signf(v.x) * lerpf(absf(v.x), 0.165 / ms, smoothstep(0.175, 0.24, rx))
+		if cid == "sophie" and "Cloth" in key:
+			# Sculpt baggy poncho sweater tightly onto anatomical female spine, hourglass waist, bust & toned arms
+			var arm_zone := absf(mv.x) > 0.155 and mv.y > 1.26
+			if arm_zone and bp.has("LeftArm") and bp.has("RightHand"):
+				var s_pre := "Left" if mv.x > 0.0 else "Right"
+				if (mv.x * (bp[s_pre + "Arm"] as Vector3).x) < 0.0:
+					s_pre = "Right" if s_pre == "Left" else "Left"
+				var p_a: Vector3 = bp[s_pre + "Arm"]
+				var p_f: Vector3 = bp[s_pre + "ForeArm"]
+				var p_h: Vector3 = bp[s_pre + "Hand"]
+				var d_upper := (mv - _seg_closest(mv, p_a, p_f)).length()
+				var d_fore := (mv - _seg_closest(mv, p_f, p_h)).length()
+				if d_upper <= d_fore:
+					mv = _clamp_to_seg(mv, p_a, p_f, 0.041, 0.033, 0.96)
+				else:
+					mv = _clamp_to_seg(mv, p_f, p_h, 0.033, 0.0235, 0.96)
 				changed = true
+			else:
+				# Spine-centered anatomical female surfer torso profile (erases wide poncho batwings completely!)
+				var sp_z := lerpf(-0.012, -0.048, clampf((mv.y - 0.90) / 0.56, 0.0, 1.0))
+				if mv.y > 1.41 and bp.has("Neck"):
+					var nk: Vector3 = bp["Neck"]
+					var r_nk := Vector2(mv.x - nk.x, mv.z - nk.z).length()
+					if r_nk > 0.048:
+						var sc_n := lerpf(1.0, 0.048 / r_nk, smoothstep(1.41, 1.48, mv.y) * 0.94)
+						mv.x = nk.x + (mv.x - nk.x) * sc_n
+						mv.z = nk.z + (mv.z - nk.z) * sc_n
+				else:
+					var waist_u := sin(PI * clampf((mv.y - 0.88) / 0.36, 0.0, 1.0))
+					var bust_u := sin(PI * clampf((mv.y - 1.20) / 0.19, 0.0, 1.0))
+					var shld_u := smoothstep(1.30, 1.41, mv.y)
+					var max_rx := lerpf(0.128, 0.106, waist_u) + 0.016 * bust_u + 0.036 * shld_u
+					var max_rz_f := lerpf(0.082, 0.072, waist_u) + 0.034 * bust_u
+					var max_rz_b := lerpf(0.080, 0.068, waist_u) + 0.010 * shld_u
+					var dz := mv.z - sp_z
+					var rz_lim := max_rz_f if dz >= 0.0 else max_rz_b
+					var ell := sqrt(pow(mv.x / max_rx, 2.0) + pow(dz / rz_lim, 2.0))
+					if ell > 1.0:
+						var k_pull := lerpf(1.0, 1.0 / ell, 0.94)
+						mv.x *= k_pull
+						mv.z = sp_z + dz * k_pull
+					if mv.y < 0.86:
+						var drop_k := 1.0 - smoothstep(0.81, 0.86, mv.y)
+						mv.y -= 0.052 * drop_k
+						mv.x *= 1.0 + 0.22 * drop_k
+						mv.z *= 1.0 + 0.16 * drop_k
+				changed = true
+			v = mv / ms
+		elif cid == "remy":
+			if "Top" in key:
+				# Sculpt baggy T-shirt into athletic V-tapered shirtless male surfer torso & biceps
+				if absf(mv.x) > 0.175 and bp.has("LeftArm"):
+					var s_pre := "Left" if (mv.x * (bp["LeftArm"] as Vector3).x) >= 0.0 else "Right"
+					mv = _clamp_to_seg(mv, bp[s_pre + "Arm"], bp[s_pre + "ForeArm"], 0.050, 0.041, 0.92)
+				elif mv.y > 1.42 and bp.has("Neck"):
+					var nk_r: Vector3 = bp["Neck"]
+					var rn := Vector2(mv.x - nk_r.x, mv.z - nk_r.z).length()
+					if rn > 0.058:
+						var sn := lerpf(1.0, 0.058 / rn, smoothstep(1.42, 1.50, mv.y) * 0.90)
+						mv.x = nk_r.x + (mv.x - nk_r.x) * sn
+						mv.z = nk_r.z + (mv.z - nk_r.z) * sn
+				else:
+					var waist_k := 1.0 - smoothstep(0.90, 1.32, mv.y)
+					mv.x *= 1.0 - (0.07 + 0.15 * waist_k)
+					mv.z *= 1.0 - (0.08 + 0.18 * waist_k)
+				v = mv / ms
+				changed = true
+			elif "Bottom" in key:
+				# Tailored athletic surf boardshorts hugging thighs + slightly raised waistband covering dark inner briefs
+				if mv.y < 0.88 and bp.has("LeftUpLeg"):
+					var s_pre := "Left" if (mv.x * (bp["LeftUpLeg"] as Vector3).x) >= 0.0 else "Right"
+					mv = _clamp_to_seg(mv, bp[s_pre + "UpLeg"], bp[s_pre + "Leg"], 0.084, 0.068, 0.85)
+				else:
+					mv.x *= 0.93; mv.z *= 0.92
+					mv.y += 0.026 * smoothstep(0.88, 0.95, mv.y)
+				v = mv / ms
+				changed = true
+		elif cid == "bryce":
+			if "Shirt" in key:
+				if absf(mv.x) > 0.18 and bp.has("LeftArm"):
+					var s_pre := "Left" if (mv.x * (bp["LeftArm"] as Vector3).x) >= 0.0 else "Right"
+					mv = _clamp_to_seg(mv, bp[s_pre + "Arm"], bp[s_pre + "ForeArm"], 0.049, 0.040, 0.88)
+				else:
+					var wk_b := 1.0 - smoothstep(0.90, 1.30, mv.y)
+					mv.x *= 1.0 - (0.05 + 0.12 * wk_b)
+					mv.z *= 1.0 - (0.06 + 0.14 * wk_b)
+				v = mv / ms; changed = true
+			elif "Short" in key and mv.y < 0.88 and bp.has("LeftUpLeg"):
+				var s_pre := "Left" if (mv.x * (bp["LeftUpLeg"] as Vector3).x) >= 0.0 else "Right"
+				mv = _clamp_to_seg(mv, bp[s_pre + "UpLeg"], bp[s_pre + "Leg"], 0.082, 0.066, 0.82)
+				v = mv / ms; changed = true
+		elif cid == "kate":
+			if "Shirt" in key:
+				# Erase bulky rolled-up street blouse elbow cuffs and cinch female 3/2 wetsuit waist
+				if absf(mv.x) > 0.165 and bp.has("LeftArm"):
+					var s_pre := "Left" if (mv.x * (bp["LeftArm"] as Vector3).x) >= 0.0 else "Right"
+					var p_a2: Vector3 = bp[s_pre + "Arm"]; var p_f2: Vector3 = bp[s_pre + "ForeArm"]; var p_h2: Vector3 = bp[s_pre + "Hand"]
+					if (mv - _seg_closest(mv, p_a2, p_f2)).length() <= (mv - _seg_closest(mv, p_f2, p_h2)).length():
+						mv = _clamp_to_seg(mv, p_a2, p_f2, 0.043, 0.034, 0.94)
+					else:
+						mv = _clamp_to_seg(mv, p_f2, p_h2, 0.034, 0.025, 0.94)
+				else:
+					var wk_k := sin(PI * clampf((mv.y - 0.90) / 0.36, 0.0, 1.0))
+					mv.x *= 1.0 - (0.07 + 0.13 * wk_k)
+					mv.z *= 1.0 - (0.08 + 0.15 * wk_k)
+				v = mv / ms; changed = true
+			elif "Pant" in key and mv.y < 0.88 and bp.has("LeftUpLeg"):
+				var s_pre := "Left" if (mv.x * (bp["LeftUpLeg"] as Vector3).x) >= 0.0 else "Right"
+				var p_ul: Vector3 = bp[s_pre + "UpLeg"]; var p_lg: Vector3 = bp[s_pre + "Leg"]
+				if mv.y >= p_lg.y:
+					mv = _clamp_to_seg(mv, p_ul, p_lg, 0.078, 0.056, 0.78)
+				v = mv / ms; changed = true
 		elif cid == "adam":
-			# Flatten Adam's hoodie collar/pouch & baggy sweatpants slightly into a tight 4/3mm wetsuit
 			if "Hoodie" in key:
-				if mv.y > 1.44 and mv.z < -0.04:
-					v.z = lerpf(v.z, -0.05 / ms, smoothstep(-0.04, -0.14, mv.z) * 0.72)
-					changed = true
-				elif mv.y < 1.18:
-					var hk := 1.0 - smoothstep(1.00, 1.18, mv.y)
-					v.x *= 1.0 - 0.11 * hk
-					v.z *= 1.0 - 0.13 * hk
-					changed = true
+				# Eliminate street hoodie lump strictly around neck (|x| < 0.145) so T-pose shoulders/arms never pinch!
+				if mv.y > 1.42 and absf(mv.x) < 0.145 and bp.has("Neck"):
+					var nk_a: Vector3 = bp["Neck"]
+					mv.y = minf(mv.y, 1.50)
+					var ra := Vector2(mv.x - nk_a.x, mv.z - nk_a.z).length()
+					if ra > 0.056:
+						var sa := lerpf(1.0, 0.056 / ra, smoothstep(1.42, 1.47, mv.y) * 0.95)
+						mv.x = nk_a.x + (mv.x - nk_a.x) * sa
+						mv.z = nk_a.z + (mv.z - nk_a.z) * sa
+				elif absf(mv.x) >= 0.18 and bp.has("LeftArm"):
+					var s_pre := "Left" if (mv.x * (bp["LeftArm"] as Vector3).x) >= 0.0 else "Right"
+					var pa3: Vector3 = bp[s_pre + "Arm"]; var pf3: Vector3 = bp[s_pre + "ForeArm"]; var ph3: Vector3 = bp[s_pre + "Hand"]
+					if (mv - _seg_closest(mv, pa3, pf3)).length() <= (mv - _seg_closest(mv, pf3, ph3)).length():
+						mv = _clamp_to_seg(mv, pa3, pf3, 0.052, 0.042, 0.88)
+					else:
+						mv = _clamp_to_seg(mv, pf3, ph3, 0.042, 0.030, 0.90)
+				else:
+					var hk := 1.0 - smoothstep(0.98, 1.24, mv.y)
+					mv.x *= 1.0 - (0.06 + 0.12 * hk)
+					mv.z *= 1.0 - (0.07 + 0.14 * hk)
+				v = mv / ms; changed = true
 			elif "Pants" in key and mv.y < 0.88:
 				var pk := smoothstep(0.15, 0.55, mv.y)
-				v.x = signf(v.x) * lerpf(absf(v.x), 0.095 / ms + maxf(0.0, absf(mv.x) - 0.095) * 0.65, 0.45 * pk)
-				v.z *= 1.0 - 0.12 * pk
+				v.x = signf(v.x) * lerpf(absf(v.x), 0.088 / ms + maxf(0.0, absf(mv.x) - 0.088) * 0.58, 0.52 * pk)
+				v.z *= 1.0 - 0.14 * pk
 				changed = true
 		verts[i] = v
 	if not changed:
@@ -208,6 +474,30 @@ static func _get_tight_mesh(orig: Mesh, key: String, cid: String, ms: float) -> 
 		if sl < arr.size() and arr[sl] != null:
 			out_arr[sl] = arr[sl]
 	out_arr[Mesh.ARRAY_VERTEX] = verts
+	# Recompute smooth welded vertex normals when sculpting skin-tight torsos (erases old sweater/shirt wrinkle normals!)
+	if (cid == "sophie" and "Cloth" in key) or (cid == "remy" and "Top" in key) or (cid == "kate" and "Shirt" in key) or (cid == "adam" and "Hoodie" in key):
+		var idx_arr: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+		if idx_arr.size() >= 3:
+			var nrms := PackedVector3Array(); nrms.resize(nv)
+			for ni in nv: nrms[ni] = Vector3.ZERO
+			var nt := idx_arr.size() / 3
+			for ti in nt:
+				var i0 := idx_arr[ti * 3]; var i1 := idx_arr[ti * 3 + 1]; var i2 := idx_arr[ti * 3 + 2]
+				var fn := (verts[i1] - verts[i0]).cross(verts[i2] - verts[i0])
+				nrms[i0] += fn; nrms[i1] += fn; nrms[i2] += fn
+			# Weld seam normals across coincident UV-split vertices (quantized to ~1.5mm)
+			var weld := {}
+			for ni in nv:
+				var vp := verts[ni] * ms
+				var wk := Vector3i(roundi(vp.x * 650.0), roundi(vp.y * 650.0), roundi(vp.z * 650.0))
+				weld[wk] = (weld.get(wk, Vector3.ZERO) as Vector3) + nrms[ni]
+			for ni in nv:
+				var vp := verts[ni] * ms
+				var wk := Vector3i(roundi(vp.x * 650.0), roundi(vp.y * 650.0), roundi(vp.z * 650.0))
+				var wn: Vector3 = weld[wk]
+				nrms[ni] = wn.normalized() if wn.length_squared() > 1e-10 else Vector3.UP
+			out_arr[Mesh.ARRAY_NORMAL] = nrms
+			out_arr[Mesh.ARRAY_TANGENT] = null
 	var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
 	var flags := Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if bones.size() == nv * 8 else 0
 	var nm := ArrayMesh.new()
@@ -342,18 +632,18 @@ func _add_surf_feet(is_bootie: bool) -> void:
 		if fwd_f.length_squared() < 0.01: fwd_f = Vector3.BACK
 		var right_f := fwd_f.cross(Vector3.UP).normalized()
 		var sc := 1.0 / model_scale
-		var sole_y := minf(p_toe.y, p_end.y) - 0.012 * sc
-		var rad := (0.052 if is_bootie else 0.038) * sc
-		var ank_y := p_ank.y + (0.035 * sc if is_bootie else -0.005 * sc)
-		var heel_p := Vector3(p_ank.x, sole_y + rad * 0.58, p_ank.z) - fwd_f * (0.048 * sc)
+		var sole_y := minf(p_toe.y, p_end.y) - 0.010 * sc
+		var rad := (0.044 if is_bootie else 0.036) * sc
+		var ank_y := p_ank.y + (0.082 * sc if is_bootie else 0.012 * sc)
+		var heel_p := Vector3(p_ank.x, sole_y + rad * 0.56, p_ank.z) - fwd_f * (0.038 * sc)
 		var ank_p := Vector3(p_ank.x, ank_y, p_ank.z)
-		var mid_p := Vector3(lerpf(p_ank.x, p_toe.x, 0.52), sole_y + rad * 0.68, lerpf(p_ank.z, p_toe.z, 0.52))
-		var ball_p := Vector3(p_toe.x, sole_y + rad * 0.50, p_toe.z)
-		var tip_p := Vector3(p_end.x, sole_y + rad * 0.35, p_end.z) + fwd_f * (0.018 * sc)
+		var mid_p := Vector3(lerpf(p_ank.x, p_toe.x, 0.50), sole_y + rad * 0.66, lerpf(p_ank.z, p_toe.z, 0.50))
+		var ball_p := Vector3(p_toe.x, sole_y + rad * 0.46, p_toe.z)
+		var tip_p := Vector3(p_toe.lerp(p_end, 0.72).x, sole_y + rad * 0.34, p_toe.lerp(p_end, 0.72).z) + fwd_f * (0.005 * sc)
 
 		var slices := [
-			[ank_p, rad * 0.92, rad * 0.95],
-			[heel_p.lerp(ank_p, 0.5), rad * 1.02, rad * 1.15],
+			[ank_p, rad * (1.22 if is_bootie else 0.92), rad * (1.25 if is_bootie else 0.95)],
+			[heel_p.lerp(ank_p, 0.5), rad * 1.06, rad * 1.15],
 			[mid_p, rad * 1.05, rad * 0.85],
 			[ball_p, rad * 1.12, rad * 0.52],
 			[tip_p, rad * 0.72, rad * 0.30],
@@ -399,13 +689,16 @@ func _setup_surf_gear() -> void:
 			continue
 		if "Head" in nm or "Hair" in nm or "Eyelash" in nm or "Eye" in nm or "Beard" in nm:
 			head_meshes.append(m3)
+		if "Eyelash" in nm or "Eye" in nm or "Beard" in nm:
+			face_overlay_meshes.append(m3)
 
 		var is_apparel := ("Top" in nm or "Shirt" in nm or "Cloth" in nm or "Hoodie" in nm or "Pant" in nm or "Bottom" in nm or "Short" in nm)
 		if is_apparel:
-			m3.mesh = _get_tight_mesh(m3.mesh, char_id + "_" + nm, char_id, model_scale)
+			m3.mesh = _get_tight_mesh(m3.mesh, char_id + "_" + nm, char_id, model_scale, sk)
+			var def_skin: Color = SKIN_TONES.get(char_id, Color("#c98e6b"))
 			if char_id == "sophie":
 				var bm := ShaderMaterial.new(); bm.shader = _get_bikini_shader()
-				bm.set_shader_parameter("skin_col", Color("#b68a74"))
+				bm.set_shader_parameter("skin_col", def_skin)
 				bm.set_shader_parameter("ms", model_scale)
 				bm.set_shader_parameter("accent", Color("#ff5a3c"))
 				bm.set_shader_parameter("trim_col", Color("#f3faf9"))
@@ -416,14 +709,39 @@ func _setup_surf_gear() -> void:
 			var mode_v := 0.0
 			if "Short" in nm or "Bottom" in nm: mode_v = 2.0
 			elif "Shirt" in nm or "Top" in nm:
-				mode_v = 0.0 if char_id == "kate" else 1.0
+				mode_v = 3.0 if char_id == "remy" else (0.0 if char_id == "kate" else 1.0)
 			sm.set_shader_parameter("ms", model_scale)
 			sm.set_shader_parameter("mode", mode_v)
+			sm.set_shader_parameter("skin_col", def_skin)
 			sm.set_shader_parameter("accent", Color("#ff5a3c"))
 			sm.set_shader_parameter("neo_col", Color("#141b22"))
 			sm.set_shader_parameter("trim_col", Color("#f3faf9"))
 			m3.material_override = sm
 			cloth_mats.append(sm)
+			continue
+
+		if "Body" in nm:
+			var bsm := ShaderMaterial.new(); bsm.shader = _get_body_skin_shader()
+			var orig_m := m3.get_active_material(0)
+			var orig_tex: Texture2D = null
+			if orig_m is BaseMaterial3D:
+				orig_tex = (orig_m as BaseMaterial3D).albedo_texture
+			bsm.set_shader_parameter("has_orig", 1.0 if orig_tex != null else 0.0)
+			if orig_tex != null:
+				bsm.set_shader_parameter("orig_tex", orig_tex)
+			var fcfg: Dictionary = FACE_CFG.get(char_id, FACE_CFG.remy)
+			bsm.set_shader_parameter("skin_tone", SKIN_TONES.get(char_id, Color("#c98e6b")))
+			bsm.set_shader_parameter("is_bikini_body", 1.0 if char_id == "sophie" else 0.0)
+			bsm.set_shader_parameter("swim_accent", Color("#ff5a3c"))
+			bsm.set_shader_parameter("swim_trim", Color("#f3faf9"))
+			bsm.set_shader_parameter("eye_y", float(fcfg.eye_y))
+			bsm.set_shader_parameter("neck_y", float(fcfg.neck_y))
+			bsm.set_shader_parameter("face_z", float(fcfg.fz))
+			bsm.set_shader_parameter("face_w", float(fcfg.fw))
+			bsm.set_shader_parameter("face_h", float(fcfg.fh))
+			bsm.set_shader_parameter("ms", model_scale)
+			m3.material_override = bsm
+			body_skin_mats.append(bsm)
 			continue
 
 		for si in m3.mesh.get_surface_count():
@@ -453,8 +771,24 @@ func _setup_surf_gear() -> void:
 	# Replace street sneakers/socks cleanly with bare feet (Remy, Bryce, Sophie) or 3mm neoprene reef booties (Adam); Kate already has bare toes
 	if char_id != "kate":
 		_add_surf_feet(char_id == "adam")
-	if char_id == "sophie":
-		_add_sophie_bikini_body()
+
+func set_custom_face(face_tex: Texture2D, skin_col: Color) -> void:
+	has_custom_face = face_tex != null
+	var use_skin: Color = skin_col if has_custom_face else SKIN_TONES.get(char_id, Color("#c98e6b"))
+	custom_skin_col = use_skin
+	for bsm in body_skin_mats:
+		bsm.set_shader_parameter("has_face", 1.0 if has_custom_face else 0.0)
+		bsm.set_shader_parameter("skin_tone", use_skin)
+		if has_custom_face:
+			bsm.set_shader_parameter("face_tex", face_tex)
+	for sm in cloth_mats:
+		sm.set_shader_parameter("skin_col", use_skin)
+	if char_id != "adam":
+		for fm in foot_mats:
+			fm.albedo_color = use_skin
+	var show_ov := (first_person == 0) and not has_custom_face
+	for om in face_overlay_meshes:
+		if om != null: om.visible = show_ov
 
 func _emit_ring_quad(st: SurfaceTool, c_ref: Vector3, p00: Vector3, p01: Vector3, p10: Vector3, p11: Vector3) -> void:
 	var out_d := ((p00 + p01 + p10 + p11) * 0.25 - c_ref)
@@ -594,6 +928,9 @@ func set_style(swim_col: Color, hair_col: Color) -> void:
 	for sm in cloth_mats:
 		sm.set_shader_parameter("accent", swim_col)
 		sm.set_shader_parameter("trim_col", trim)
+	for bsm in body_skin_mats:
+		bsm.set_shader_parameter("swim_accent", swim_col)
+		bsm.set_shader_parameter("swim_trim", trim)
 	for bm in bikini_top_mats:
 		bm.albedo_color = swim_col
 		base_colors[bm] = swim_col
@@ -607,6 +944,9 @@ func set_barrel_shade(sh: float, glow_c := Color(0.22, 0.88, 0.80)) -> void:
 	for sm in cloth_mats:
 		sm.set_shader_parameter("tube_sh", sk_sh)
 		sm.set_shader_parameter("tube_tint", glow_c)
+	for bsm in body_skin_mats:
+		bsm.set_shader_parameter("tube_sh", sk_sh)
+		bsm.set_shader_parameter("tube_tint", glow_c)
 	for bm in skin_mats:
 		var bc: Color = base_colors.get(bm, Color.WHITE)
 		bm.albedo_color = bc * tint
@@ -619,7 +959,11 @@ func set_first_person(fp_mode: int) -> void:
 	visible = fp_mode != 2
 	var show_hd := fp_mode == 0
 	for hm in head_meshes:
-		if hm != null: hm.visible = show_hd
+		if hm != null:
+			if has_custom_face and hm in face_overlay_meshes:
+				hm.visible = false
+			else:
+				hm.visible = show_hd
 	if sk:
 		var hs := 0.001 if fp_mode == 1 else 1.0
 		var ns := 0.25 if fp_mode == 1 else 1.0

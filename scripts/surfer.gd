@@ -115,6 +115,10 @@ func set_barrel_shade(sh: float, glow_c := Color(0.22, 0.88, 0.80)) -> void:
 	if human:
 		human.set_barrel_shade(sh, glow_c)
 
+func set_custom_face(face_tex: Texture2D, skin_col: Color) -> void:
+	if mixamo:
+		mixamo.set_custom_face(face_tex, skin_col)
+
 func set_first_person(fp: bool, stand_mode := false) -> void:
 	if mixamo:
 		mixamo.set_first_person(0 if not fp else (2 if stand_mode else 1))
