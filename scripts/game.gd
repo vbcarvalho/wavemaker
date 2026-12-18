@@ -220,19 +220,72 @@ var arc_mult_t := 0.0
 var arc_best := {}
 var arc_board := {}
 
+# Arrisca-ou-Sai (Bank-or-Burn), Hydro-Flow, Lab WaveDNA, Daily Swell & 3D Ghost
+const DAILY_MAX_TRIES := 3
+var special_mode := ""   # "", "daily", "custom", "challenge"
+var custom_spec := {}
+var custom_cfg := {}
+var challenge_code := ""
+var daily_date := ""
+var daily_tries := 0
+var daily_best := 0.0
+var daily_best_code := ""
+var daily_practice := false
+var risk_raw := 0.0
+var risk_arc := 0
+var risk_mult := 1.0
+var banked_raw := 0.0
+var closeout_k := 0.0
+var closeout_warned := false
+var closeout_wipe := false
+var banked_exit := false
+var burned_pot := false
+var last_bank_mult := 1.0
+var flow_v := 0.0
+var flow_zone_t := 0.0
+var flow_slow_cd := 0.0
+var ghost_target := []
+var ghost_author := ""
+var ghost_score := 0.0
+var ghost_cur := []
+var ghost_acc := 0.0
+var last_ghost := []
+var best_ghost := []
+
 const SAVE_PATH := "user://wavemaker.cfg"
 
 func _init() -> void:
+	custom_spec = WaveDNA.default_spec()
 	_load_records()
+	_sync_daily_date()
 	set_spot(spot)
 
+func _sync_daily_date() -> void:
+	var dk := WaveDNA.daily_key()
+	if daily_date != dk:
+		daily_date = dk
+		daily_tries = 0
+		daily_best = 0.0
+		daily_best_code = ""
+
+func daily_tries_left() -> int:
+	_sync_daily_date()
+	return maxi(0, DAILY_MAX_TRIES - daily_tries)
+
+func risk_active() -> bool:
+	return not free_surf()
+
 func pure_surf() -> bool:
+	if special_mode != "" and not custom_cfg.is_empty():
+		return not bool(custom_cfg.get("custom_arcade", false))
 	return game_mode == "tour" or game_mode == "free"
 
 func free_surf() -> bool:
-	return game_mode == "free"
+	return special_mode == "" and game_mode == "free"
 
 func arcade_mode() -> bool:
+	if special_mode != "" and not custom_cfg.is_empty():
+		return bool(custom_cfg.get("custom_arcade", false))
 	return game_mode == "arcade"
 
 func arcade_leaderboard(sid := "") -> Array:
@@ -244,6 +297,9 @@ func arc_award(base_pts: int, label := "", col := Color("#ffd35a"), at_x := NAN,
 	var pts := base_pts * arc_mult
 	arc_pts += pts
 	arc_wave_pts += pts
+	if risk_active():
+		risk_arc += pts
+		_boost_risk_and_flow(0.22, 0.16)
 	arc_mult = mini(6, arc_mult + 1)
 	arc_mult_t = 4.6
 	if label != "":
@@ -265,19 +321,29 @@ func _record_arcade_score() -> void:
 	_save_records()
 
 func is_golden() -> bool:
+	if special_mode != "" and not custom_cfg.is_empty():
+		return str(custom_cfg.get("tod", tod)) == "golden"
 	return tod == "golden"
 
 func set_tod(m: String) -> void:
 	tod = m if m in ["day", "golden"] else "day"
 
 func set_game_mode(m: String) -> void:
+	special_mode = ""
+	custom_cfg = {}
+	ghost_target = []
 	game_mode = m if m in ["tour", "arcade", "free"] else "tour"
 	new_game()
 
 func spot_cfg() -> Dictionary:
+	if special_mode != "" and not custom_cfg.is_empty():
+		return custom_cfg
 	return SPOTS.get(spot, SPOTS.pipeline)
 
 func set_spot(id: String) -> void:
+	special_mode = ""
+	custom_cfg = {}
+	ghost_target = []
 	spot = id if SPOTS.has(id) else "pipeline"
 	var cfg := spot_cfg()
 	Wave.HW = float(cfg.hw)
@@ -286,6 +352,64 @@ func set_spot(id: String) -> void:
 	Wave.dir = float(cfg.get("dir", 1.0))
 	Game.base_face = float(cfg.get("face", 232.0))
 	new_game()
+
+func start_custom_wave(sp: Dictionary, mode_tag := "custom", g_frames := [], g_author := "", g_sc := 0.0) -> void:
+	custom_spec = WaveDNA.clamp_spec(sp)
+	special_mode = mode_tag
+	custom_cfg = WaveDNA.spec_to_cfg(custom_spec, mode_tag == "daily")
+	spot = str(custom_cfg.get("biome_id", "pipeline"))
+	ghost_target = g_frames.duplicate()
+	ghost_author = g_author
+	ghost_score = g_sc
+	best_ghost = g_frames.duplicate()
+	Wave.HW = float(custom_cfg.hw)
+	Wave.XW = float(custom_cfg.xw)
+	Wave.exp_p = float(custom_cfg.get("exp", 4.5))
+	Wave.dir = float(custom_cfg.get("dir", 1.0))
+	Game.base_face = float(custom_cfg.get("face", 232.0))
+	new_game()
+
+func start_daily_swell(practice := false) -> void:
+	_sync_daily_date()
+	daily_practice = practice
+	var sp := WaveDNA.daily_spec(daily_date)
+	var g_fr := []
+	var g_au := ""
+	var g_sc := 0.0
+	if daily_best_code != "":
+		var dec := WaveDNA.decode_challenge(daily_best_code)
+		if bool(dec.get("ok", false)):
+			g_fr = dec.get("ghost", [])
+			g_au = "Teu Recorde"
+			g_sc = float(dec.get("score", daily_best))
+	start_custom_wave(sp, "daily", g_fr, g_au, g_sc)
+
+func start_challenge_from_code(raw_txt: String) -> bool:
+	var dec := WaveDNA.decode_challenge(raw_txt)
+	if not bool(dec.get("ok", false)):
+		return false
+	challenge_code = str(dec.get("code", ""))
+	var m_tag := "daily" if bool(dec.get("is_daily", false)) else "challenge"
+	if m_tag == "daily":
+		_sync_daily_date()
+		daily_practice = daily_tries_left() <= 0
+	start_custom_wave(dec.spec, m_tag, dec.get("ghost", []), str(dec.get("author", "Amigo")), float(dec.get("score", 0.0)))
+	return true
+
+func export_current_challenge() -> String:
+	var sp := custom_spec if special_mode != "" else {
+		"biome": maxi(0, SPOT_ORDER.find(spot)),
+		"height": 4 if Wave.HW > 15.0 else (3 if Wave.HW > 12.0 else (2 if Wave.HW > 8.0 else (1 if Wave.HW > 6.0 else 0))),
+		"tube": 3 if Wave.exp_p > 5.4 else (2 if Wave.exp_p > 4.9 else (1 if Wave.exp_p > 4.0 else 0)),
+		"dir": 0 if Wave.dir < 0.0 else 1,
+		"speed": 1,
+		"hazard": 4 if arcade_mode() else 0,
+		"tod": 1 if is_golden() else 0,
+		"name": str(spot_cfg().name),
+	}
+	var g_use := last_ghost if not last_ghost.is_empty() else best_ghost
+	var sc_use: float = last_score if last_score > 0.0 else float(tot.get("best", 0.0))
+	return WaveDNA.encode_challenge(sp, player_name(), sc_use, arc_pts, g_use, special_mode == "daily")
 
 func player_name() -> String:
 	var nm := str(profile.get("name", "Tu")).strip_edges()
@@ -331,6 +455,13 @@ func _load_records() -> void:
 		profile.board = clampi(int(cf.get_value("player", "board", 0)), 0, BOARDS.size() - 1)
 		profile.board_type = clampi(int(cf.get_value("player", "board_type", 0)), 0, BOARD_TYPES.size() - 1)
 		profile.hair = clampi(int(cf.get_value("player", "hair", 0)), 0, HAIRS.size() - 1)
+		daily_date = str(cf.get_value("daily", "date", ""))
+		daily_tries = int(cf.get_value("daily", "tries", 0))
+		daily_best = float(cf.get_value("daily", "best", 0.0))
+		daily_best_code = str(cf.get_value("daily", "code", ""))
+		var saved_sp = cf.get_value("lab", "spec", {})
+		if saved_sp is Dictionary and not (saved_sp as Dictionary).is_empty():
+			custom_spec = WaveDNA.clamp_spec(saved_sp)
 
 func save_state() -> void:
 	_save_records()
@@ -357,6 +488,11 @@ func _save_records() -> void:
 	cf.set_value("player", "board", int(profile.board))
 	cf.set_value("player", "board_type", int(profile.get("board_type", 0)))
 	cf.set_value("player", "hair", int(profile.hair))
+	cf.set_value("daily", "date", daily_date)
+	cf.set_value("daily", "tries", daily_tries)
+	cf.set_value("daily", "best", daily_best)
+	cf.set_value("daily", "code", daily_best_code)
+	cf.set_value("lab", "spec", custom_spec)
 	cf.save(SAVE_PATH)
 
 # ------------------------------------------------------------------ setup
@@ -374,8 +510,11 @@ func new_game() -> void:
 		"ang": 0.0, "esc": 0.0, "scd": 0.0, "sk": 0.0, "alt": 0, "wipe_t": 0.0, "wipe_d": 1.9, "wipe_k": "", "pop_t": 0.0,
 		"stall": 0.0, "pocket_t": 0.0, "brake": false, "drive": false, "floater": false, "saida_k": "", "grab": false, "grab_t": 0.0}
 	texts = []; log = []; taken = []
+	var init_pool: Array = [] if free_surf() else (["surfista"] if pure_surf() else ["surfista", "tubarao", "boia", "rocha", "anel"])
+	if special_mode != "" and custom_cfg.has("custom_pool"):
+		init_pool = (custom_cfg.custom_pool as Array).duplicate()
 	d = {"ten": 40.0, "int": 0.6, "curl": float(cfg.curl), "tick": 0.0, "w": {"hits": 0, "near": 0, "air": 0}, "state": "flow", "flow_t": 0.0, "rest": 0.0,
-		"focus": {}, "pool": ([] if free_surf() else (["surfista"] if pure_surf() else ["surfista", "tubarao", "boia", "rocha", "anel"])), "last": "", "quiet": 0}
+		"focus": {}, "pool": init_pool, "last": "", "quiet": 0}
 	arc_pts = 0; arc_wave_pts = 0; arc_mult = 1; arc_mult_t = 0.0
 	tot = {"hits": 0, "near": 0, "airs": 0, "ko": 0, "tube_t": 0.0, "man": {}, "push": 0, "best": 0.0, "missions": 0}
 	ann = {}; run = true; pause = false; over = false; won_tour = false; stage = ""
@@ -405,6 +544,11 @@ func start_wave() -> void:
 	wt = 0.0; wave_log = []; pen = 0.0; pen_log = []; chain = 0; chain_t = 0.0; perfect_t = 0.0; tube_time = 0.0
 	sec = "parede"; sec_t = 5.5
 	arc_wave_pts = 0; arc_mult = 1; arc_mult_t = 0.0
+	risk_raw = 0.0; risk_arc = 0; risk_mult = 1.0; banked_raw = 0.0
+	closeout_k = 0.0; closeout_warned = false; closeout_wipe = false
+	banked_exit = false; burned_pot = false; last_bank_mult = 1.0
+	flow_v = 0.0; flow_zone_t = 0.0; flow_slow_cd = 0.0
+	ghost_cur = []; ghost_acc = 0.0
 	s.inv = 1.5; s.spd = 150.0; spawn_t = 2.0; pause = false; stage = ""; offer = []
 	start_forming()
 
@@ -458,6 +602,32 @@ func takeoff() -> void:
 	events.append({"e": "takeoff", "ideal": ideal})
 	announce("De pé!", m, 1.8, Color("#ffd35a"))
 
+func _boost_risk_and_flow(r_add: float, f_add: float) -> void:
+	if risk_active():
+		var mult_scale := 1.45 if flow_zone_t > 0.0 else 1.0
+		risk_mult = clampf(risk_mult + r_add * mult_scale, 1.0, 6.0)
+	if flow_zone_t <= 0.0:
+		flow_v = clampf(flow_v + f_add, 0.0, 1.0)
+		if flow_v >= 1.0:
+			flow_zone_t = 6.5
+			flow_slow_cd = 0.0
+			txt(s.x, SY - 76.0, "⚡ HYDRO-FLOW!", Color("#64f7e8"), true)
+			events.append({"e": "flow_on"})
+
+func bank_kickout() -> void:
+	if ph != "ride" or banked_exit: return
+	banked_exit = true
+	last_bank_mult = risk_mult
+	if risk_active():
+		banked_raw += risk_raw * (0.82 + 0.38 * risk_mult)
+		if arcade_mode() and risk_arc > 0 and risk_mult > 1.05:
+			var bonus_pts := roundi(float(risk_arc) * (risk_mult - 1.0) * 0.65)
+			arc_pts += bonus_pts; arc_wave_pts += bonus_pts
+			txt(s.x, SY - 66.0, "BANCADO +%d!" % bonus_pts, Color("#ffd35a"), true)
+		risk_raw = 0.0; risk_arc = 0
+	events.append({"e": "bank", "mult": last_bank_mult})
+	start_saida(true)
+
 # ------------------------------------------------------------------ judging
 func man(k: String, extra := 1.0) -> void:
 	var n := 0
@@ -467,8 +637,11 @@ func man(k: String, extra := 1.0) -> void:
 		# near-misses keep an active combo alive and award risk points, without inflating combo count on straight glides
 		if chain_t > 0.0: chain_t = maxf(chain_t, 2.0)
 		wave_log.append({"k": k, "v": v, "t": t})
+		if risk_active():
+			banked_raw += v * 0.35; risk_raw += v * 0.65
+		_boost_risk_and_flow(0.28, 0.20)
 		tot.man[k] = tot.man.get(k, 0) + 1
-		txt(s.x + 18, SY - 44, "por pouco!", Color("#cfefff"), false)
+		txt(s.x + 18, SY - 44, "por pouco! ×%.1f" % risk_mult if risk_active() else "por pouco!", Color("#cfefff"), false)
 		events.append({"e": "man", "k": k, "v": v, "chain": chain})
 		return
 	if chain_t > 0.0: chain = mini(chain + 1, 4)
@@ -476,6 +649,11 @@ func man(k: String, extra := 1.0) -> void:
 	v *= 1.0 + chain * 0.15
 	chain_t = 2.8
 	wave_log.append({"k": k, "v": v, "t": t})
+	if risk_active():
+		banked_raw += v * 0.35
+		risk_raw += v * 0.65
+	var f_gain := 0.32 if k in ["aereo", "aereo360", "tubo"] else 0.22
+	_boost_risk_and_flow(0.32 + 0.08 * float(chain), f_gain)
 	tot.man[k] = tot.man.get(k, 0) + 1
 	mission_add(k, 1.0)
 	mission_add("chain", float(chain + 1))
@@ -489,6 +667,8 @@ func raw_score() -> float:
 	for m in wave_log:
 		raw += m.v
 		if m.k != "pouco": kinds[m.k] = true
+	if risk_active():
+		raw = banked_raw + risk_raw * (0.68 + 0.34 * risk_mult)
 	var sc := 10.0 * (1.0 - exp(-raw / 9.0)) + 0.3 * maxf(0.0, kinds.size() - 1) - pen
 	return clampf(sc + minf(1.0, wt * 0.04), 0.3, 10.0)
 
@@ -652,11 +832,18 @@ const WIPES := {"catapulta": ["Catapulta!", "voaste por cima da prancha"], "maqu
 
 func start_wipe(kind: String) -> void:
 	arc_mult = 1; arc_mult_t = 0.0
+	flow_v = 0.0; flow_zone_t = 0.0
+	if risk_active() and (risk_raw > 0.15 or risk_mult > 1.25):
+		burned_pot = true
+		txt(s.x, SY - 68.0, "POTE QUEIMADO! ×%.1f" % risk_mult, Color("#ff6b4a"), true)
+		risk_raw = 0.0; risk_arc = 0; risk_mult = 1.0
 	var dur := 2.35 if kind.begins_with("mordida_") else 1.9
 	s.wipe_t = dur; s.wipe_d = dur; s.wipe_k = kind; s.air = 0.0; s.stall = 0.0; s.pocket_t = 0.0; s.floater = false
 	crest_t = 0.0; floater_armed = false; chain = 0; chain_t = 0.0
 	events.append({"e": "wipe", "k": kind})
-	var w: Array = WIPES[kind]; announce(w[0], w[1], 1.8, Color("#ffd1c4"))
+	var w: Array = WIPES[kind]
+	var sub_w := "fechou tudo — perdeste o pote em risco!" if closeout_wipe else str(w[1])
+	announce("FECHOU EM CIMA!" if closeout_wipe else str(w[0]), sub_w, 1.85, Color("#ffd1c4"))
 
 func wipe(why: String, kind := "") -> void:
 	if s.inv > 0.0: return
@@ -782,23 +969,29 @@ const UPG := [
 	{"id": "quilhas", "n": "Quilhas grandes", "g": "Cada pump rende 40% mais", "c": "Aéreos mais difíceis", "f": "tubarao"},
 	{"id": "cera", "n": "Cera nova", "g": "Tubos valem mais para os juízes", "c": "A onda quebra 8% mais depressa", "f": "orca"}]
 
-func start_saida() -> void:
+func start_saida(from_bank := false) -> void:
 	ob.clear(); pods.clear()
 	if tube:
 		_tube_exit(true); tube = false
 	s.stall = 0.0; s.pocket_t = 0.0; s.brake = false; s.drive = false; s.floater = false
 	crest_t = 0.0; floater_armed = false; s.air = 0.0; gap = maxf(gap, 95.0)
-	var ek := "crest" if float(s.x) < C + Game.base_face * 0.48 else "channel"
+	var ek := "crest" if (from_bank or float(s.x) < C + Game.base_face * 0.55) else "channel"
 	s.saida_k = ek
 	ph = "saida"; ph_t = 0.0; s.inv = 4.0
 	events.append({"e": "saida", "kind": ek})
-	announce("Onda completa!", "kick-out por cima da crista!" if ek == "crest" else "saída limpa para o canal!", 1.85, Color("#7ff0dd"))
+	if from_bank and risk_active():
+		announce("BANCADO! ×%.1f" % last_bank_mult, "kick-out no limite antes do fecho!", 1.9, Color("#ffd35a"))
+	else:
+		announce("Onda completa!", "kick-out por cima da crista!" if ek == "crest" else "saída limpa para o canal!", 1.85, Color("#7ff0dd"))
 
 ## called when the ride ends: judge it, rivals ride theirs
 func end_wave() -> void:
 	pause = true
-	if tube: _tube_exit()
+	if tube: _tube_exit(not closeout_wipe)
 	var sc := judge_wave()
+	last_ghost = ghost_cur.duplicate()
+	if sc >= tot.get("best", 0.0) or best_ghost.is_empty():
+		best_ghost = last_ghost.duplicate()
 	my_scores.append(sc); tot.best = maxf(tot.best, sc)
 	mission_add("nota", sc)
 	var prev_best := rec_best
@@ -809,6 +1002,18 @@ func end_wave() -> void:
 	var htot := best_two(my_scores) + mission_bonus()
 	if not free_surf() and htot > rec_heat:
 		rec_heat = htot; dirty = true
+	if special_mode == "daily" and not daily_practice:
+		_sync_daily_date()
+		daily_tries = mini(DAILY_MAX_TRIES, daily_tries + 1)
+		if sc > daily_best:
+			daily_best = sc
+			daily_best_code = WaveDNA.encode_challenge(custom_spec, player_name(), sc, arc_pts, last_ghost, true)
+			is_new_record = true
+		dirty = true
+	if special_mode in ["daily", "custom"] and (sc > ghost_score or ghost_target.is_empty()):
+		ghost_target = last_ghost.duplicate()
+		ghost_score = sc
+		ghost_author = "Teu Recorde"
 	if dirty: _save_records()
 	_record_arcade_score()
 	if not free_surf():
@@ -817,6 +1022,14 @@ func end_wave() -> void:
 	add_log("Onda %d%s: %.2f." % [heat_wave, (" (Free Surf)" if free_surf() else " da bateria"), sc])
 
 func after_judges() -> void:
+	if special_mode == "daily" and not daily_practice and daily_tries_left() <= 0:
+		heat_over = true; over = true; run = false; won_tour = true; stage = "over"
+		return
+	if special_mode in ["custom", "challenge", "daily"] and heat_wave >= HEAT_WAVES:
+		heat_over = true; over = true; run = false
+		won_tour = float(tot.get("best", 0.0)) >= ghost_score
+		stage = "over"
+		return
 	if free_surf() or heat_wave < HEAT_WAVES:
 		heat_wave += 1; start_wave()
 	else:
@@ -878,11 +1091,11 @@ func update(dt: float) -> void:
 		lipk = maxf(0.0, lipk - dt * 1.6)
 		brkk = maxf(0.0, brkk - dt * 0.90)
 	else:
-		var want_hk := 1.06 if sec == "rampa" else 1.0
-		var want_lip := 1.12 if sec == "tubo_oco" else 1.0
-		hk += (want_hk - hk) * minf(1.0, dt * 1.2)
-		lipk += (want_lip - lipk) * minf(1.0, dt * 1.1)
-		brkk = minf(1.0, brkk + dt * 0.35)
+		var want_hk := (1.08 + 0.06 * closeout_k) if closeout_k > 0.0 else (1.06 if sec == "rampa" else 1.0)
+		var want_lip := (1.16 + 0.18 * closeout_k) if closeout_k > 0.0 else (1.12 if sec == "tubo_oco" else 1.0)
+		hk += (want_hk - hk) * minf(1.0, dt * 1.4)
+		lipk += (want_lip - lipk) * minf(1.0, dt * (1.8 if closeout_k > 0.0 else 1.1))
+		brkk = minf(1.25 if closeout_k > 0.0 else 1.0, brkk + dt * (0.65 if closeout_k > 0.0 else 0.35))
 	var big_w := Game.base_face > 300.0
 	var drop_dur := 1.65 if big_w else 1.35
 	if ph == "drop":
@@ -903,6 +1116,18 @@ func update(dt: float) -> void:
 				announce("FREE SURF · %s" % str(spot_cfg().name).to_upper(), "onda longa sem juízes nem rivais — curte a parede!", 2.6, Color("#7ff0dd"))
 	if ph == "ride":
 		wt += dt
+		if risk_active():
+			closeout_k = clampf((wt - (WAVE - 3.8)) / 3.8, 0.0, 1.0)
+			if closeout_k > 0.02 and not closeout_warned:
+				closeout_warned = true
+				announce("A FECHAR! SALTA PELA CRISTA!", "sobe ao topo agora para bancar ×%.1f!" % risk_mult, 2.2, Color("#ffd35a"))
+				events.append({"e": "closeout_warn"})
+		else:
+			closeout_k = 0.0
+		if flow_zone_t > 0.0:
+			flow_zone_t = maxf(0.0, flow_zone_t - dt)
+			if flow_zone_t <= 0.0: flow_v = 0.0
+		flow_slow_cd = maxf(0.0, flow_slow_cd - dt)
 		if arc_mult_t > 0.0:
 			arc_mult_t -= dt
 			if arc_mult_t <= 0.0: arc_mult = 1
@@ -931,6 +1156,9 @@ func update(dt: float) -> void:
 		drop_armed = false
 		s.wipe_t -= dt; s.tx = s.x; s.vx *= 0.9
 		if s.wipe_t <= 0.0:
+			if closeout_wipe:
+				end_wave()
+				return
 			s.pop_t = 0.65; events.append({"e": "remount"})
 	elif s.get("pop_t", 0.0) > 0.0:
 		s.pop_t = maxf(0.0, s.pop_t - dt)
@@ -957,7 +1185,7 @@ func update(dt: float) -> void:
 	var dx: float = s.x - px
 	if s.air <= 0.0 and ph != "saida": s.spd += dx * s.pump if dx > 0.0 else dx * (0.52 if big_w else 0.45)
 	if s.x > T and ph != "saida": s.spd -= (s.x - T) * 0.8 * dt
-	var curl_spd: float = (100.0 + 30.0 * d.int) * d.curl * (0.9 + 0.1 * size) * (1.08 if sec == "tubo_oco" else (0.94 if sec == "rampa" else 1.0))
+	var curl_spd: float = (100.0 + 30.0 * d.int) * d.curl * (0.9 + 0.1 * size) * (1.08 if sec == "tubo_oco" else (0.94 if sec == "rampa" else 1.0)) * (1.0 + 0.36 * closeout_k)
 	# pocket stall: holding a high line on the wall (or explicit braking) drags the inside hand to pull into the tube
 	var stall_delay := 0.95 if s.x <= C + 42.0 else 0.42
 	if ph == "ride" and not s.drive and s.air <= 0.0 and s.wipe_t <= 0.0 and s.x < C + 95.0 and absf(s.vx) < 85.0:
@@ -979,6 +1207,8 @@ func update(dt: float) -> void:
 		s.spd += (s.cruise - s.spd) * s.fr * dt
 	s.esc = maxf(0.0, s.esc - dt)
 	if s.esc > 0.0: s.spd = maxf(s.spd, s.cruise + 50.0)
+	if flow_zone_t > 0.0 and ph == "ride" and s.stall < 0.15:
+		s.spd = maxf(s.spd, s.cruise + 34.0)
 	s.spd = clampf(s.spd, 54.0 if ph == "saida" else (65.0 if s.stall > 0.05 else 90.0), max_spd)
 	s.ang += (atan2(dx / maxf(dt, 0.001), s.spd) * 0.8 - s.ang) * minf(1.0, dt * 10.0)
 	s.inv = maxf(0.0, s.inv - dt); s.airCd -= dt; s.scd = maxf(0.0, s.scd - dt); s.sk = maxf(0.0, s.sk - dt)
@@ -1049,6 +1279,27 @@ func update(dt: float) -> void:
 	tube = in_tube
 	if tube:
 		tube_time += dt; tot.tube_t += dt; mission_add("tubo_s", dt); chain_t = maxf(chain_t, 1.0)
+		_boost_risk_and_flow(0.42 * dt, 0.22 * dt)
+	# Hydro-Flow tactical bullet-time window right at critical lip / tight barrel / closeout escape!
+	if ph == "ride" and flow_zone_t > 0.0 and flow_slow_cd <= 0.0 and s.wipe_t <= 0.0 and s.air <= 0.0:
+		var lip_crit: bool = not tube and float(s.x) <= C + 48.0 and float(s.vx) < -36.0 and float(s.spd) >= air_spd() * 0.90
+		var close_crit: bool = (tube and gap < 46.0) or (closeout_k >= 0.52 and not banked_exit)
+		if lip_crit or close_crit:
+			flow_slow_cd = 2.6
+			events.append({"e": "flow_bullet"})
+	# Active Kick-Out over the crest to BANK the risk multiplier before closeout!
+	if ph == "ride" and risk_active() and not banked_exit and s.wipe_t <= 0.0 and not tube:
+		var in_exit_win := closeout_k > 0.02 or (wt >= WAVE * 0.58 and float(s.tx) <= C + 14.0)
+		if in_exit_win and float(s.x) <= C + 30.0 and (float(s.vx) <= 12.0 or s.air > 0.0):
+			bank_kickout()
+			return
+	# Ghost trajectory sampler (4.5 Hz compact normalized coordinates across the face)
+	if ph in ["drop", "ride", "saida"]:
+		ghost_acc += dt
+		if ghost_cur.is_empty() or ghost_acc >= WaveDNA.SAMPLE_DT:
+			ghost_acc = 0.0
+			var u_f := (float(s.x) - C) / maxf(Game.base_face, 100.0)
+			ghost_cur.append(WaveDNA.pack_ghost_step(u_f, tube, float(s.air) > 0.0, bool(s.air360), float(s.wipe_t) > 0.0, ph == "saida", float(s.ang)))
 	# hazards
 	if ph == "ride": d.tick += dt
 	if d.tick >= 4.0: d.tick = 0.0; director()
@@ -1117,8 +1368,13 @@ func update(dt: float) -> void:
 			p.dead = true; s.esc = 6.0; s.spd += 60.0; gap += 40.0; txt(s.x, SY - 40, "golfinhos!", Color("#bdf6ff"))
 			events.append({"e": "pod"})
 	pods = pods.filter(func(p): return p.y < LH + 60.0 and not p.get("dead", false))
-	if ph == "ride" and wt >= WAVE - 2.5 and wt - dt < WAVE - 2.5: say("A onda vai fechar", "aguenta até ao fim", 2.0)
-	if ph == "ride" and wt >= WAVE and s.wipe_t <= 0.0: start_saida()
+	if ph == "ride" and wt >= WAVE and s.wipe_t <= 0.0:
+		if risk_active():
+			closeout_wipe = true
+			s.inv = 0.0
+			wipe("A ONDA FECHOU!", "maquina")
+		else:
+			start_saida()
 	if ph == "saida" and ph_t >= SAIDA_DUR: end_wave()
 
 func _forma(dt: float) -> void:

@@ -99,6 +99,10 @@ var strike_fx_cd := 0.0
 var start_cta: Button
 var start_cta_sb: StyleBoxFlat
 var haptic_q := []
+var ghost_surfer: Surfer
+var ghost_vis := false
+var ghost_head_w := Vector3.ZERO
+var share_toast := ""
 
 # replay
 var rec := []            # snapshots of the current wave
@@ -138,6 +142,9 @@ func _ready() -> void:
 	cam_mode = g.cam_pref
 	cam_p = SHOTS.lateral.duplicate()
 	var open_custom := false
+	var open_lab := false
+	var open_daily := false
+	var wm_arg := ""
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="): shot_path = a.substr(7)
 		if a.begins_with("--frames="): shot_frames = int(a.substr(9))
@@ -150,18 +157,30 @@ func _ready() -> void:
 		if a.begins_with("--board="): g.profile.board_type = clampi(int(a.substr(8)), 0, Game.BOARD_TYPES.size() - 1); g.new_game(); _rebuild_player_surfer()
 		if a == "--nomusic": sound.music_on = false
 		if a == "--custom": open_custom = true
+		if a == "--lab": open_lab = true
+		if a == "--daily": open_daily = true
+		if a.begins_with("--wm="): wm_arg = a.substr(5)
 		if a.begins_with("--when="): shot_when = a.substr(7)
 		if a.begins_with("--wipe="): wipe_kind = a.substr(7)
 		if a.begins_with("--closeup="):
 			var c := a.substr(10).split(","); closeup = Vector3(float(c[0]), float(c[1]), float(c[2]))
 			if c.size() > 3: closeup_look_y = float(c[3])
 		if a.begins_with("--marine="): dbg_marine = a.substr(9)
+	if wm_arg == "" and OS.has_feature("web"):
+		var url_q := str(JavaScriptBridge.eval("window.location.search || ''"))
+		if url_q.find("WM1-") >= 0: wm_arg = url_q
+	var loaded_wm := wm_arg != "" and g.start_challenge_from_code(wm_arg)
 	_apply_spot()
 	if shot_path != "" and shot_frames < 0: shot_frames = 8
 	_sync_orientation()
 	last_land = _is_landscape()
 	get_viewport().size_changed.connect(_on_vp_resized)
 	if autoplay != "": started = true; g.save_records = false
+	elif loaded_wm:
+		if g.special_mode == "daily": _show_daily()
+		else: _show_challenge_card()
+	elif open_lab: _show_lab()
+	elif open_daily: _show_daily()
 	elif open_custom: _show_customize()
 	else: _show_start()
 	V = _snap()
@@ -320,6 +339,9 @@ func _on_vp_resized() -> void:
 			"heat": _show_heat()
 			"gear": _show_gear()
 			"over": _show_over()
+			"lab": _show_lab()
+			"daily": _show_daily()
+			"challenge": _show_challenge_card()
 
 func _reset_touches() -> void:
 	touch_down = false; steer_idx = -1; air_idx = -1; air_fired = false; air_buf_t = 0.0
@@ -329,7 +351,7 @@ func _panel(menu_id: String, compact := false, studio := false) -> VBoxContainer
 	start_cta = null; start_cta_sb = null
 	active_menu = menu_id
 	customizing = studio
-	var side_card := studio or (menu_id in ["start", "spots"])
+	var side_card := studio or (menu_id in ["start", "spots", "lab", "daily", "challenge"])
 	var land := _is_landscape()
 	menu = PanelContainer.new()
 	var sb := StyleBoxFlat.new(); sb.bg_color = Color(0.015, 0.12, 0.16, 0.78 if menu_id == "start" else (0.86 if side_card else (0.90 if compact else 0.93)))
@@ -485,16 +507,27 @@ func _show_start() -> void:
 		_text(sc_vb, "Melhor onda %.2f · bateria %.2f%s" % [g.rec_best, g.rec_heat, ttl_s], 13 if land else 15, Color("#ffd35a"))
 
 	# Vibrant primary CTA with subtle gold pulse
-	start_cta = _button(vb, "▶  ENTRAR NA ÁGUA — %s" % str(cfg.name).to_upper(), func(): _close_menu(); started = true, true, false, 58.0 if land else 70.0, 21 if land else 24)
-	start_cta_sb = _btn_box(Color("#ff6342"), Color("#ffd35a"), 12 if land else 15)
+	start_cta = _button(vb, "▶  ENTRAR NA ÁGUA — %s" % str(cfg.name).to_upper(), func(): _close_menu(); started = true, true, false, 54.0 if land else 66.0, 20 if land else 23)
+	start_cta_sb = _btn_box(Color("#ff6342"), Color("#ffd35a"), 11 if land else 14)
 	start_cta_sb.shadow_color = Color(1.0, 0.38, 0.22, 0.45); start_cta_sb.shadow_size = 12
 	start_cta.add_theme_stylebox_override("normal", start_cta_sb)
 
+	# Signature Wavemaker Identity Row: Swell do Dia (3 tries) + Laboratório Criador de Ondas
+	var sig_row := HBoxContainer.new(); sig_row.add_theme_constant_override("separation", 8); vb.add_child(sig_row)
+	var d_left := g.daily_tries_left()
+	var d_badge := (" · %.2f★" % g.daily_best) if g.daily_best > 0.0 else (" · %d/3 ondas" % d_left if d_left > 0 else " · concluído")
+	var b_daily := _button(sig_row, "🌊 Swell do Dia (%s)%s" % [WaveDNA.daily_label(), d_badge], func(): _show_daily(), false, false, 44.0 if land else 50.0, 14 if land else 16)
+	b_daily.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b_daily.add_theme_stylebox_override("normal", _btn_box(Color(0.06, 0.32, 0.36, 0.85), Color(0.5, 0.94, 0.87, 0.55), 9))
+	var b_lab := _button(sig_row, "🧪 Criar Onda & Desafios", func(): _show_lab(), false, false, 44.0 if land else 50.0, 14 if land else 16)
+	b_lab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b_lab.add_theme_stylebox_override("normal", _btn_box(Color(0.32, 0.22, 0.06, 0.85), Color(1.0, 0.83, 0.35, 0.55), 9))
+
 	var grid := GridContainer.new(); grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 8); grid.add_theme_constant_override("v_separation", 7 if land else 8)
+	grid.add_theme_constant_override("h_separation", 8); grid.add_theme_constant_override("v_separation", 6 if land else 8)
 	vb.add_child(grid)
-	var bh := 46.0 if land else 52.0
-	var bfs := 15 if land else 17
+	var bh := 42.0 if land else 50.0
+	var bfs := 14 if land else 16
 	var bt_d := g.player_board_type()
 	var mode_lbl := "Free Surf (Livre)" if free_s else ("Circuito Puro" if pure else "Arcade (Ação)")
 	var tod_lbl := "Golden Hour (Pôr do Sol)" if golden else "Meio-Dia (Sol Alto)"
@@ -596,6 +629,151 @@ func _show_customize() -> void:
 		g.save_state(); _rebuild_player_surfer(); _show_customize(), false, false, 48.0 if land else 56.0, 17 if land else 18)
 
 	_button(vb, "Guardar e voltar", func(): g.new_game(); V = _snap(); _show_start(), true, false, 58.0 if land else 72.0, 22 if land else 25)
+
+func _preview_spec(sp: Dictionary, is_daily := false) -> void:
+	var cfg := WaveDNA.spec_to_cfg(sp, is_daily)
+	g.spot = str(cfg.get("biome_id", "pipeline"))
+	Wave.HW = float(cfg.hw); Wave.XW = float(cfg.xw)
+	Wave.exp_p = float(cfg.exp); Wave.dir = float(cfg.dir)
+	Game.base_face = float(cfg.face)
+	var prev_tod := g.tod
+	g.tod = str(cfg.get("tod", "day"))
+	_apply_spot()
+	g.tod = prev_tod
+
+func _copy_challenge_link(toast_cb: Callable) -> void:
+	var code := g.export_current_challenge()
+	var url := "https://vbcarvalho.github.io/wavemaker/?wm=" + code
+	var sc_v := g.last_score if g.last_score > 0.0 else float(g.tot.get("best", 0.0))
+	var msg := "🌊 WAVEMAKER · %s\n🏆 %s cravou %.2f pts! Consegues bater o meu Fantasma na mesma onda?\n▶ %s" % [str(g.spot_cfg().name), g.player_name(), sc_v, url]
+	DisplayServer.clipboard_set(msg)
+	share_toast = "✔ Desafio + Fantasma copiados! Cola no WhatsApp!"
+	toast_cb.call()
+
+func _show_daily() -> void:
+	var land := _is_landscape()
+	g._sync_daily_date()
+	var sp := WaveDNA.daily_spec(g.daily_date)
+	_preview_spec(sp, true)
+	var vb := _panel("daily", true)
+	_text(vb, "🌊 SWELL DO DIA · %s" % WaveDNA.daily_label(), 26 if land else 32, Color("#7ff0dd"), true)
+	_text(vb, WaveDNA.spec_summary(sp), 15 if land else 17, Color("#ffd35a"), true)
+	_text(vb, "Condições iguais para todos hoje! Tens 3 ondas oficiais para decidir quanto arriscas antes de saltar pela crista e bancar a nota.", 14 if land else 16, Color("#cfe6e4"))
+	var d_left := g.daily_tries_left()
+	var st_box := PanelContainer.new()
+	st_box.add_theme_stylebox_override("panel", _btn_box(Color(1, 1, 1, 0.08), Color(0.5, 0.94, 0.87, 0.35), 10))
+	vb.add_child(st_box)
+	var st_vb := VBoxContainer.new(); st_vb.add_theme_constant_override("separation", 3); st_box.add_child(st_vb)
+	_text(st_vb, "Tentativas oficiais hoje: %d / %d restantes" % [d_left, Game.DAILY_MAX_TRIES], 16 if land else 18, Color.WHITE, true)
+	_text(st_vb, ("Melhor onda hoje: %.2f pts (Fantasma gravado!)" % g.daily_best) if g.daily_best > 0.0 else "Ainda sem nota oficial hoje — entra na água!", 15 if land else 17, Color("#ffd35a"))
+	if share_toast != "":
+		_text(vb, share_toast, 14 if land else 16, Color("#9cf5a6"), true)
+	if d_left > 0:
+		_button(vb, "▶ SURFAR SWELL DO DIA (%d/%d)" % [Game.DAILY_MAX_TRIES - d_left + 1, Game.DAILY_MAX_TRIES], func():
+			share_toast = ""; _close_menu(); g.start_daily_swell(false); _apply_spot(); rec.clear(); best = {}; V = _snap(); started = true, true, false, 54.0 if land else 66.0, 20 if land else 23)
+	else:
+		_button(vb, "Treinar Swell de Hoje (Livre c/ Teu Fantasma)", func():
+			share_toast = ""; _close_menu(); g.start_daily_swell(true); _apply_spot(); rec.clear(); best = {}; V = _snap(); started = true, true, false, 52.0 if land else 64.0, 18 if land else 21)
+	var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 8); vb.add_child(row)
+	if g.daily_best_code != "":
+		var b_sh := _button(row, "📤 Partilhar Swell & Fantasma", func():
+			var url := "https://vbcarvalho.github.io/wavemaker/?wm=" + g.daily_best_code
+			var msg := "🌊 WAVEMAKER · SWELL DO DIA (%s)\n🏆 %s bancou %.2f pts! Consegues bater o meu Fantasma?\n▶ %s" % [WaveDNA.daily_label(), g.player_name(), g.daily_best, url]
+			DisplayServer.clipboard_set(msg)
+			share_toast = "✔ Resultado + Fantasma copiados!"
+			_show_daily(), false, false, 44.0 if land else 52.0, 15 if land else 17)
+		b_sh.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var b_bk := _button(row, "Voltar ao Menu", func():
+		share_toast = ""; g.set_spot(g.spot); _apply_spot(); V = _snap(); _show_start(), false, false, 44.0 if land else 52.0, 15 if land else 17)
+	b_bk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+func _show_challenge_card() -> void:
+	var land := _is_landscape()
+	_preview_spec(g.custom_spec, false)
+	var vb := _panel("challenge", true)
+	_text(vb, "👻 DESAFIO WAVEMAKER!", 28 if land else 34, Color("#ffd35a"), true)
+	_text(vb, "%s desafia-te em «%s»!" % [g.ghost_author, str(g.custom_spec.get("name", "Onda Custom"))], 18 if land else 21, Color("#7ff0dd"), true)
+	_text(vb, WaveDNA.spec_summary(g.custom_spec), 15 if land else 17, Color("#cfe6e4"))
+	_text(vb, "Alvo a bater: %.2f pts · O Fantasma 3D de %s vai surfar na mesma parede ao teu lado!" % [g.ghost_score, g.ghost_author], 15 if land else 17, Color("#ffe9a8"))
+	_button(vb, "▶ ACEITAR DUELO CONTRA FANTASMA!", func():
+		_close_menu(); _apply_spot(); rec.clear(); best = {}; V = _snap(); started = true, true, false, 56.0 if land else 68.0, 20 if land else 24)
+	_button(vb, "Abrir no Laboratório / Menu", func():
+		g.special_mode = ""; g.set_spot(g.spot); _apply_spot(); V = _snap(); _show_start(), false, false, 44.0 if land else 52.0, 16 if land else 18)
+
+func _show_lab() -> void:
+	var land := _is_landscape()
+	g.custom_spec = WaveDNA.clamp_spec(g.custom_spec)
+	var sp := g.custom_spec
+	_preview_spec(sp, false)
+	var vb := _panel("lab", true)
+	_text(vb, "🧪 LABORATÓRIO WAVEMAKER", 24 if land else 30, Color("#ffd35a"), true)
+	_text(vb, "Molda a tua onda ao vivo, crava o recorde e desafia amigos contra o teu Fantasma!", 13 if land else 15, Color("#cfe6e4"))
+
+	var nm_row := HBoxContainer.new(); nm_row.add_theme_constant_override("separation", 8); vb.add_child(nm_row)
+	var nm_lbl := _text(nm_row, "Nome:", 15 if land else 17, Color("#7ff0dd"))
+	nm_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	var ne := LineEdit.new(); ne.text = str(sp.get("name", "Laje Secreta")); ne.max_length = 20
+	ne.size_flags_horizontal = Control.SIZE_EXPAND_FILL; ne.custom_minimum_size = Vector2(0, 36 if land else 42)
+	ne.add_theme_font_size_override("font_size", 15 if land else 17)
+	ne.add_theme_stylebox_override("normal", _btn_box(Color(1, 1, 1, 0.10), Color(0.5, 0.94, 0.87, 0.30), 7))
+	ne.text_changed.connect(func(nt: String): g.custom_spec.name = nt.strip_edges().substr(0, 20); g.save_state())
+	nm_row.add_child(ne)
+	var b_rnd := _button(nm_row, "🎲 Mutante", func():
+		g.custom_spec = WaveDNA.random_spec(); g.save_state(); _show_lab(), false, false, 36.0 if land else 42.0, 14 if land else 15)
+	b_rnd.custom_minimum_size.x = 112.0
+
+	var grid := GridContainer.new(); grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 8); grid.add_theme_constant_override("v_separation", 6)
+	vb.add_child(grid)
+	var ch := 42.0 if land else 48.0
+	var cfs := 13 if land else 15
+	var b_id: String = Game.SPOT_ORDER[int(sp.biome)]
+	var b_bio := _button(grid, "Cenário ⇄\n%s" % Game.SPOTS[b_id].name, func():
+		g.custom_spec.biome = (int(g.custom_spec.biome) + 1) % Game.SPOT_ORDER.size(); g.save_state(); _show_lab(), false, false, ch, cfs)
+	b_bio.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var b_h := _button(grid, "Altura ⇄\n%s" % WaveDNA.HEIGHTS[int(sp.height)].n, func():
+		g.custom_spec.height = (int(g.custom_spec.height) + 1) % WaveDNA.HEIGHTS.size(); g.save_state(); _show_lab(), false, false, ch, cfs)
+	b_h.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var b_t := _button(grid, "Tubo / Lábio ⇄\n%s" % WaveDNA.TUBES[int(sp.tube)].n, func():
+		g.custom_spec.tube = (int(g.custom_spec.tube) + 1) % WaveDNA.TUBES.size(); g.save_state(); _show_lab(), false, false, ch, cfs)
+	b_t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var b_d := _button(grid, "Direção & Luz ⇄\n%s · %s" % ["Direita" if int(sp.dir) == 0 else "Esquerda", "Golden Hour" if int(sp.tod) == 1 else "Sol Alto"], func():
+		var combo := (int(sp.dir) * 2 + int(sp.tod) + 1) % 4
+		g.custom_spec.dir = combo / 2; g.custom_spec.tod = combo % 2; g.save_state(); _show_lab(), false, false, ch, cfs)
+	b_d.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var b_s := _button(grid, "Velocidade ⇄\n%s" % WaveDNA.SPEEDS[int(sp.speed)].n, func():
+		g.custom_spec.speed = (int(g.custom_spec.speed) + 1) % WaveDNA.SPEEDS.size(); g.save_state(); _show_lab(), false, false, ch, cfs)
+	b_s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var b_hz := _button(grid, "Perigos ⇄\n%s" % WaveDNA.HAZARDS[int(sp.hazard)].n, func():
+		g.custom_spec.hazard = (int(g.custom_spec.hazard) + 1) % WaveDNA.HAZARDS.size(); g.save_state(); _show_lab(), false, false, ch, cfs)
+	b_hz.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	if share_toast != "":
+		_text(vb, share_toast, 13 if land else 15, Color("#9cf5a6"), true)
+
+	_button(vb, "▶ SURFAR & GRAVAR FANTASMA — %s" % str(sp.name).to_upper(), func():
+		share_toast = ""; _close_menu(); g.start_custom_wave(g.custom_spec, "custom"); _apply_spot(); rec.clear(); best = {}; V = _snap(); started = true, true, false, 50.0 if land else 60.0, 18 if land else 21)
+
+	var act_row := HBoxContainer.new(); act_row.add_theme_constant_override("separation", 8); vb.add_child(act_row)
+	var b_imp := _button(act_row, "📋 Colar Desafio (WM1)", func():
+		var clip := DisplayServer.clipboard_get()
+		if g.start_challenge_from_code(clip):
+			share_toast = ""
+			_show_challenge_card()
+		else:
+			share_toast = "⚠ Nenhum código/link WM1- encontrado na área de transferência!"
+			_show_lab(), false, false, 40.0 if land else 48.0, 14 if land else 15)
+	b_imp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var b_exp := _button(act_row, "📤 Copiar ADN da Onda", func():
+		var code := WaveDNA.encode_challenge(g.custom_spec, g.player_name(), 0.0, 0, [])
+		var url := "https://vbcarvalho.github.io/wavemaker/?wm=" + code
+		DisplayServer.clipboard_set("🌊 Surfa a minha onda «%s» no Wavemaker!\n▶ %s" % [str(g.custom_spec.name), url])
+		share_toast = "✔ Link da onda copiado!"
+		_show_lab(), false, false, 40.0 if land else 48.0, 14 if land else 15)
+	b_exp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var b_ret := _button(act_row, "Voltar", func():
+		share_toast = ""; g.special_mode = ""; g.set_spot(g.spot); _apply_spot(); V = _snap(); _show_start(), false, false, 40.0 if land else 48.0, 14 if land else 15)
+	b_ret.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 func _toggle_pause() -> void:
 	if paused:
@@ -780,10 +958,10 @@ func _show_help() -> void:
 	_text(vb, "COMO JOGAR", 32 if land else 40, Color("#ffd35a"), true)
 	if kb_mode:
 		var last_kb := "• Prioridade (Circuito Puro): contorna surfistas sem choque · Câmara Auto/POV: C · Som: M." if g.pure_surf() else "• Golpe (Espaço): pontapé em tubarões/orcas ou empurrão a rivais · Câmara: C · Som: M."
-		_text(vb, "• Remada: carrega depressa em Espaço quando o marcador entra na zona verde.\n• Na onda: ↓/S desce para ganhar balanço · ↑/W sobe à crista · →/D projeta na linha.\n• Manobras: bottom turn (vira no fundo), cutback (meio), batida (vira já na crista), floater (plana na crista e desce).\n• Tubo: segura ←/A (ou fica alto na parede) para travar e desce antes de fechar.\n• Aéreo: sobe com velocidade e carrega E (ou R para 360).\n" + last_kb, 17 if land else 20, Color("#cfe6e4"))
+		_text(vb, "• Remada: carrega depressa em Espaço quando o marcador entra na zona verde.\n• Na onda: ↓/S desce · ↑/W sobe à crista · ←/A trava para o tubo · E/R aéreo/360.\n• Arrisca ou Sai & Hydro-Flow: acumula multiplicador em risco e SOBE À CRISTA antes de a onda fechar para BANCAR tudo (em Flow 100% ganhas câmara lenta tática!).\n• Swell do Dia & Laboratório: cria ondas próprias, joga as 3 ondas diárias e desafia o Fantasma 3D dos teus amigos!\n" + last_kb, 16 if land else 19, Color("#cfe6e4"))
 	else:
 		var last_tc := "• Prioridade (Circuito Puro): contorna surfistas sem interferência · Botão CÂM no topo: Realizador vs GoPro POV!" if g.pure_surf() else "• Golpe (botão Golpe) em tubarões/orcas · Botão CÂM no topo: Realizador vs GoPro POV 1.ª pessoa!"
-		_text(vb, "• Remada: toca depressa quando o marcador entra na zona verde.\n• Mão esquerda: arrasta para baixo (ganha balanço), para cima (crista) e para trás (trava para o tubo).\n• Manobras: bottom turn (vira no fundo), cutback (meio), batida (puxa logo na crista), floater (plana na crista e desce).\n• Tubo: mantém-te alto na parede (ou puxa para trás) e desce antes que feche (em Auto a câmara entra em GoPro POV!).\n• Aéreo (mão direita): sobe com velocidade e toca em Aéreo (ou arrasta no botão Aéreo para 360!).\n" + last_tc, 17 if land else 20, Color("#cfe6e4"))
+		_text(vb, "• Remada: toca depressa quando o marcador entra na zona verde.\n• Direção & Tubo: arrasta para baixo (velocidade), cima (crista), trás (tubo) · Botão Aéreo (arrasta p/ 360!).\n• Arrisca ou Sai & Hydro-Flow: encadeia manobras e tubos para subir o multiplicador em risco, e SALTA PELA CRISTA antes do fecho para BANCAR os pontos!\n• Swell do Dia & Laboratório: molda ondas em 3D, joga as 3 tentativas diárias e partilha o link para amigos baterem o teu Fantasma na água!\n" + last_tc, 16 if land else 19, Color("#cfe6e4"))
 	_button(vb, "Entrar na água", func(): _close_menu(); started = true, true, false, 58.0 if land else 84.0, 24 if land else 28)
 	var slbl := "Som: Desligado (ligar)" if (sound and sound.muted) else "Som: Ligado (silenciar)"
 	if land:
@@ -810,6 +988,14 @@ func _show_judges() -> void:
 	else:
 		_text(vb, "%.2f" % g.last_score, 60 if land else 86, Color("#ffd35a"), true)
 	if g.is_new_record: _text(vb, "NOVO RECORDE PESSOAL!", 18 if land else 22, Color("#7ff0dd"), true)
+	if g.risk_active():
+		if g.banked_exit:
+			_text(vb, "★ KICK-OUT BANCADO! Multiplicador ×%.1f garantido!" % g.last_bank_mult, 16 if land else 19, Color("#ffd35a"), true)
+		elif g.closeout_wipe:
+			_text(vb, "✖ A ONDA FECHOU EM CIMA — pote em risco queimado!", 16 if land else 19, Color("#ff7b5c"), true)
+	if g.ghost_score > 0.0:
+		var beat_g: bool = g.last_score >= g.ghost_score
+		_text(vb, ("👻 Bateste o Fantasma de %s (%.2f)!" if beat_g else "👻 Fantasma de %s: %.2f pts (faltaram %.2f)") % ([g.ghost_author, g.ghost_score] if beat_g else [g.ghost_author, g.ghost_score, g.ghost_score - g.last_score]), 16 if land else 19, Color("#9cf5a6") if beat_g else Color("#ffe9a8"), true)
 	if not g.free_surf() and not g.arcade_mode():
 		var cards := ""
 		var lo := 0; var hi := 0
@@ -836,9 +1022,16 @@ func _show_judges() -> void:
 				var row: Dictionary = lb[li]
 				rstrs.append("%d.º %s (%d)" % [li + 1, str(row.get("n", "Tu")), int(row.get("pts", 0))])
 			_text(vb, ltxt + " · ".join(rstrs), 15 if land else 18, Color("#ffe9a8"))
+	if share_toast != "":
+		_text(vb, share_toast, 15 if land else 17, Color("#9cf5a6"), true)
 	if not g.free_surf():
-		_standings(vb, land)
-		_button(vb, "Próxima onda" if g.heat_wave < Game.HEAT_WAVES else "Resultado da bateria", func(): _close_menu(); g.after_judges(); rec.clear(); best = {}, true, false, 58.0 if land else 88.0, 24 if land else 28)
+		if g.special_mode == "":
+			_standings(vb, land)
+		var next_lbl := "Próxima onda" if g.heat_wave < Game.HEAT_WAVES else ("Resumo Final" if g.special_mode != "" else "Resultado da bateria")
+		if g.special_mode == "daily" and not g.daily_practice and g.daily_tries_left() <= 0:
+			next_lbl = "Resumo do Swell do Dia"
+		_button(vb, next_lbl, func(): share_toast = ""; _close_menu(); g.after_judges(); rec.clear(); best = {}, true, false, 54.0 if land else 80.0, 22 if land else 26)
+		_button(vb, "📤 Partilhar Onda & Meu Fantasma", func(): _copy_challenge_link(func(): _show_judges()), false, false, 44.0 if land else 54.0, 16 if land else 19)
 	else:
 		_button(vb, "Próxima onda (Free Surf)", func(): _close_menu(); g.after_judges(); rec.clear(); best = {}, true, false, 58.0 if land else 84.0, 24 if land else 27)
 		_button(vb, "Trocar de praia", func(): _show_spots(true), false, false, 48.0 if land else 64.0, 19 if land else 22)
@@ -890,6 +1083,9 @@ func _show_over() -> void:
 	_text(vb, "Estiveste %d%% do tempo em flow." % roundi(g.d.flow_t / maxf(g.t, 1.0) * 100.0), 18 if land else 21, Color("#cfe6e4"))
 	if g.rec_best > 0.0:
 		_text(vb, "Recorde histórico: onda %.2f · %d× Campeão" % [g.rec_best, g.rec_titles], 17 if land else 19, Color("#ffe9a8"))
+	if share_toast != "":
+		_text(vb, share_toast, 15 if land else 17, Color("#9cf5a6"), true)
+	_button(vb, "📤 Partilhar Desafio & Meu Fantasma", func(): _copy_challenge_link(func(): _show_over()), false, false, 46.0 if land else 56.0, 17 if land else 20)
 	var cur_idx := maxi(0, Game.SPOT_ORDER.find(g.spot))
 	var nxt_id: String = Game.SPOT_ORDER[(cur_idx + 1) % Game.SPOT_ORDER.size()]
 	var nxt_nm: String = Game.SPOTS[nxt_id].name
@@ -1112,6 +1308,20 @@ func _events() -> void:
 			"remount":
 				foam.burst(surfer.base + Vector3(0, 0.18, 0), 18)
 				sound.play("paddle", -6.0, 1.15)
+			"flow_on":
+				_haptic_seq([[0.0, 22], [0.09, 32]])
+				sound.play("mission", -3.8, 1.18, true)
+				foam.burst(surfer.base + Vector3(0, 0.5, 0), 34)
+			"flow_bullet":
+				_haptic(20); _slowmo(0.34, 560); golpe_flash = maxf(golpe_flash, 0.42)
+				sound.play("tube_in", -4.5, 1.24, true)
+			"closeout_warn":
+				_haptic_seq([[0.0, 24], [0.14, 24]])
+				sound.play("takeoff", -5.0, 0.78, true)
+			"bank":
+				_haptic_seq([[0.0, 28], [0.10, 42], [0.22, 26]])
+				sound.play("mission", -1.6, 1.08, true)
+				foam.burst(surfer.base + Vector3(0, 0.4, 0), 64)
 			"man":
 				if e.k == "pouco": _haptic(10)
 				elif str(e.k) in ["bottom", "cutback", "batida", "floater"]:
@@ -1272,6 +1482,32 @@ func _render(dt: float) -> void:
 			elif popping: drop_rate = 5.5
 		hud.step_lens_drops(dt, (fp_now or wiping or golpe_flash > 0.12 or shot == "housing") and started and not customizing, drop_rate)
 	surfer.visible = fp_now or wiping or popping or autoplay != "" or not (s.inv > 0.0 and int(t * 10.0) % 2 == 1 and V.ph == "ride")
+	# 3D Translucent Water-Ghost Surfer racing on the exact same wave wall!
+	if started and replay.is_empty() and not g.ghost_target.is_empty() and V.ph in ["drop", "ride", "saida"]:
+		if ghost_surfer == null:
+			ghost_surfer = Surfer.new({}, true, false, false, "remy")
+			if ghost_surfer.leash_mi: ghost_surfer.leash_mi.visible = false
+			add_child(ghost_surfer)
+			WaveDNA.apply_ghost_look(ghost_surfer)
+		var gt_now := 0.0 if V.ph == "drop" else (float(g.wt) + (float(V.ph_t) if V.ph == "saida" else 0.0))
+		var gs := WaveDNA.sample_ghost(g.ghost_target, gt_now)
+		if not gs.is_empty() and not bool(gs.get("done", false)) and not bool(gs.get("wipe", false)):
+			var gx := maxf(-1.2, Game.X(Game.C + float(gs.u) * Game.base_face))
+			var gz := 1.35 * Wave.dir
+			var g_air := 1.35 if bool(gs.get("air", false)) else 0.0
+			var g_spn := (t * 7.5) if bool(gs.get("spin", false)) else 0.0
+			var g_ang := float(gs.ang)
+			ghost_surfer.visible = true
+			ghost_surfer.pose(gx, gz, g_ang, g_air, g_spn, 0.95 if bool(gs.get("tube", false)) else 0.36, bool(gs.get("tube", false)),
+				clampf(g_ang * 1.1, -1.0, 1.0), t + 0.4, 0.0, cam.global_position, NAN, 0.0, 0.0, 0, {"claim": 1.0 if bool(gs.get("saida", false)) else 0.0})
+			ghost_vis = true
+			ghost_head_w = ghost_surfer.base + Vector3(0.0, 2.05, 0.0)
+		else:
+			ghost_surfer.visible = false
+			ghost_vis = false
+	else:
+		if ghost_surfer != null: ghost_surfer.visible = false
+		ghost_vis = false
 	foam.begin()
 	if kick > 0.55 and strike_fx_cd <= 0.0 and not wiping and not showcase:
 		strike_fx_cd = 0.25
@@ -1684,6 +1920,8 @@ func _test_shots() -> void:
 			"judges": hit = menu != null and g.stage == "judges"
 			"drone": hit = shot == "drone" and shot_t >= float(w[1])
 			"replay": hit = not replay.is_empty() and replay_i >= float(w[1])
+			"closeout": hit = g.ph == "ride" and g.closeout_k >= float(w[1])
+			"menu": hit = menu != null and t >= float(w[1])
 		if hit: shot_when = ""; shot_frames = 2
 		elif shot_frames == 1: shot_frames = 2
 	if shot_frames > 0:
@@ -1715,7 +1953,11 @@ func _auto() -> void:
 				if g.ob.is_empty(): g.mk("surfista", {"y": Game.SY - 20.0, "x": Game.C + 140})
 				if g.s.scd <= 0.0: g.strike()
 			"judge":
-				g.s.tx = Game.C + (230 if int(t * 1.2) % 2 == 0 else 20); g.s.inv = 1.0; g.WAVE = 8.0
+				if g.closeout_k > 0.38:
+					g.s.tx = Game.C + 10.0
+				else:
+					g.s.tx = Game.C + (230 if int(t * 1.2) % 2 == 0 else 20)
+				g.s.inv = 1.0; g.WAVE = 8.0
 			"saida":
 				g.s.tx = Game.C + 175.0; g.s.inv = 1.0; g.WAVE = 2.6
 			"saida_crest":

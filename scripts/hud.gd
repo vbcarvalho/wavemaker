@@ -184,6 +184,15 @@ func _draw() -> void:
 		draw_rect(Rect2(0, 0, W, H), Color(1.0, 0.78, 0.32, fl_a * 0.35))
 		draw_rect(Rect2(0, 0, 16, H), Color(1.0, 0.42, 0.24, fl_a))
 		draw_rect(Rect2(W - 16, 0, 16, H), Color(1.0, 0.42, 0.24, fl_a))
+	if g.ph == "ride" and g.flow_zone_t > 0.0:
+		var fz_a := (0.14 + 0.08 * sin(g.t * 11.0)) * clampf(g.flow_zone_t / 1.2, 0.25, 1.0)
+		draw_rect(Rect2(0, 0, 12, H), Color(0.32, 0.98, 0.90, fz_a))
+		draw_rect(Rect2(W - 12, 0, 12, H), Color(0.32, 0.98, 0.90, fz_a))
+	if g.ph == "ride" and g.closeout_k > 0.02 and not g.banked_exit:
+		var ck_p := g.closeout_k * (0.65 + 0.35 * sin(g.t * 16.0))
+		var c_vig := Color(1.0, 0.36, 0.20, 0.34 * ck_p)
+		draw_rect(Rect2(0, 0, 18.0 + 20.0 * g.closeout_k, H), c_vig)
+		draw_rect(Rect2(W - (18.0 + 20.0 * g.closeout_k), 0, 18.0 + 20.0 * g.closeout_k, H), c_vig)
 	if main.shot == "pov" and g.ph == "ride" and g.gap < 105.0:
 		var prox := clampf(1.0 - (g.gap - 20.0) / 85.0, 0.0, 1.0)
 		var danger: bool = g.gap < 45.0
@@ -214,12 +223,28 @@ func _draw() -> void:
 		var c: Color = x.c; c.a *= clampf(x.l / 0.3, 0.0, 1.0)
 		var big: bool = x.get("big", false)
 		_txt(p, x.m, (38 if land else 44) if big else (26 if land else 29), c, HORIZONTAL_ALIGNMENT_CENTER, 0, font_disp if big else font_bold)
+	# 3D Ghost Surfer live floating tag
+	if main.ghost_vis and main.cam != null and not main.cam.is_position_behind(main.ghost_head_w):
+		var gp: Vector2 = main.cam.unproject_position(main.ghost_head_w)
+		if gp.x > 30.0 and gp.x < W - 30.0 and gp.y > 72.0 and gp.y < H - 40.0:
+			var glbl := "%s · %.2f" % [g.ghost_author if g.ghost_author != "" else "Fantasma", g.ghost_score]
+			_txt(gp, glbl, 15 if land else 17, Color(0.50, 0.98, 0.90, 0.92), HORIZONTAL_ALIGNMENT_CENTER, 0, font_bold)
 	# top bar
 	var top_h := 66.0 if land else 78.0
 	draw_rect(Rect2(0, 0, W, top_h), BG)
-	draw_rect(Rect2(0, 0, W * minf(1.0, g.wt / g.WAVE), 6), TEAL if g.ph == "saida" else Color("#ff6b4a"))
+	var bar_col := GOLD if g.banked_exit else (Color("#ff482e") if g.closeout_k > 0.05 else (TEAL if g.ph == "saida" else Color("#ff6b4a")))
+	draw_rect(Rect2(0, 0, W * minf(1.0, g.wt / g.WAVE), 6), bar_col)
 	var sub_l: String = "FREE SURF" if g.free_surf() else ("ARCADE" if g.arcade_mode() else Game.ROUNDS[g.rnd])
 	var meta_l := ("onda %d · sessão livre" % g.heat_wave) if g.free_surf() else ("onda %d/%d · ×%d combo" % [g.heat_wave, Game.HEAT_WAVES, g.arc_mult] if g.arcade_mode() else ("onda %d/%d · %d.º lugar" % [g.heat_wave, Game.HEAT_WAVES, g.my_place()]))
+	if g.special_mode == "daily":
+		sub_l = "SWELL DO DIA"
+		meta_l = ("treino livre · recorde %.2f" % g.daily_best) if g.daily_practice else ("tentativa %d/%d · recorde %.2f" % [mini(Game.DAILY_MAX_TRIES, g.daily_tries + 1), Game.DAILY_MAX_TRIES, g.daily_best])
+	elif g.special_mode == "challenge":
+		sub_l = "DESAFIO WAVEMAKER"
+		meta_l = "onda %d/%d · bater %s (%.2f)" % [g.heat_wave, Game.HEAT_WAVES, g.ghost_author, g.ghost_score]
+	elif g.special_mode == "custom":
+		sub_l = "LABORATÓRIO"
+		meta_l = "onda %d/%d · %s" % [g.heat_wave, Game.HEAT_WAVES, "com Fantasma" if not g.ghost_target.is_empty() else "onda criada"]
 	_txt(Vector2(lx + 2, 28 if land else 33), ("%s · %s" % [g.spot_cfg().name, sub_l]).to_upper(), 17 if land else 18, TEAL, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_disp)
 	_txt(Vector2(lx + 2, 53 if land else 62), meta_l, 16 if land else 18, INK, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_bold)
 	_draw_top_pills(kb, false)
@@ -281,9 +306,40 @@ func _draw() -> void:
 		draw_rect(Rect2(tx0 + maxf(0.0, fw_px - 4.0), ty0 - 2.0, 5.0, 13.0), Color.WHITE)
 		# Surfer marker at the right end
 		draw_rect(Rect2(tx0 + tw - 7.0, ty0 - 3.0, 7.0, 15.0), Color("#ff6b4a"))
+	# Arrisca-ou-Sai (Bank-or-Burn) Risk Multiplier + Hydro-Flow Gauge (Top-Right below header)
+	if g.risk_active() and g.ph in ["ride", "saida"]:
+		var rw_b := 274.0 if land else 280.0
+		var rx_b := rx - rw_b
+		var ry_b := 74.0 if land else 86.0
+		var rh_b := 48.0 if land else 52.0
+		var hot_close: bool = g.closeout_k > 0.02 and not g.banked_exit and g.ph == "ride"
+		draw_style_box(pill_sb if (hot_close or g.flow_zone_t > 0.0 or g.banked_exit) else card_sb, Rect2(rx_b, ry_b, rw_b, rh_b))
+		var r_txt := "EM RISCO ×%.1f" % g.risk_mult
+		var r_col := GOLD if g.risk_mult >= 1.8 else INK
+		if g.banked_exit:
+			r_txt = "★ BANCADO ×%.1f" % g.last_bank_mult
+			r_col = GOLD
+		elif g.burned_pot and float(s.get("wipe_t", 0.0)) > 0.0:
+			r_txt = "✖ QUEIMADO!"
+			r_col = Color("#ff7b5c")
+		elif hot_close:
+			r_txt = "⚠ FECHO ×%.1f" % g.risk_mult
+			r_col = Color("#ff6b4a") if int(g.t * 10.0) % 2 == 0 else GOLD
+		_txt(Vector2(rx_b + 12.0, ry_b + 21.0), r_txt, 15 if land else 16, r_col, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_disp)
+		var fl_lbl := "⚡ FLOW!" if g.flow_zone_t > 0.0 else ("FLOW %d%%" % roundi(g.flow_v * 100.0))
+		var fl_col := Color("#64f7e8") if g.flow_zone_t > 0.0 else Color(0.75, 0.94, 0.92, 0.85)
+		_txt(Vector2(rx_b + rw_b - 92.0, ry_b + 20.0), fl_lbl, 12 if land else 13, fl_col, HORIZONTAL_ALIGNMENT_RIGHT, 80.0, font_bold)
+		var bx0 := rx_b + 12.0; var bw0 := rw_b - 24.0; var by0 := ry_b + rh_b - 13.0
+		draw_rect(Rect2(bx0, by0, bw0, 6.0), Color(1, 1, 1, 0.16))
+		if hot_close:
+			var rem_k := clampf(1.0 - g.closeout_k, 0.0, 1.0)
+			draw_rect(Rect2(bx0, by0, bw0 * rem_k, 6.0), Color("#ff6b4a") if rem_k < 0.38 else GOLD)
+		else:
+			var f_fill := clampf(g.flow_zone_t / 6.5, 0.0, 1.0) if g.flow_zone_t > 0.0 else clampf(g.flow_v, 0.0, 1.0)
+			draw_rect(Rect2(bx0, by0, bw0 * f_fill, 6.0), Color("#64f7e8") if g.flow_zone_t > 0.0 else TEAL)
 	# combo
 	if g.chain >= 1 and g.chain_t > 0.0:
-		var crx := rx - 8.0; var cy0 := 112.0 if land else 190.0
+		var crx := rx - 8.0; var cy0 := (152.0 if g.risk_active() else 112.0) if land else (218.0 if g.risk_active() else 190.0)
 		_txt(Vector2(crx - 200, cy0), "×%d" % (g.chain + 1), 42 if land else 48, Color("#ffe9a8"), HORIZONTAL_ALIGNMENT_RIGHT, 200, font_disp)
 		_txt(Vector2(crx - 200, cy0 + 26), "manobras seguidas", 16 if land else 18, INK, HORIZONTAL_ALIGNMENT_RIGHT, 200)
 		draw_rect(Rect2(crx - 96, cy0 + 36, 96, 6), Color(1, 1, 1, 0.25)); draw_rect(Rect2(crx - 96, cy0 + 36, 96 * clampf(g.chain_t / 2.8, 0, 1), 6), Color("#ffe9a8"))
@@ -293,6 +349,12 @@ func _draw() -> void:
 	var stall_v: float = s.get("stall", 0.0)
 	var in_pov: bool = main.shot == "pov"
 	var pov_pt := Vector2(W * 0.5, H * (0.29 if land else 0.32))
+	if g.ph == "ride" and g.risk_active() and g.closeout_k > 0.02 and not g.banked_exit and s.wipe_t <= 0.0:
+		var cp_exit: Vector2 = Vector2(W * 0.5, H * 0.25) if in_pov else main.screen(Game.C + 10.0, Game.SY - 36.0, 1.55)
+		cp_exit.x = clampf(cp_exit.x, 260.0, W - 340.0)
+		cp_exit.y = clampf(cp_exit.y, 156.0, H * 0.48)
+		var c_pulse := Color("#ff6b4a") if int(g.t * 11.0) % 2 == 0 else GOLD
+		_txt(cp_exit, "▲ SALTA PELA CRISTA — BANCA ×%.1f!" % g.risk_mult, 25 if land else 28, c_pulse, HORIZONTAL_ALIGNMENT_CENTER, 0, font_disp)
 	if g.ph == "ride" and not g.tube and s.get("floater", false) and s.air <= 0.0 and s.wipe_t <= 0.0:
 		var pf: Vector2 = pov_pt if in_pov else main.screen(s.x, Game.SY, 3.1)
 		_txt(pf, "floater pronto — desce (↓/S)!" if kb else "floater pronto — desce!", 26 if land else 28, GOLD, HORIZONTAL_ALIGNMENT_CENTER, 0)
