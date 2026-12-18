@@ -646,11 +646,14 @@ func _penalty(v: float, why: String) -> void:
 	pen += v; pen_log.append(why)
 
 const WIPES := {"catapulta": ["Catapulta!", "voaste por cima da prancha"], "maquina": ["Máquina de lavar!", "a onda engoliu-te"],
-	"barriga": ["Chapão de barriga!", "isso deve ter doído"]}
+	"barriga": ["Chapão de barriga!", "isso deve ter doído"],
+	"mordida_tubarao": ["Mordida de tubarão!", "os dentes apanharam-te!"],
+	"mordida_orca": ["Ataque de orca!", "a baleia fechou a boca!"]}
 
 func start_wipe(kind: String) -> void:
 	arc_mult = 1; arc_mult_t = 0.0
-	s.wipe_t = 1.9; s.wipe_d = 1.9; s.wipe_k = kind; s.air = 0.0; s.stall = 0.0; s.pocket_t = 0.0; s.floater = false
+	var dur := 2.35 if kind.begins_with("mordida_") else 1.9
+	s.wipe_t = dur; s.wipe_d = dur; s.wipe_k = kind; s.air = 0.0; s.stall = 0.0; s.pocket_t = 0.0; s.floater = false
 	crest_t = 0.0; floater_armed = false; chain = 0; chain_t = 0.0
 	events.append({"e": "wipe", "k": kind})
 	var w: Array = WIPES[kind]; announce(w[0], w[1], 1.8, Color("#ffd1c4"))
@@ -1099,7 +1102,8 @@ func update(dt: float) -> void:
 					_penalty(0.8, "interferência")
 					wipe("interferência!", "catapulta")
 				else:
-					wipe("tubarão!" if o.type == "tubarao" else ("orca!" if o.type == "orca" else ("rocha rasa!" if o.type == "rocha" else "choque!")), "catapulta")
+					var wk_t := "mordida_tubarao" if o.type == "tubarao" else ("mordida_orca" if o.type == "orca" else "catapulta")
+					wipe("tubarão!" if o.type == "tubarao" else ("orca!" if o.type == "orca" else ("rocha rasa!" if o.type == "rocha" else "choque!")), wk_t)
 		elif dd < o.r + 36.0 and not o.near:
 			o.near = true; d.w.near += 1; tot.near += 1
 			if o.type == "boia":

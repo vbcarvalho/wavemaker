@@ -61,6 +61,7 @@ const SHOTS := {
 	"tele": [28.0, 6.2, 9.5, -0.4, 1.5],
 	"aereo": [8.2, 0.9, 5.8, -0.5, 0.0],
 	"wipe": [2.35, 1.05, 2.15, 0.0, 0.0],
+	"mordida": [1.85, 0.34, 1.85, 0.0, 0.0],
 	"saida": [5.6, 2.2, -2.9, -0.2, 0.2],
 	"golpe": [3.5, 1.35, 3.3, 0.0, 0.45],
 	"drone": [3.5, 19.0, -4.2, 0.8, 5.8],
@@ -1258,7 +1259,7 @@ func _render(dt: float) -> void:
 	if hud:
 		var drop_rate := 0.0
 		if wiping:
-			drop_rate = 11.0
+			drop_rate = 14.5 if str(s.get("wipe_k", "")).begins_with("mordida_") else 11.0
 		elif golpe_flash > 0.12:
 			drop_rate = 8.0
 		elif shot == "housing" and started and not customizing:
@@ -1279,23 +1280,27 @@ func _render(dt: float) -> void:
 		var k: float = 1.0 - s.wipe_t / s.wipe_d
 		surfer.pose(X0, 0.0, s.ang, 0.0, 0.0, 0.2, false, sin(t * 9.0) * 0.45, t, 0.0, cam.global_position, NAN, 0.0, 0.0, 0, {"wipe": true})
 		wipe_at = surfer.wipe_pose(s.wipe_k, k, t)
-		surfer.visible = k < 0.97
-		var bnc_k: float = {"catapulta": 0.56, "maquina": 0.58, "barriga": 0.44}[s.wipe_k]
-		var hit_k: float = {"catapulta": 0.84, "maquina": 0.88, "barriga": 0.78}[s.wipe_k]
+		var is_bite: bool = str(s.wipe_k).begins_with("mordida_")
+		surfer.visible = k < (0.86 if is_bite else 0.97)
+		var bnc_k: float = {"catapulta": 0.56, "maquina": 0.58, "barriga": 0.44, "mordida_tubarao": 0.14, "mordida_orca": 0.14}[s.wipe_k]
+		var hit_k: float = {"catapulta": 0.84, "maquina": 0.88, "barriga": 0.78, "mordida_tubarao": 0.32, "mordida_orca": 0.32}[s.wipe_k]
 		if not wipe_bounce_hit and k >= bnc_k:
 			wipe_bounce_hit = true
-			foam.burst(Vector3(wipe_at.x, Wave.h(wipe_at.x, wipe_at.z) + 0.2, wipe_at.z), 68)
+			foam.burst(Vector3(wipe_at.x, Wave.h(wipe_at.x, wipe_at.z) + 0.18, wipe_at.z), 75 if is_bite else 68)
 			if replay.is_empty():
-				wipe_shake = maxf(wipe_shake, 0.32)
-				_haptic_seq([[0.0, 42], [0.10, 18]])
+				wipe_shake = maxf(wipe_shake, 0.38 if is_bite else 0.32)
+				_haptic_seq([[0.0, 52], [0.10, 22]] if is_bite else [[0.0, 42], [0.10, 18]])
 		if wipe_prev < hit_k and k >= hit_k:
-			foam.burst(Vector3(wipe_at.x, Wave.h(wipe_at.x, wipe_at.z) + 0.25, wipe_at.z), 120)
+			foam.burst(Vector3(wipe_at.x, Wave.h(wipe_at.x, wipe_at.z) + 0.18, wipe_at.z), 88 if is_bite else 120)
 			if replay.is_empty():
-				wipe_shake = 0.52
-				_slowmo(0.42, 260)
-				if s.wipe_k == "maquina": _haptic_seq([[0.0, 65], [0.14, 24], [0.30, 18]])
+				wipe_shake = 0.64 if is_bite else 0.52
+				_slowmo(0.24 if is_bite else 0.42, 420 if is_bite else 260)
+				if is_bite: _haptic_seq([[0.0, 88], [0.11, 52], [0.23, 28]])
+				elif s.wipe_k == "maquina": _haptic_seq([[0.0, 65], [0.14, 24], [0.30, 18]])
 				else: _haptic_seq([[0.0, 60], [0.13, 22]])
-		if k > 0.22: foam.burst(wipe_at, 5 if s.wipe_k == "maquina" else 3)
+		if k > 0.22:
+			var sp_at := Vector3(wipe_at.x, Wave.h(wipe_at.x, wipe_at.z) + 0.16, wipe_at.z) if is_bite else wipe_at
+			foam.burst(sp_at, 3 if is_bite else (5 if s.wipe_k == "maquina" else 3))
 		wipe_prev = k
 	else:
 		wipe_prev = 0.0; wipe_bounce_hit = false; wipe_at = Vector3.ZERO
@@ -1351,6 +1356,8 @@ func _hazards() -> void:
 		match o.type:
 			"tubarao":
 				var n := _node(o.id, Creatures.shark); seen[o.id] = true
+				n.visible = not (bool(o.get("hit", false)) and o.ko < 0.0)
+				Creatures.set_jaw(n, 0.0)
 				var yaw := cos(o.t * 1.3 + o.ph) * 0.32
 				if kp > 0.0:
 					var up := 4.2 * sin(PI * minf(kp * 1.3, 1.0))
@@ -1368,6 +1375,8 @@ func _hazards() -> void:
 					sh.material_override = Creatures.orca_shadow_mat().duplicate()
 					sh.name = "sh"; k.add_child(sh); return k)
 				seen[o.id] = true
+				n.visible = not (bool(o.get("hit", false)) and o.ko < 0.0)
+				Creatures.set_jaw(n, 0.0)
 				var sh: MeshInstance3D = n.get_node("sh")
 				if kp > 0.0:
 					sh.visible = false
@@ -1433,6 +1442,30 @@ func _hazards() -> void:
 		Creatures.on_surface(dn, mx, 0.0, dy_m, 0.45, -0.18, 0.22 if dbg_marine == "dolphin" else 0.08)
 		Creatures.swim(dn, t, 0.8, 1.0)
 		surfer.visible = false
+	var bite_k := str(V.s.get("wipe_k", ""))
+	if float(V.s.get("wipe_t", 0.0)) > 0.0 and bite_k.begins_with("mordida_"):
+		var is_ob := bite_k == "mordida_orca"
+		var bkey := "bite_orca" if is_ob else "bite_shark"
+		seen[bkey] = true
+		var bn := _node(bkey, Creatures.orca if is_ob else Creatures.shark)
+		bn.visible = true
+		var bk := clampf(1.0 - float(V.s.wipe_t) / maxf(0.01, float(V.s.wipe_d)), 0.0, 1.0)
+		var j_open := lerpf(0.35, 0.84, smoothstep(0.0, 0.24, bk)) if bk < 0.30 else (lerpf(0.84, 0.14, (bk - 0.30) / 0.06) if bk < 0.36 else 0.14 + 0.07 * absf(sin((bk - 0.36) * 18.0)))
+		Creatures.set_jaw(bn, j_open)
+		Creatures.swim(bn, t, 0.5, 1.35)
+		var thr_k := clampf((bk - 0.32) / 0.40, 0.0, 1.0)
+		var yaw_b := -0.48 * dr + sin(thr_k * PI * 3.0) * 0.28
+		var pitch_b := lerpf(1.06, 0.78, clampf(bk / 0.72, 0.0, 1.0)) if bk < 0.72 else lerpf(0.78, -0.45, smoothstep(0.72, 1.0, bk))
+		var roll_b := -0.28 + sin(thr_k * PI * 3.2) * 0.36
+		var bf := Vector3(sin(yaw_b), 0.0, cos(yaw_b) * dr).normalized()
+		var bs := Vector3.UP.cross(bf).normalized()
+		var bb := Basis(bs, Vector3.UP, bf) * Basis(Vector3.RIGHT, -pitch_b) * Basis(Vector3.FORWARD, roll_b)
+		var j_len := (Creatures.ORC * 0.365) if is_ob else (Creatures.SHK * 0.375)
+		var jaw_loc := Vector3(0.0, -0.02, j_len)
+		var wp_b := wipe_at if wipe_at != Vector3.ZERO else surfer.base
+		var emerge := smoothstep(0.0, 0.32, bk)
+		var j_tgt := wp_b + Vector3(0.0, -(1.0 - emerge) * 1.15 - (0.04 if bk >= 0.32 else 0.0), 0.0)
+		bn.transform = Transform3D(bb, j_tgt - bb * jaw_loc)
 	for k in pool.keys():
 		if not seen.has(k): pool[k].queue_free(); pool.erase(k)
 
@@ -1444,6 +1477,8 @@ func _choose_shot(dt: float) -> String:
 	if not started:
 		return "lateral"
 	if not replay.is_empty():
+		if s.wipe_t > 0.0:
+			return "mordida" if str(s.get("wipe_k", "")).begins_with("mordida_") else "wipe"
 		if cam_mode == "pov" and s.wipe_t <= 0.0: return "pov"
 		if cam_mode == "housing" and s.wipe_t <= 0.0: return "housing"
 		if cam_mode == "tele" and s.wipe_t <= 0.0: return "tele"
@@ -1452,7 +1487,8 @@ func _choose_shot(dt: float) -> String:
 		return "replay"
 	golpe_t = maxf(0.0, golpe_t - dt)
 	if golpe_t > 0.0: return "golpe"
-	if s.wipe_t > 0.0: return "wipe"
+	if s.wipe_t > 0.0:
+		return "mordida" if str(s.get("wipe_k", "")).begins_with("mordida_") else "wipe"
 	if V.ph == "saida": return cam_mode if cam_mode in ["pov", "tele"] else "saida"
 	if cam_mode == "pov": return "pov"
 	if cam_mode == "housing": return "housing"
@@ -1527,15 +1563,15 @@ func _camera(X0: float, dt: float, pad := 0.0, s := {}, push := 0.0, strk_k := 0
 		cam.fov = lerpf(cam.fov, 86.0, minf(1.0, dt * 12.0) if prev_shot == "pov" else 1.0)
 		cam.look_at_from_position(cam_pos, cam_look, pov_up_s)
 		return
-	var fov_want := 74.0 if shot == "housing" else (30.0 if shot == "tele" else (52.0 if (not started and not customizing) else (48.0 if shot == "golpe" else (52.0 if shot == "wipe" else 60.0))))
-	if prev_shot == "pov" or prev_shot == "tele" or shot == "tele" or shot == "golpe":
-		cam.fov = fov_want if (prev_shot == "pov" or (shot == "tele" and prev_shot != "tele") or (prev_shot == "tele" and shot != "tele") or (shot == "golpe" and prev_shot != "golpe")) else lerpf(cam.fov, fov_want, minf(1.0, dt * 10.0))
+	var fov_want := 74.0 if shot == "housing" else (30.0 if shot == "tele" else (52.0 if (not started and not customizing) else (50.0 if shot == "mordida" else (48.0 if shot == "golpe" else (52.0 if shot == "wipe" else 60.0)))))
+	if prev_shot == "pov" or prev_shot == "tele" or shot == "tele" or shot == "golpe" or shot == "mordida":
+		cam.fov = fov_want if (prev_shot == "pov" or (shot == "tele" and prev_shot != "tele") or (prev_shot == "tele" and shot != "tele") or (shot == "golpe" and prev_shot != "golpe") or (shot == "mordida" and prev_shot != "mordida")) else lerpf(cam.fov, fov_want, minf(1.0, dt * 10.0))
 	else:
 		cam.fov = lerpf(cam.fov, fov_want, minf(1.0, dt * 10.0))
 	var dr3 := Wave.dir
 	var target: Array = SHOTS[shot]
 	var rate := 2.2
-	if shot == "aereo" or shot == "wipe" or shot == "housing": rate = 3.8
+	if shot == "aereo" or shot == "wipe" or shot == "housing" or shot == "mordida": rate = 4.6 if shot == "mordida" else 3.8
 	elif shot == "saida" or shot == "tele": rate = 3.4
 	if shot == "drone": rate = 1.2
 	for i in 5: cam_p[i] = lerpf(cam_p[i], target[i], minf(1.0, dt * rate))
@@ -1554,7 +1590,21 @@ func _camera(X0: float, dt: float, pad := 0.0, s := {}, push := 0.0, strk_k := 0
 	elif shot == "tele":
 		want.y = maxf(Wave.h(maxf(0.0, want.x), want.z) + 1.6, want.y)
 		look.y = sp.y * 0.68 + 0.72
-	if shot == "wipe":
+	if shot == "mordida":
+		var w_tgt := wipe_at if wipe_at != Vector3.ZERO else sp
+		var wk_str := str(s.get("wipe_k", ""))
+		var wd := maxf(0.01, float(s.get("wipe_d", 2.35)))
+		var mk := clampf(1.0 - float(s.get("wipe_t", 0.0)) / wd, 0.0, 1.0)
+		var cam_d := (3.25 if wk_str == "mordida_orca" else 2.42) * lerpf(1.12, 0.92, smoothstep(0.05, 0.36, mk))
+		var orb := -0.22 + mk * 0.65
+		want = w_tgt + Vector3(cos(orb) * cam_d, -0.05, sin(orb) * cam_d * dr3)
+		want.y = maxf(Wave.h(maxf(0.0, want.x), want.z) + 0.34, w_tgt.y - 0.12)
+		look = w_tgt + Vector3(0.0, 0.06, 0.0)
+		if wipe_shake > 0.001:
+			var w_amp := pow(wipe_shake / 0.52, 1.25) * 0.44
+			var w_jit := Vector3(sin(t * 62.0), cos(t * 76.0) * 0.78, sin(t * 68.0 + 1.2)) * w_amp
+			want += w_jit; look += w_jit * 0.55
+	elif shot == "wipe":
 		var w_tgt := wipe_at if wipe_at != Vector3.ZERO else sp
 		var orb := -0.45 + shot_t * 0.55
 		want = w_tgt + Vector3((2.45 + 0.45 * cos(orb)) * ws, 1.05 * ws, (2.1 * sin(orb) + 1.3) * ws * dr3)
@@ -1590,12 +1640,14 @@ func _camera(X0: float, dt: float, pad := 0.0, s := {}, push := 0.0, strk_k := 0
 			want += gj; look += gj * 0.5
 	if closeup != Vector3.ZERO:
 		want = surfer.base + closeup; look = surfer.base + Vector3(0, 0.72 if closeup_look_y == 0.0 else closeup_look_y, 0); cam_pos = want; cam_look = look
-	if cam_pos == Vector3.ZERO or prev_shot == "pov" or prev_shot == "tele" or shot == "tele" or (shot == "golpe" and prev_shot != "golpe"):
+	if cam_pos == Vector3.ZERO or prev_shot == "pov" or prev_shot == "tele" or shot == "tele" or (shot == "golpe" and prev_shot != "golpe") or (shot == "mordida" and prev_shot != "mordida"):
 		cam_pos = want; cam_look = look
-	var follow := 7.5 if (shot == "wipe" or shot == "golpe") else (1.0 if shot == "replay" else (9.0 if shot == "tele" else 4.2))
-	cam_pos = cam_pos.lerp(want, minf(1.0, dt * follow)); cam_look = cam_look.lerp(look, minf(1.0, dt * (10.0 if shot in ["wipe", "tele", "golpe"] else 5.2)))
+	var follow := 9.2 if shot == "mordida" else (7.5 if (shot == "wipe" or shot == "golpe") else (1.0 if shot == "replay" else (9.0 if shot == "tele" else 4.2)))
+	cam_pos = cam_pos.lerp(want, minf(1.0, dt * follow)); cam_look = cam_look.lerp(look, minf(1.0, dt * (11.0 if shot in ["wipe", "mordida", "tele", "golpe"] else 5.2)))
 	var want_roll := 0.0
-	if shot == "wipe":
+	if shot == "mordida":
+		want_roll = -0.22 + sin(shot_t * 5.8) * 0.16
+	elif shot == "wipe":
 		want_roll = sin(shot_t * 3.8 + 0.5) * 0.22
 	elif shot == "golpe":
 		want_roll = -0.11 * signf(float(s.get("vx", 1.0)))

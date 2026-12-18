@@ -20,6 +20,7 @@ uniform float swim_t = 0.0;   // continuous swim phase
 uniform float bend_k = 0.22;  // S-wave amplitude
 uniform float lat_mode = 1.0; // 1 = lateral tail sweep (shark), 0 = dorso-ventral (cetacean)
 uniform float body_len = 2.85;
+uniform float jaw_open = 0.0; // lower jaw hinge angle in radians (bite wipeout)
 varying vec3 mp;
 varying vec3 mn;
 varying float mu;
@@ -37,6 +38,11 @@ void vertex() {
 		VERTEX.x += bend;
 	} else {
 		VERTEX.y += bend;
+	}
+	if (jaw_open > 0.01 && mode < 1.5 && mu > 0.79 && mp.y < -0.01 && mside < 1.5) {
+		float ju = smoothstep(0.79, 0.85, mu) * smoothstep(-0.01, -0.05, mp.y);
+		VERTEX.y += clamp(jaw_open, 0.0, 0.9) * ju * 0.14;
+		VERTEX.x *= (1.0 - 0.22 * clamp(jaw_open, 0.0, 0.9) * ju);
 	}
 }
 
@@ -419,6 +425,73 @@ static func _dolphin_mesh() -> ArrayMesh:
 	_cache.dol_m = _merge_meshes([base, sfin.commit()])
 	return _cache.dol_m
 
+static func _jaw_parts(is_orca: bool) -> Dictionary:
+	var k := "orc_jaw" if is_orca else "shk_jaw"
+	if _cache.has(k):
+		return _cache[k]
+	var jl := 0.90 if is_orca else 0.56
+	var jw := 0.41 if is_orca else 0.22
+	var jd := 0.20 if is_orca else 0.11
+	var th := 0.11 if is_orca else 0.092
+	var tw := 0.052 if is_orca else 0.038
+	const ARC := 12
+	var st_jaw := SurfaceTool.new(); st_jaw.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_gum := SurfaceTool.new(); st_gum.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_lt := SurfaceTool.new(); st_lt.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_ut := SurfaceTool.new(); st_ut.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rim := []
+	var tip_pts := []
+	for i in ARC + 1:
+		var a := lerpf(-PI * 0.5, PI * 0.5, float(i) / float(ARC))
+		var ca := maxf(0.0, cos(a))
+		var sx := sin(a) * jw
+		var sz := pow(ca, 0.72) * jl
+		rim.append(Vector3(sx, 0.0, sz))
+		tip_pts.append(Vector3(sx * 0.80, -jd * pow(ca, 0.9), sz * 0.88))
+	var hinge_c := Vector3(0.0, -jd * 0.28, 0.04)
+	var palate_c := Vector3(0.0, 0.01, jl * 0.12)
+	for i in ARC:
+		var r0: Vector3 = rim[i]; var r1: Vector3 = rim[i + 1]
+		var b0: Vector3 = tip_pts[i]; var b1: Vector3 = tip_pts[i + 1]
+		for v: Vector3 in [r0, b0, b1, r0, b1, r1]: st_jaw.add_vertex(v)
+		for v: Vector3 in [hinge_c, r1, r0]: st_jaw.add_vertex(v)
+		for v: Vector3 in [hinge_c, b0, b1]: st_jaw.add_vertex(v)
+		var g0 := Vector3(r0.x * 0.68, -0.005, r0.z * 0.66)
+		var g1 := Vector3(r1.x * 0.68, -0.005, r1.z * 0.66)
+		for v: Vector3 in [palate_c, g0, g1]: st_gum.add_vertex(v)
+		if i > 0 and i < ARC:
+			var t0 := r0.lerp(r1, 0.22); var t1 := r0.lerp(r1, 0.78)
+			var tm := r0.lerp(r1, 0.5)
+			var in_dir := Vector3(-tm.x, 0.0, -tm.z * 0.4).normalized() * (tw * 0.65)
+			var l_tip := tm + Vector3(0.0, th, 0.0) + in_dir * 0.30
+			var l_in := tm + in_dir
+			for v: Vector3 in [t0, t1, l_tip, t1, l_in, l_tip, l_in, t0, l_tip]:
+				st_lt.add_vertex(v)
+			var u0 := Vector3(r0.x * 0.94, 0.0, r0.z * 0.94)
+			var u1 := Vector3(r1.x * 0.94, 0.0, r1.z * 0.94)
+			var ut0 := u0.lerp(u1, 0.22); var ut1 := u0.lerp(u1, 0.78)
+			var utm := u0.lerp(u1, 0.5)
+			var u_tip := utm + Vector3(0.0, -th * 1.12, 0.0) + in_dir * 0.30
+			var u_in := utm + in_dir
+			for v: Vector3 in [ut1, ut0, u_tip, ut0, u_in, u_tip, u_in, ut1, u_tip]:
+				st_ut.add_vertex(v)
+	for st_i: SurfaceTool in [st_jaw, st_gum, st_lt, st_ut]:
+		st_i.generate_normals()
+	var outer_m := StandardMaterial3D.new()
+	outer_m.albedo_color = Color("#161e28") if is_orca else Color("#d2dce3")
+	outer_m.roughness = 0.22; outer_m.metallic = 0.05; outer_m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var gum_m := StandardMaterial3D.new()
+	gum_m.albedo_color = Color("#6b1d28"); gum_m.roughness = 0.35; gum_m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var tooth_m := StandardMaterial3D.new()
+	tooth_m.albedo_color = Color("#fafcfd"); tooth_m.roughness = 0.14; tooth_m.metallic = 0.06; tooth_m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var res := {
+		"jaw": st_jaw.commit(), "gum": st_gum.commit(),
+		"lt": st_lt.commit(), "ut": st_ut.commit(),
+		"outer_m": outer_m, "gum_m": gum_m, "tooth_m": tooth_m,
+	}
+	_cache[k] = res
+	return res
+
 static func _make_creature(mesh: ArrayMesh, mode_v: float, body_len: float, lat_v: float, bend_k: float, kind: String, eyes: Array) -> Node3D:
 	var root := Node3D.new()
 	var sm := ShaderMaterial.new()
@@ -431,6 +504,20 @@ static func _make_creature(mesh: ArrayMesh, mode_v: float, body_len: float, lat_
 	mi.mesh = mesh
 	mi.material_override = sm
 	root.add_child(mi)
+	if kind == "s" or kind == "o":
+		var jp := _jaw_parts(kind == "o")
+		var jaw_piv := Node3D.new(); jaw_piv.name = "jaw_piv"
+		jaw_piv.position = Vector3(0.0, -0.09 if kind == "o" else -0.045, body_len * (0.295 if kind == "o" else 0.305))
+		var jm := MeshInstance3D.new(); jm.mesh = jp.jaw; jm.material_override = jp.outer_m; jaw_piv.add_child(jm)
+		var ltm := MeshInstance3D.new(); ltm.mesh = jp.lt; ltm.material_override = jp.tooth_m; jaw_piv.add_child(ltm)
+		jaw_piv.visible = false
+		root.add_child(jaw_piv)
+		var ut_n := Node3D.new(); ut_n.name = "upper_teeth"
+		ut_n.position = Vector3(0.0, -0.04 if kind == "o" else -0.015, body_len * (0.310 if kind == "o" else 0.318))
+		var um := MeshInstance3D.new(); um.mesh = jp.ut; um.material_override = jp.tooth_m; ut_n.add_child(um)
+		var gm := MeshInstance3D.new(); gm.mesh = jp.gum; gm.material_override = jp.gum_m; ut_n.add_child(gm)
+		ut_n.visible = false
+		root.add_child(ut_n)
 	if not _cache.has("eye_sph"):
 		var sp := SphereMesh.new(); sp.radius = 1.0; sp.height = 2.0; sp.radial_segments = 10; sp.rings = 6
 		_cache.eye_sph = sp
@@ -448,6 +535,19 @@ static func _make_creature(mesh: ArrayMesh, mode_v: float, body_len: float, lat_
 	root.set_meta("sm", sm)
 	root.set_meta("kind", kind)
 	return root
+
+static func set_jaw(g: Node3D, open_rad: float) -> void:
+	var a := clampf(open_rad, 0.0, 0.92)
+	if g.has_meta("sm"):
+		(g.get_meta("sm") as ShaderMaterial).set_shader_parameter("jaw_open", a)
+	var jp: Node3D = g.get_node_or_null("jaw_piv")
+	var ut: Node3D = g.get_node_or_null("upper_teeth")
+	var show_j := a > 0.02
+	if jp:
+		jp.visible = show_j
+		if show_j: jp.rotation.x = a
+	if ut:
+		ut.visible = show_j
 
 static func shark() -> Node3D:
 	return _make_creature(_shark_mesh(), 0.0, SHK, 1.0, 0.24, "s", [

@@ -807,6 +807,8 @@ func apply_pose(base: Vector3, f: Vector3, nb: Vector3, upv: Vector3, ch: Vector
 		sk.force_update_all_bone_transforms()
 		var pop_lift := nb * (lerpf(0.145, 0.16, push) * G) - f * (lerpf(0.94, 0.24, push) * G)
 		transform = Transform3D(scaled_b, base + pop_lift)
+		var pf_i: int = B.get("mixamorig_RightFoot", -1)
+		back_ankle_w = (transform * sk.get_bone_global_pose(pf_i).origin) if pf_i >= 0 else (base - f * (0.9 * G))
 
 	elif not wiping:
 		var w := 1.0 - use_pad

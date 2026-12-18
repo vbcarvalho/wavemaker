@@ -282,7 +282,10 @@ func pose(X0: float, Z0: float, ang: float, lift: float, spin: float, cr: float,
 			pad_in_water[1] = hands[1].y <= Wave.h(maxf(0.0, hands[1].x), hands[1].z) + 0.42
 		else:
 			pad_in_water[0] = false; pad_in_water[1] = false
-		_update_leash(mixamo.back_ankle_w, false)
+		if pad > 0.05:
+			if leash_im: leash_im.clear_surfaces()
+		else:
+			_update_leash(mixamo.back_ankle_w, false)
 		return
 	var hx := -0.05 + 0.10 * carve + 0.045 * sway; var hh := 0.99 - 0.41 * c + bob
 	var dk := clampf(c * 0.65 + maxf(-carve, 0.0) * 0.25, 0.0, 0.85) * (1.0 - claim)
@@ -415,6 +418,14 @@ func wipe_pose(kind: String, k: float, tt: float) -> Vector3:
 			at = c0 + fwd * 2.1 * k2 + UPV * (1.25 * sin(PI * k2) * (1.0 - k2 * 0.5) + rebound - 0.9 * k2 - maxf(0.0, k - 0.78) * 5.0)
 			body = Transform3D(Basis(side, -k2 * PI * 0.62) * Basis(fwd, sin(k * 7.0) * 0.45), Vector3.ZERO)
 			brd = Transform3D(Basis(side, k * TAU * 1.9) * Basis(up, k * 2.5), -fwd * 2.4 * k + UPV * 3.8 * sin(PI * k))
+		"mordida_tubarao", "mordida_orca":
+			var lift_m := sin(PI * clampf(k / 0.46, 0.0, 1.0)) * 0.92
+			var thrash := sin(clampf((k - 0.32) / 0.40, 0.0, 1.0) * PI * 3.4) * (1.0 - smoothstep(0.65, 0.95, k))
+			var submerge := smoothstep(0.64, 0.98, k) * 3.4
+			at = c0 + side * (thrash * 0.38) + UPV * (lift_m - submerge)
+			body = Transform3D(Basis(side, -0.35 + thrash * 0.48) * Basis(fwd, thrash * 0.62), Vector3.ZERO)
+			var kb_m := clampf(k * 1.15, 0.0, 1.0)
+			brd = Transform3D(Basis(side, kb_m * TAU * 2.2) * Basis(fwd, kb_m * 4.8), fwd * (2.6 * kb_m) - side * (0.85 * kb_m) + UPV * (3.4 * sin(PI * kb_m) - maxf(0.0, kb_m - 0.8) * 4.0))
 	var T := Transform3D(Basis.IDENTITY, at) * body * Transform3D(Basis.IDENTITY, -c0)
 	for p in parts.values(): (p as MeshInstance3D).transform = T * (p as MeshInstance3D).transform
 	var Bt := Transform3D(Basis.IDENTITY, base + brd.origin) * Transform3D(brd.basis, Vector3.ZERO) * Transform3D(Basis.IDENTITY, -base)
@@ -422,7 +433,10 @@ func wipe_pose(kind: String, k: float, tt: float) -> Vector3:
 	if human: human.transform = T * human.transform
 	if mixamo:
 		mixamo.transform = T * mixamo.transform
-		_update_leash(T * mixamo.back_ankle_w, true)
+		if kind.begins_with("mordida_"):
+			if leash_im: leash_im.clear_surfaces()
+		else:
+			_update_leash(T * mixamo.back_ankle_w, true)
 	return at
 
 func _update_leash(ankle_w: Vector3, taut: bool) -> void:
@@ -431,7 +445,7 @@ func _update_leash(ankle_w: Vector3, taut: bool) -> void:
 	if not mixamo.visible: return
 	var plug := board.transform * Vector3(0.0, board_th * G, board_tail_z * G)
 	var dist := plug.distance_to(ankle_w)
-	if dist < 0.04 or dist > 9.0: return
+	if dist < 0.04 or dist > 2.6: return
 	var mid := plug.lerp(ankle_w, 0.5)
 	var sag := (0.04 if taut else clampf(0.24 - dist * 0.14, 0.05, 0.22))
 	var w_surf := Wave.h(mid.x, mid.z) + 0.02
