@@ -10,5 +10,11 @@
         <meta-data
             android:name="org.godotengine.plugin.v2.WavemakerCamera"
             android:value="com.vbcarvalho.wavemaker.camera.WavemakerCameraPlugin" />
+
+        <provider
+            android:name="com.vbcarvalho.wavemaker.camera.SelfieProvider"
+            android:authorities="com.vbcarvalho.wavemaker.selfieprovider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

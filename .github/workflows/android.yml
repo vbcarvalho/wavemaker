@@ -126,7 +126,7 @@ jobs:
           javac --release 17 \
             -cp "/tmp/wm_plug/godot-lib.jar:${ANDROID_JAR}" \
             -d /tmp/wm_plug/classes \
-            android_plugin/WavemakerCameraPlugin.java
+            android_plugin/*.java
 
           jar cf /tmp/wm_plug/classes.jar -C /tmp/wm_plug/classes .
           cp android_plugin/AndroidManifest.xml /tmp/wm_plug/AndroidManifest.xml

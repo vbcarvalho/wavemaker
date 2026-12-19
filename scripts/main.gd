@@ -182,9 +182,19 @@ func _ready() -> void:
 		var imp := FaceCustomizer.import_external_image(face_cli)
 		if imp != null:
 			face_raw_img = imp
-			var bk := FaceCustomizer.bake_face(face_raw_img, 0.0, 0.0, 1.25, 0.04)
-			face_state = {"enabled": true, "ox": 0.0, "oy": 0.0, "zoom": 1.25, "tan_bias": 0.04, "skin": bk.skin_col, "tex": bk.face_tex}
+			var af0 := FaceCustomizer.auto_frame_selfie(face_raw_img)
+			var bk := FaceCustomizer.bake_face(face_raw_img, float(af0.ox), float(af0.oy), float(af0.zoom), 0.04)
+			face_baked_img = bk.baked_img
+			face_state = {"enabled": true, "ox": float(af0.ox), "oy": float(af0.oy), "zoom": float(af0.zoom), "tan_bias": 0.04, "skin": bk.skin_col, "tex": bk.face_tex}
 			_apply_saved_face()
+	else:
+		var boot_cap := FaceCustomizer.consume_pending_flag()
+		if boot_cap != null:
+			face_raw_img = boot_cap
+			var afb := FaceCustomizer.auto_frame_selfie(face_raw_img)
+			face_state = {"enabled": true, "ox": float(afb.ox), "oy": float(afb.oy), "zoom": float(afb.zoom), "tan_bias": 0.04, "skin": Color("#c98e6b"), "tex": null}
+			_rebake_face_live(true)
+			open_face = true
 	if wm_arg == "" and OS.has_feature("web"):
 		var url_q := str(JavaScriptBridge.eval("window.location.search || ''"))
 		if url_q.find("WM1-") >= 0: wm_arg = url_q
@@ -665,7 +675,11 @@ func _show_customize() -> void:
 
 	_button(vb, "Guardar e voltar", func(): g.new_game(); V = _snap(); _show_start(), true, false, 54.0 if land else 68.0, 21 if land else 24)
 
-func _rebake_face_live() -> void:
+func _persist_current_face() -> void:
+	if face_baked_img != null and bool(face_state.get("enabled", false)):
+		FaceCustomizer.save_baked(face_baked_img, face_state.get("skin", Color("#c98e6b")) as Color, float(face_state.get("ox", 0.0)), float(face_state.get("oy", 0.0)), float(face_state.get("zoom", 1.25)), float(face_state.get("tan_bias", 0.04)))
+
+func _rebake_face_live(persist := true) -> void:
 	if face_raw_img == null or face_raw_img.is_empty(): return
 	var ox := float(face_state.get("ox", 0.0))
 	var oy := float(face_state.get("oy", 0.0))
@@ -679,6 +693,8 @@ func _rebake_face_live() -> void:
 	if face_preview_tr != null:
 		face_preview_tr.texture = res.guide_tex
 	_apply_saved_face()
+	if persist:
+		_persist_current_face()
 
 func _open_desktop_face_picker() -> void:
 	var fd := FileDialog.new()
@@ -692,7 +708,9 @@ func _open_desktop_face_picker() -> void:
 		fd.queue_free()
 		if img != null:
 			face_raw_img = img
-			face_state.ox = 0.0; face_state.oy = 0.0; face_state.zoom = 1.25; face_state.enabled = true
+			var afd := FaceCustomizer.auto_frame_selfie(face_raw_img)
+			face_state.ox = float(afd.ox); face_state.oy = float(afd.oy); face_state.zoom = float(afd.zoom); face_state.tan_bias = 0.04; face_state.enabled = true
+			_rebake_face_live(true)
 			_show_face_studio())
 	fd.canceled.connect(func(): fd.queue_free())
 	fd.popup_centered()
@@ -733,6 +751,12 @@ func _show_face_studio() -> void:
 				if mb.button_index == MOUSE_BUTTON_LEFT:
 					face_dragging = mb.pressed
 					face_drag_p = mb.position
+					if not mb.pressed:
+						_persist_current_face()
+			elif ev is InputEventScreenTouch:
+				var st_ev := ev as InputEventScreenTouch
+				if not st_ev.pressed:
+					_persist_current_face()
 			elif ev is InputEventMouseMotion and face_dragging:
 				var mm := ev as InputEventMouseMotion
 				var d_uv := (mm.position - face_drag_p) / maxf(psz, 60.0)
@@ -740,14 +764,14 @@ func _show_face_studio() -> void:
 				var zm_k := maxf(float(face_state.get("zoom", 1.25)), 0.7)
 				face_state.ox = clampf(float(face_state.get("ox", 0.0)) - d_uv.x / zm_k, -0.42, 0.42)
 				face_state.oy = clampf(float(face_state.get("oy", 0.0)) - d_uv.y / zm_k, -0.42, 0.42)
-				_rebake_face_live()
+				_rebake_face_live(false)
 			elif ev is InputEventScreenDrag:
 				var sd := ev as InputEventScreenDrag
 				var d_uv2 := sd.relative / maxf(psz, 60.0)
 				var zm_k2 := maxf(float(face_state.get("zoom", 1.25)), 0.7)
 				face_state.ox = clampf(float(face_state.get("ox", 0.0)) - d_uv2.x / zm_k2, -0.42, 0.42)
 				face_state.oy = clampf(float(face_state.get("oy", 0.0)) - d_uv2.y / zm_k2, -0.42, 0.42)
-				_rebake_face_live())
+				_rebake_face_live(false))
 		p_frame.add_child(face_preview_tr)
 
 		var ctrl_vb := VBoxContainer.new(); ctrl_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -780,21 +804,20 @@ func _show_face_studio() -> void:
 
 	var bot_row := HBoxContainer.new(); bot_row.add_theme_constant_override("separation", 8); vb.add_child(bot_row)
 	if face_raw_img != null and not face_raw_img.is_empty():
-		var b_ok := _button(bot_row, "✔ Guardar a Minha Cara", func():
-			if face_baked_img != null:
-				FaceCustomizer.save_baked(face_baked_img, face_state.get("skin", Color("#c98e6b")) as Color, float(face_state.get("ox", 0.0)), float(face_state.get("oy", 0.0)), float(face_state.get("zoom", 1.25)), float(face_state.get("tan_bias", 0.04)))
+		var b_ok := _button(bot_row, "✔ Aplicar & Voltar", func():
+			_persist_current_face()
 			_show_customize(), true, false, 48.0 if land else 56.0, 17 if land else 19)
 		b_ok.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	else:
+		var b_back := _button(bot_row, "Voltar", func():
+			_show_customize(), false, false, 48.0 if land else 56.0, 16 if land else 18)
+		b_back.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if bool(face_state.get("enabled", false)):
 		var b_clr := _button(bot_row, "🗑 Cara Original", func():
 			FaceCustomizer.clear_saved()
 			face_state.enabled = false; face_state.tex = null
 			_apply_saved_face(); _show_customize(), false, false, 48.0 if land else 56.0, 15 if land else 17)
 		b_clr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var b_back := _button(bot_row, "Voltar", func():
-		face_state = FaceCustomizer.load_saved_state()
-		_apply_saved_face(); _show_customize(), false, false, 48.0 if land else 56.0, 16 if land else 18)
-	b_back.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 func _preview_spec(sp: Dictionary, is_daily := false) -> void:
 	var cfg := WaveDNA.spec_to_cfg(sp, is_daily)
@@ -1439,7 +1462,9 @@ func _process(dt_in: float) -> void:
 	var cap_img := FaceCustomizer.poll_capture()
 	if cap_img != null:
 		face_raw_img = cap_img
-		face_state.ox = 0.0; face_state.oy = 0.0; face_state.zoom = 1.25; face_state.tan_bias = 0.04; face_state.enabled = true
+		var af2 := FaceCustomizer.auto_frame_selfie(face_raw_img)
+		face_state.ox = float(af2.ox); face_state.oy = float(af2.oy); face_state.zoom = float(af2.zoom); face_state.tan_bias = 0.04; face_state.enabled = true
+		_rebake_face_live(true)
 		_show_face_studio()
 	_render(dt)
 	sound.update_mix(real_dt, V, started, menu != null, shot_path != "")
@@ -1570,7 +1595,7 @@ func _render(dt: float) -> void:
 	var pad := 0.0; var push := 0.0; var head := NAN
 	var ride_va: float = s.ang * 0.8 - 0.15
 	if customizing or showcase:
-		pad = 0.0; push = 0.0; head = (0.72 if active_menu == "face" else 0.48) if customizing else (sin(t * 1.10) * 0.34 - 0.15)
+		pad = 0.0; push = 0.0; head = (0.78 if active_menu == "face" else 0.56) if customizing else (sin(t * 1.10) * 0.34 - 0.15)
 	elif V.ph == "forma": pad = 1.0; head = PI * 0.5
 	elif V.ph == "drop":
 		# Quick athletic pop-up (0..0.44s) angled diagonally down the shoulder so feet plant cleanly before racing down the wall
@@ -1624,7 +1649,7 @@ func _render(dt: float) -> void:
 	var idle_demo := customizing or not started
 	var demo_carve := (0.0 if customizing else sin(t * 1.15) * 0.42) if idle_demo else 0.0
 	var demo_comp := (0.0 if customizing else (0.5 + 0.5 * sin(t * 2.30 - 0.6)) * 0.36) if idle_demo else 0.0
-	var demo_ang := ((0.46 if active_menu == "face" else 0.32) if customizing else sin(t * 1.15) * 0.22) if idle_demo else 0.0
+	var demo_ang := ((0.56 if active_menu == "face" else 0.36) if customizing else sin(t * 1.15) * 0.22) if idle_demo else 0.0
 	var demo_lift := 0.0
 	var pose_ang := demo_ang if idle_demo else float(s.ang)
 	var pose_lean := (0.0 if customizing else (sin(t * 1.15 + 0.3) * 0.46)) if idle_demo else clampf(s.ang * 1.2 + s.accs / 7000.0, -1, 1)
@@ -2028,21 +2053,25 @@ func _camera(X0: float, dt: float, pad := 0.0, s := {}, push := 0.0, strk_k := 0
 		var dist_k := 1.0 if customizing else 1.22
 		if _is_landscape():
 			if active_menu == "face":
-				# Direct front-portrait bust framing matching surfer's forward-3/4 gaze (+X, +Z*dr3)!
-				want = sp + Vector3(0.95, 1.55, 0.92 * dr3)
-				var fwd_f := (sp + Vector3(0.0, 1.50, 0.0) - want).normalized()
+				# Crisp close-up 3D portrait bust on the left half so the player sees their face locked onto the surfer!
+				want = sp + Vector3(0.74, 1.56, 0.72 * dr3)
+				var fwd_f := (sp + Vector3(0.0, 1.51, 0.0) - want).normalized()
 				var right_f := fwd_f.cross(Vector3.UP).normalized()
-				look = sp + Vector3(0.0, 1.48, 0.0) + right_f * 0.38
+				look = sp + Vector3(0.0, 1.50, 0.0) + right_f * 0.30
 			else:
 				# Frame surfer & curling wave on left half in 3/4 athletic stance clear of the right panel
-				want = sp + Vector3((3.15 + 0.22 * cos(ca)) if customizing else (3.8 + 0.35 * cos(ca)) * dist_k, 1.22 if customizing else 1.15, ((1.45 * sin(ca) + 1.35) if customizing else (2.2 * sin(ca) + 1.35)) * dr3)
+				want = sp + Vector3((2.68 + 0.18 * cos(ca)) if customizing else (3.8 + 0.35 * cos(ca)) * dist_k, 1.24 if customizing else 1.15, ((1.15 * sin(ca) + 1.25) if customizing else (2.2 * sin(ca) + 1.35)) * dr3)
 				var fwd_h := Vector3(sp.x - want.x, 0.0, sp.z - want.z).normalized()
 				var cam_right := fwd_h.cross(Vector3.UP)
-				look = sp + Vector3(0.0, 0.78 if customizing else 0.72, 0.0) + cam_right * (0.98 if customizing else 1.25)
+				look = sp + Vector3(0.0, 0.84 if customizing else 0.72, 0.0) + cam_right * (0.82 if customizing else 1.25)
 		else:
-			# Frame hero wave & surfer in upper 42% above lower panel
-			want = sp + Vector3((3.6 + 0.4 * cos(ca)) * dist_k, 1.48 if customizing else 1.26, (2.4 * sin(ca) + 1.45) * dr3)
-			look = sp + Vector3(0.0, -0.32 if customizing else -0.22, 0.0)
+			if active_menu == "face":
+				want = sp + Vector3(0.86, 1.55, 0.82 * dr3)
+				look = sp + Vector3(0.0, 1.22, 0.0)
+			else:
+				# Frame hero wave & surfer in upper 42% above lower panel
+				want = sp + Vector3((3.6 + 0.4 * cos(ca)) * dist_k, 1.48 if customizing else 1.26, (2.4 * sin(ca) + 1.45) * dr3)
+				look = sp + Vector3(0.0, -0.32 if customizing else -0.22, 0.0)
 	if shot == "aereo": look.y += 1.2
 	if shot == "golpe":
 		# Dramatic action close-up framing both surfer and knocked-away threat with FOV punch + impact rattle
@@ -2056,8 +2085,8 @@ func _camera(X0: float, dt: float, pad := 0.0, s := {}, push := 0.0, strk_k := 0
 		want = surfer.base + closeup; look = surfer.base + Vector3(0, 0.72 if closeup_look_y == 0.0 else closeup_look_y, 0); cam_pos = want; cam_look = look
 	if cam_pos == Vector3.ZERO or prev_shot == "pov" or prev_shot == "tele" or shot == "tele" or (shot == "golpe" and prev_shot != "golpe") or (shot == "mordida" and prev_shot != "mordida"):
 		cam_pos = want; cam_look = look
-	var follow := 9.2 if shot == "mordida" else (7.5 if (shot == "wipe" or shot == "golpe") else (1.0 if shot == "replay" else (9.0 if shot == "tele" else 4.2)))
-	cam_pos = cam_pos.lerp(want, minf(1.0, dt * follow)); cam_look = cam_look.lerp(look, minf(1.0, dt * (11.0 if shot in ["wipe", "mordida", "tele", "golpe"] else 5.2)))
+	var follow := 9.2 if shot == "mordida" else (7.5 if (shot == "wipe" or shot == "golpe" or customizing) else (1.0 if shot == "replay" else (9.0 if shot == "tele" else 4.2)))
+	cam_pos = cam_pos.lerp(want, minf(1.0, dt * follow)); cam_look = cam_look.lerp(look, minf(1.0, dt * (11.0 if (shot in ["wipe", "mordida", "tele", "golpe"] or customizing) else 5.2)))
 	var want_roll := 0.0
 	if shot == "mordida":
 		want_roll = -0.22 + sin(shot_t * 5.8) * 0.16

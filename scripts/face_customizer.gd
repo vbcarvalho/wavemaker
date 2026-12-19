@@ -6,7 +6,8 @@ extends RefCounted
 const RAW_PATH := "user://face_raw.png"
 const BAKED_PATH := "user://face_baked.png"
 const CFG_PATH := "user://face_cfg.cfg"
-const OUT_SZ := 160
+const FLAG_PATH := "user://face_new.flag"
+const OUT_SZ := 256
 
 static var _web_hooked := false
 static var _waiting := false
@@ -78,6 +79,39 @@ static func save_baked(baked_img: Image, skin_col: Color, ox: float, oy: float, 
 	cf.set_value("face", "tan_bias", tan_bias)
 	cf.set_value("face", "skin", skin_col)
 	cf.save(CFG_PATH)
+
+## Estimates initial face center (ox, oy) from human skin-tone cluster so off-center landscape/portrait selfies land on the surfer's face immediately.
+static func auto_frame_selfie(raw: Image) -> Dictionary:
+	var w := raw.get_width()
+	var h := raw.get_height()
+	if w < 32 or h < 32:
+		return {"ox": 0.0, "oy": 0.0, "zoom": 1.25}
+	var sum_u := 0.0; var sum_v := 0.0; var sum_w := 0.0
+	var N := 48
+	for iy in N:
+		var v := (float(iy) + 0.5) / float(N)
+		if v < 0.08 or v > 0.88: continue
+		var py := clampi(roundi(v * float(h - 1)), 0, h - 1)
+		for ix in N:
+			var u := (float(ix) + 0.5) / float(N)
+			if u < 0.10 or u > 0.90: continue
+			var px := clampi(roundi(u * float(w - 1)), 0, w - 1)
+			var c := raw.get_pixel(px, py)
+			var lum := c.r * 0.299 + c.g * 0.587 + c.b * 0.114
+			if lum > 0.16 and lum < 0.88 and c.r > c.g and (c.r - c.b) > 0.055 and c.g > c.b * 0.82:
+				var dx := u - 0.50; var dy := v - 0.46
+				var prior := maxf(0.18, 1.0 - (dx * dx + dy * dy) * 1.45)
+				var wt := prior * clampf((c.r - c.b) * 4.5, 0.25, 1.4)
+				sum_u += u * wt; sum_v += v * wt; sum_w += wt
+	if sum_w < 14.0:
+		return {"ox": 0.0, "oy": 0.0, "zoom": 1.25}
+	var mu_u := sum_u / sum_w
+	var mu_v := sum_v / sum_w
+	return {
+		"ox": clampf(mu_u - 0.50, -0.20, 0.20),
+		"oy": clampf(mu_v - 0.46, -0.16, 0.16),
+		"zoom": 1.28,
+	}
 
 ## Bakes normalized 3D face texture, extracts matched full-body surfer skin tone, and builds oval alignment preview.
 static func bake_face(raw: Image, ox: float, oy: float, zoom: float, tan_bias: float) -> Dictionary:
@@ -153,22 +187,25 @@ static func bake_face(raw: Image, ox: float, oy: float, zoom: float, tan_bias: f
 			var l11 := grid_l[(gy0 + 1) * 4 + gx0 + 1]
 			var loc_l := lerpf(lerpf(l00, l10, gxf), lerpf(l01, l11, gxf), gyf)
 
-			# Mild 5-tap game-art smoothing + indoor shadow flattening
+			# Crisp facial detail preservation + mild indoor shadow flattening
 			var c0 := crop.get_pixel(px, py)
 			var cl := crop.get_pixel(maxi(0, px - 1), py)
 			var cr := crop.get_pixel(mini(OUT_SZ - 1, px + 1), py)
 			var cu := crop.get_pixel(px, maxi(0, py - 1))
 			var cd := crop.get_pixel(px, mini(OUT_SZ - 1, py + 1))
-			var sm := (c0 * 0.52 + (cl + cr + cu + cd) * 0.12)
-			var eq_gain := clampf(lerpf(1.0, avg_lum / maxf(loc_l, 0.18), 0.42), 0.72, 1.34)
-			var fc := Color(sm.r * eq_gain, sm.g * eq_gain, sm.b * eq_gain, 1.0)
-			fc = fc.lerp(sk_col * clampf((fc.r + fc.g + fc.b) / maxf(sk_col.r + sk_col.g + sk_col.b, 0.2), 0.35, 1.28), 0.24)
+			var sm := (c0 * 0.84 + (cl + cr + cu + cd) * 0.04)
+			var eq_gain := clampf(lerpf(1.0, avg_lum / maxf(loc_l, 0.18), 0.32), 0.78, 1.28)
+			var fc := Color(
+				clampf((sm.r * eq_gain - 0.5) * 1.06 + 0.5, 0.0, 1.0),
+				clampf((sm.g * eq_gain - 0.5) * 1.06 + 0.5, 0.0, 1.0),
+				clampf((sm.b * eq_gain - 0.5) * 1.06 + 0.5, 0.0, 1.0), 1.0)
+			fc = fc.lerp(sk_col * clampf((fc.r + fc.g + fc.b) / maxf(sk_col.r + sk_col.g + sk_col.b, 0.2), 0.30, 1.32), 0.07)
 
 			# Feather outer rim cleanly into sk_col so 3D border never shows background pixels
-			var rx := (u - 0.5) / 0.43
-			var ry := (v - 0.52) / 0.44
+			var rx := (u - 0.5) / 0.45
+			var ry := (v - 0.52) / 0.46
 			var r2 := rx * rx + ry * ry
-			var rim_blend := smoothstep(0.62, 1.02, r2)
+			var rim_blend := smoothstep(0.66, 1.02, r2)
 			var out_c := fc.lerp(sk_col, rim_blend)
 			out_c.r = clampf(out_c.r, 0.0, 1.0); out_c.g = clampf(out_c.g, 0.0, 1.0); out_c.b = clampf(out_c.b, 0.0, 1.0)
 			baked.set_pixel(px, py, out_c)
@@ -267,8 +304,19 @@ static func _ensure_web_hook() -> void:
 	})();
 	""")
 
+## Checks sentinel flag written by native Android plugin (survives Activity recreation after returning from portrait Camera app).
+static func consume_pending_flag() -> Image:
+	if FileAccess.file_exists(FLAG_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(FLAG_PATH))
+		_waiting = false
+		return load_raw_image()
+	return null
+
 ## Polls async Android / Web capture completion. Returns loaded raw Image when ready, or null.
 static func poll_capture() -> Image:
+	var flagged := consume_pending_flag()
+	if flagged != null:
+		return flagged
 	if not _waiting:
 		return null
 	if OS.has_feature("android") and Engine.has_singleton("WavemakerCamera"):
@@ -278,6 +326,8 @@ static func poll_capture() -> Image:
 			return null
 		_waiting = false
 		if res == "OK":
+			if FileAccess.file_exists(FLAG_PATH):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(FLAG_PATH))
 			return load_raw_image()
 		return null
 	if OS.has_feature("web"):
